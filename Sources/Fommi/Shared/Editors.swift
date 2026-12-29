@@ -158,7 +158,8 @@ struct SessionPicture: View {
                 }.buttonStyle(.plain).accessibilityLabel(L("Close picture settings"))
             }
             Text(L("Transmission target")).font(.subheadline.weight(.medium))
-            PictureControls(value: Binding(get: { model.session.picture.requested }, set: model.applyDemoPicture),
+            PictureControls(value: Binding(get: { model.session.picture.requested },
+                                           set: { model.applyDemoPicture($0) }),
                             capabilities: state.capabilities)
                 .disabled(model.session.phase != .connected)
             Divider()

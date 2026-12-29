@@ -44,6 +44,8 @@ struct MediaBuffer {
     private(set) var frame: CGImage?
     private var evidence: ContinuousClock.Instant?
 
+    init(demo: Bool) { self.demo = demo }
+
     mutating func receive(_ image: CGImage, at now: ContinuousClock.Instant) {
         frame = image
         if !demo { evidence = now }

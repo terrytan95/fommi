@@ -37,3 +37,7 @@ The window menu accepted minimize and reopen. Background inspection retained the
 - A regression test found transparent holes in the first Demo wallpaper. The same test passed after joining the curve to both lower corners. A second test verifies 720p, 1080p and 1440p image dimensions, shared image identity, rejection of an unsupported pair and absence of a measured FPS value.
 - Still manual or deferred: real permission grants and revocation, Settings deep-link destinations and file drops, VoiceOver narration, physical keyboard and shortcuts across desktops, full-screen Spaces, other OS versions, capture, transport, preview throttling under load, host-side input release, route verification and the full eight-path matrix.
 - CI results belong to the exact PR head in GitHub Checks. A local pass does not establish the remote result.
+
+## Hosted compiler compatibility
+
+[First Mac run](https://github.com/terrytan95/fommi/actions/runs/52551604806) used Xcode 26.6 and Swift 6.3.3. It failed to build because the synthesized MediaBuffer initializer was private. The compiler also crashed while lowering the Picture setter in Editors.swift. Use an explicit initializer and a closure at the SwiftUI binding boundary. The local package and five affected tests passed after the change. See the current PR checks for hosted confirmation.
