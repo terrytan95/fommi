@@ -36,7 +36,10 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
         window.center()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
-            let icon = NSImage(systemSymbolName: "face.smiling", accessibilityDescription: "Fommi")
+            let renderer = ImageRenderer(content: Mascot(size: 18, style: .template))
+            renderer.scale = 2
+            let icon = renderer.nsImage ?? NSImage(systemSymbolName: "cursorarrow", accessibilityDescription: "Fommi")
+            icon?.size = NSSize(width: 18, height: 18)
             icon?.isTemplate = true
             button.image = icon
             button.target = self
