@@ -1,0 +1,145 @@
+import SwiftUI
+
+struct QuickPanel: View {
+    @Bindable var model: Workspace
+    let app: FommiApp
+
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack(spacing: 10) {
+                Mascot(size: 34)
+                Text("Fommi").font(.system(size: 21, weight: .bold, design: .rounded))
+                Spacer()
+                if model.demo { DemoTag() }
+                Button {
+                    model.setup = nil
+                    model.navigate(.settings)
+                    app.showWindow()
+                } label: { Image(systemName: "gearshape").font(.system(size: 17)) }
+                    .buttonStyle(.glass).accessibilityLabel(L("Settings"))
+            }
+            if model.session.established, let target = model.library.computer(model.session.target) {
+                peek(target)
+            } else {
+                quickList
+            }
+        }
+        .font(.system(size: 14))
+        .padding(18).frame(width: 348).fixedSize(horizontal: false, vertical: true)
+        .background(Mist())
+        .buttonStyle(.plain)
+    }
+
+    private var quickList: some View {
+        let items = model.library.quickList(showing: model.session.pending)
+        return VStack(alignment: .leading, spacing: 10) {
+            Divider()
+            Text(L("Computers")).font(.headline).foregroundStyle(.secondary).padding(.top, 4)
+            if items.isEmpty {
+                Text(model.setup != nil ? L("Finish setup or choose Set up later.") :
+                        L("Favorites and recent connections will appear here."))
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button(model.setup != nil ? L("Continue setup") : L("All computers")) {
+                    if model.setup == nil { model.navigate(.all) }
+                    app.showWindow()
+                }.buttonStyle(.glass).padding(.bottom, 6)
+            }
+            ForEach(items) { computer in
+                Button {
+                    if model.session.pending == computer.id { model.disconnect(.cancelled); return }
+                    model.navigate(.all)
+                    model.connect(computer.id)
+                    app.showWindow()
+                } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: computer.kind == .mini ? "desktopcomputer" : computer.kind.symbol)
+                            .font(.system(size: 21)).frame(width: 28)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(computer.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                            ConnectionLabel(model: model, computer: computer, dot: true).font(.callout)
+                        }
+                        Spacer()
+                        if model.session.pending == computer.id { Text(L("Cancel")) }
+                        else { Image(systemName: "chevron.right").foregroundStyle(.secondary) }
+                    }.padding(.horizontal, 10).frame(minHeight: 54)
+                        .background(Color.mintLeaf.opacity(model.selection == computer.id ? 0.17 : 0),
+                                    in: .rect(cornerRadius: 13)).contentShape(.rect)
+                }.help(computer.name)
+            }
+            Divider()
+            HStack {
+                Image(systemName: "laptopcomputer").font(.title2)
+                Text(L("This Mac")).font(.headline)
+                Spacer()
+                Text(model.sharingStatus).foregroundStyle(.secondary).font(.callout)
+            }
+            Toggle(L("Allow new connections"), isOn: $model.host.accepting)
+                .toggleStyle(.switch).controlSize(.small).disabled(!model.demo)
+            if !model.demo {
+                Text(L("Host service unavailable in this build.")).font(.caption).foregroundStyle(.secondary)
+            }
+            Incoming(model: model)
+            Divider()
+            Button(L("Open Fommi")) { openHome() }.keyboardShortcut("0").padding(.vertical, 3)
+            Divider()
+            Button(L("Quit Fommi")) { NSApp.terminate(nil) }.keyboardShortcut("q").padding(.vertical, 3)
+        }
+    }
+
+    private func peek(_ computer: Computer) -> some View {
+        VStack(spacing: 13) {
+            HStack(spacing: 10) {
+                DeviceArt(kind: computer.kind, width: 72)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(computer.name).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                    ConnectionLabel(model: model, computer: computer, dot: true)
+                }
+                Spacer()
+            }.padding(11).background(Color.mintLeaf.opacity(0.14), in: .rect(cornerRadius: 16))
+            ZStack(alignment: .topLeading) {
+                Color.black.opacity(0.9)
+                if model.session.previewVisible, let image = model.session.preview {
+                    Image(decorative: image, scale: 1).resizable().scaledToFit()
+                    if model.demo { DemoTag().padding(9) }
+                    else if model.session.live {
+                        Text(L("Live")).padding(7).background(.regularMaterial, in: .capsule).padding(8)
+                    }
+                } else {
+                    Text(model.session.phase == .connected ? L("Preview unavailable") : model.session.phase.title)
+                        .foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }.frame(width: 312, height: 176).clipShape(.rect(cornerRadius: 14))
+                .accessibilityLabel(model.demo ? L("Demo desktop · View only") : L("Session picture"))
+            Button(L("Open session")) { model.openSession(); app.showWindow() }
+                .buttonStyle(PrimaryButton(wide: true))
+            Button(L("Disconnect")) { model.disconnect() }
+            Incoming(model: model)
+            Divider()
+            Button {
+                model.openSession(picture: true)
+                app.showWindow()
+            } label: {
+                HStack {
+                    Label(L("Picture settings"), systemImage: "slider.horizontal.3")
+                    Spacer()
+                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                }.contentShape(.rect)
+            }
+            Divider()
+            HStack {
+                Button { model.navigate(.all); app.showWindow() } label: {
+                    Label(L("Switch computer"), systemImage: "desktopcomputer")
+                }
+                Spacer()
+                Button { openHome() } label: {
+                    Label(L("Open Fommi"), systemImage: "arrow.up.right.square")
+                }
+            }.font(.system(size: 13))
+        }
+    }
+
+    private func openHome() {
+        if model.setup == nil { model.navigate(.recent) }
+        app.showWindow()
+    }
+}

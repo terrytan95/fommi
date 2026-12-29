@@ -6,6 +6,7 @@ let package = Package(
     defaultLocalization: "en",
     platforms: [.macOS(.v26)],
     targets: [
-        .executableTarget(name: "Fommi")
+        .executableTarget(name: "Fommi", resources: [.process("Shared/Resources")]),
+        .testTarget(name: "FommiTests", dependencies: ["Fommi"])
     ]
 )

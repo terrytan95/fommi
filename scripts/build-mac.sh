@@ -1,8 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-swift build --product Fommi
-bin=$(swift build --show-bin-path)
+source scripts/sdk.sh
+swift build --sdk "$sdk" --product Fommi
+bin=$(swift build --sdk "$sdk" --show-bin-path)
 mkdir -p .build/app
 stage=$(mktemp -d .build/app/stage.XXXXXX)
 trap 'rm -rf "$stage"' EXIT
@@ -10,6 +11,7 @@ app="$stage/Fommi.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin/Fommi" "$app/Contents/MacOS/"
 cp macOS/Info.plist "$app/Contents/"
+cp -R "$bin/Fommi_Fommi.bundle" macOS/Fommi.icns "$app/Contents/Resources/"
 plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
