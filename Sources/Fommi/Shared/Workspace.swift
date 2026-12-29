@@ -1,0 +1,210 @@
+import CoreGraphics
+import Foundation
+import Observation
+
+enum SectionID: String, CaseIterable { case recent, all, favorites, settings }
+enum SetupStep: Hashable { case welcome, roles, permission(Capability), check, ready }
+enum Panel: Identifiable, Hashable {
+    case computer(UUID?), picture(UUID?), permission(Capability), keyboard
+    var id: Self { self }
+}
+
+@MainActor @Observable
+final class Workspace {
+    static let storageKey = "Fommi.library.v1"
+    private let storage: UserDefaults?
+    let demo: Bool
+    let session: Session
+    private(set) var storageError = false
+    var library: Library {
+        didSet {
+            guard let storage, !storageError, library != oldValue else { return }
+            guard library.valid, let data = try? JSONEncoder().encode(library) else {
+                storageError = true
+                return
+            }
+            storage.set(data, forKey: Self.storageKey)
+        }
+    }
+    var host = Host()
+    var paths: [UUID: PathStatus] = [:]
+    var section = SectionID.recent
+    var selection: UUID?
+    var search = ""
+    var panel: Panel?
+    var setup: SetupStep?
+    var showCanvas = false
+    var pictureOpen = false
+    var drawerOpen = false
+    var switchTarget: UUID?
+    var waitInDemo = false
+
+
+    init(storage: UserDefaults = .standard) {
+        demo = false
+        self.storage = storage
+        session = Session(demo: false)
+        if let data = storage.data(forKey: Self.storageKey),
+           let saved = try? JSONDecoder().decode(Library.self, from: data), saved.valid {
+            library = saved
+        } else {
+            library = Library()
+            storageError = storage.object(forKey: Self.storageKey) != nil
+        }
+        setup = library.finishedSetup ? nil : .welcome
+    }
+
+    // This initializer has no persistent store, even when entered from a normal launch.
+    init(demoAt date: Date) {
+        demo = true
+        storage = nil
+        session = Session(demo: true)
+        var sample = Library()
+        var routes = [UUID: PathStatus]()
+        sample.finishedSetup = true
+        let fixtures: [(String, DeviceKind, PathStatus, TimeInterval)] = [
+            ("Mac mini", .mini, .available(.lan, checkedAt: date), 360),
+            ("Windows PC", .pc, .available(.tailscale, checkedAt: date), 86_400),
+            ("MacBook Air", .laptop, .unreachable, 5 * 86_400)
+        ]
+        for (index, item) in fixtures.enumerated() {
+            var computer = Computer(name: item.0, addresses: ["demo-\(index).invalid"], kind: item.1)
+            computer.lastUsed = date.addingTimeInterval(-item.3)
+            routes[computer.id] = item.2
+            sample.computers.append(computer)
+            if index < 2 { sample.toggleFavorite(computer.id) }
+        }
+        library = sample
+        paths = routes
+        selection = sample.computers.first?.id
+    }
+
+    var needsQuitConfirmation: Bool { session.target != nil || !host.guests.isEmpty }
+    var canvas: Bool { showCanvas && session.established }
+    var capabilities: PictureCapabilities { demo ? .demo : .unknown }
+    var steps: [SetupStep] {
+        [.welcome, .roles] + library.roles.permissions.map(SetupStep.permission) + [.check, .ready]
+    }
+
+    func endSetup() {
+        library.finishedSetup = true
+        setup = nil
+        navigate(.recent)
+    }
+
+    func navigate(_ destination: SectionID) {
+        showCanvas = false
+        session.blur()
+        section = destination
+        search = ""
+        panel = nil
+        drawerOpen = false
+    }
+
+    func openSession(picture: Bool = false) {
+        guard session.established else { return }
+        panel = nil
+        setup = nil
+        showCanvas = true
+        if picture { pictureOpen = true; session.blur() }
+    }
+
+    func saveComputer(_ computer: Computer) {
+        guard computer.valid else { return }
+        if library.computer(computer.id) != nil {
+            if library.computer(computer.id)?.addresses != computer.addresses { paths[computer.id] = nil }
+            library.update(computer.id) {
+                $0.name = computer.name
+                $0.kind = computer.kind
+                $0.addresses = computer.addresses
+            }
+        } else {
+            library.computers.append(computer)
+        }
+        selection = computer.id
+        navigate(.all)
+    }
+
+    func filtered(_ computers: [Computer]) -> [Computer] {
+        guard !search.isEmpty else { return computers }
+        return computers.filter {
+            $0.name.localizedCaseInsensitiveContains(search) ||
+            $0.addresses.contains { $0.localizedCaseInsensitiveContains(search) }
+        }
+    }
+
+    func connect(_ id: UUID) {
+        guard let computer = library.computer(id) else { return }
+        selection = id
+        session.blur()
+        if let current = session.target {
+            if current == id { openSession() } else { switchTarget = id }
+            return
+        }
+        guard library.roles.controller else { session.finish(nil, reason: .chooseController); return }
+        guard demo else { session.finish(nil, reason: .engineMissing); return }
+        guard let path = paths[id] else { session.finish(nil, reason: .pairFirst); return }
+        guard case .available = path else { session.finish(nil, reason: .unreachable); return }
+        guard let key = session.begin(id, preferences: computer.picture ?? library.defaults) else { return }
+        if waitInDemo { session.waitForApproval(key) } else { deliverDemoFrame() }
+    }
+
+    func deliverDemoFrame() {
+        guard demo, let key = session.key, let computer = library.computer(session.target) else { return }
+        if session.phase == .paused || session.phase == .revoked {
+            session.invalidate(key, reason: .reconnecting)
+        }
+        guard let stream = session.key else { return }
+        guard let image = DemoDesktop.render(for: computer, resolution: session.picture.requested.resolution) else {
+            disconnect(.rendering)
+            return
+        }
+        if session.receive(image, token: stream, identityVerified: true, inputAllowed: false) {
+            library.update(computer.id) { $0.lastUsed = Date() }
+            confirmDemoPicture(session.picture.requested, reuseFrame: true)
+            openSession()
+        }
+    }
+
+    func applyDemoPicture(_ value: Picture) {
+        confirmDemoPicture(value, reuseFrame: value.resolution == session.picture.requested.resolution)
+    }
+
+    private func confirmDemoPicture(_ value: Picture, reuseFrame: Bool) {
+        guard demo, let computer = library.computer(session.target),
+              let key = session.key, let request = session.changePicture(value, for: key) else { return }
+        if !reuseFrame {
+            guard let frame = DemoDesktop.render(for: computer, resolution: value.resolution) else {
+                session.resolvePicture(request, for: key, result: nil)
+                return
+            }
+            _ = session.receive(frame, token: key, identityVerified: true, inputAllowed: false)
+        }
+        let chosen = Picture(resolution: value.resolution == .auto ? .fullHD : value.resolution,
+                             rate: value.rate == .auto ? .thirty : value.rate)
+        session.resolvePicture(request, for: key, result: chosen)
+    }
+
+    func confirmSwitch(to id: UUID) {
+        switchTarget = nil
+        guard library.computer(id) != nil else { return }
+        disconnect()
+        connect(id)
+    }
+
+    func disconnect(_ reason: Problem = .ended) {
+        session.finish(session.key, reason: reason)
+        pictureOpen = false
+        showCanvas = false
+        drawerOpen = false
+        switchTarget = nil
+        panel = nil
+    }
+
+    func shutdown() {
+        disconnect()
+        session.showPreview(false)
+        host.guests.removeAll()
+        host.accepting = false
+    }
+}

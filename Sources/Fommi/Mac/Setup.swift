@@ -1,0 +1,260 @@
+import SwiftUI
+
+struct SetupCard: View {
+    @Bindable var model: Workspace
+
+    private var step: SetupStep { model.setup ?? .welcome }
+    private var index: Int { model.steps.firstIndex(of: step) ?? 0 }
+    private var canAdvance: Bool { model.library.roles.controller || model.library.roles.host }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 17) {
+                    switch step {
+                    case .welcome:
+                        Mascot(size: 88)
+                        heading(L("Welcome to Fommi"), L("Keep your computers together and pick up where you left off."))
+                        DeviceArt(kind: .laptop, width: 138)
+                        Text(L("This version saves local preferences. Remote control is still in development."))
+                            .foregroundStyle(.secondary)
+                        advance(L("Continue"))
+                    case .roles:
+                        Mascot(size: 60)
+                        heading(L("How will you use this Mac?"), L("Choose one or both. You can change this in Settings."))
+                        RolePicker(model: model).frame(width: 470)
+                        advance(L("Continue")).disabled(!canAdvance)
+                    case .permission(let capability):
+                        PermissionCard(model: model, capability: capability)
+                    case .check:
+                        Mascot(size: 60)
+                        heading(L("Check this Mac"), L("Only local permissions are checked. No connection has been tested."))
+                        if model.library.roles.host {
+                            ForEach(model.library.roles.permissions, id: \.self) { capability in
+                                HStack {
+                                    Label(capability.title, systemImage: capability.icon)
+                                    Spacer()
+                                    Text((model.host.permissions[capability] ?? .unchecked).title)
+                                }.frame(width: 410)
+                            }
+                            Button(L("Check again")) { model.recheck() }
+                        } else {
+                            Label(L("A controller needs no local screen or input permission."),
+                                  systemImage: "checkmark.circle").font(.headline)
+                        }
+                        Text(L("Local discovery, screen capture and remote input are not running."))
+                            .foregroundStyle(.secondary)
+                        advance(L("Continue"))
+                    case .ready:
+                        Mascot(size: 77)
+                        heading(L("Local setup complete"), L("You can add computers and save preferences."))
+                        Label(L("Sharing off · Host service unavailable"), systemImage: "lock.shield").font(.headline)
+                        if model.library.roles.host && !model.host.missing.isEmpty {
+                            Text(L("Some permissions still need attention. Review them in Settings."))
+                        }
+                        Button(L("Open Fommi")) { model.endSetup() }.buttonStyle(PrimaryButton())
+                            .keyboardShortcut(.defaultAction)
+                    }
+                }
+                .frame(maxWidth: .infinity).padding(.horizontal, 26).padding(.vertical, 20)
+                .containerRelativeFrame(.vertical, alignment: .center) { length, _ in max(length, 468) }
+            }
+            Divider()
+            HStack {
+                Button { model.setup = model.steps[max(index - 1, 0)] } label: {
+                    Label(L("Back"), systemImage: "chevron.left")
+                }.disabled(index == 0)
+                Spacer()
+                if case .permission(let capability) = step {
+                    Button(model.host.permissions[capability] == .available ? L("Continue") : L("Skip this step")) {
+                        next()
+                    }
+                }
+                if step != .ready { Button(L("Set up later")) { model.endSetup() } }
+            }
+            .buttonStyle(.glass).controlSize(.large).padding(.horizontal, 23).frame(height: 65)
+            .overlay {
+                HStack(spacing: 11) {
+                    ForEach(model.steps.indices, id: \.self) { offset in
+                        Circle().fill(offset == index ? Color.mintLeaf : Color.secondary.opacity(0.29))
+                            .frame(width: offset == index ? 12 : 9, height: offset == index ? 12 : 9)
+                    }
+                }.accessibilityElement().accessibilityLabel(String(format: L("Step %d of %d"), index + 1, model.steps.count))
+            }
+        }.task(id: step) { if step == .check { model.recheck() } }
+    }
+
+    private func heading(_ title: String, _ body: String) -> some View {
+        VStack(spacing: 10) {
+            Text(title).font(.system(size: 36, weight: .bold, design: .rounded)).accessibilityAddTraits(.isHeader)
+            Text(body).font(.title3).foregroundStyle(.secondary)
+        }.multilineTextAlignment(.center)
+    }
+
+    private func advance(_ label: String) -> some View {
+        Button(label, action: next).buttonStyle(PrimaryButton()).keyboardShortcut(.defaultAction).padding(.top, 9)
+    }
+
+    private func next() {
+        if index + 1 < model.steps.count { model.setup = model.steps[index + 1] }
+    }
+}
+
+struct RolePicker: View {
+    @Bindable var model: Workspace
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Toggle(isOn: $model.library.roles.controller) {
+                Label(L("Control other computers"), systemImage: "display.2")
+            }
+            Divider()
+            Toggle(isOn: $model.library.roles.host) {
+                Label(L("Allow this Mac to be controlled"), systemImage: "laptopcomputer")
+            }.onChange(of: model.library.roles.host) { _, enabled in
+                if !enabled { model.host.accepting = false }
+            }
+            Text(L("This saves your role preference. It does not grant access or start sharing."))
+                .font(.callout).foregroundStyle(.secondary)
+        }
+        .font(.headline).toggleStyle(.switch).padding(18)
+        .background(.background.opacity(0.65), in: .rect(cornerRadius: 17))
+        .overlay(RoundedRectangle(cornerRadius: 17).stroke(.secondary.opacity(0.18)))
+    }
+}
+
+struct PermissionCard: View {
+    let model: Workspace
+    let capability: Capability
+    @State private var navigationFailed = false
+
+    var body: some View {
+        let result = model.host.permissions[capability] ?? .unchecked
+        VStack(spacing: 13) {
+            if model.demo { DemoTag() }
+            Mascot(size: 55)
+            Text(capability.title).font(.system(size: 35, weight: .bold, design: .rounded))
+                .accessibilityAddTraits(.isHeader)
+            Text(capability == .screen
+                 ? L("Screen access lets a future host share the display you choose.")
+                 : L("Remote input lets a trusted device use the keyboard and mouse on this Mac."))
+                .font(.title3).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .frame(maxWidth: 515).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 18) {
+                VStack(spacing: 9) {
+                    Mascot(size: 52)
+                    Text("Fommi.app").font(.headline)
+                }
+                .frame(width: 150, height: 116)
+                .background(Color.mintLeaf.opacity(0.12), in: .rect(cornerRadius: 20))
+                .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.mintLeaf.opacity(0.65)))
+                Image(systemName: "arrow.right").font(.title2).foregroundStyle(.secondary)
+                guide
+            }.padding(.vertical, 4)
+            Text(MacPermissions.path(capability)).font(.callout.weight(.medium))
+                .multilineTextAlignment(.center).textSelection(.enabled)
+            Text(L("Select the matching app if listed. Confirm the path before granting access to a development build."))
+                .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .frame(maxWidth: 590).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 14) {
+                Button(L("Open System Settings")) {
+                    navigationFailed = !MacPermissions.open(capability)
+                }.buttonStyle(PrimaryButton())
+                Button(L("Check again")) { model.recheck(capability) }.buttonStyle(.glass).controlSize(.large)
+            }.disabled(model.demo)
+            if navigationFailed {
+                Text(L("Open System Settings manually and follow the path above.")).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 14) {
+                Button(L("Show Fommi in Finder")) {
+                    if let url = MacPermissions.applicationURL {
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    }
+                }.disabled(MacPermissions.applicationURL == nil || model.demo)
+                Label(result.title, systemImage: result == .available ? "checkmark.circle" : "circle.dashed")
+                    .foregroundStyle(.secondary)
+            }
+            Text(model.demo ? L("Demo never requests or grants permissions.") :
+                    L("Preflight cannot verify every app, display or future session."))
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .task(id: capability) { model.recheck(capability) }
+    }
+
+    private var guide: some View {
+        VStack(spacing: 10) {
+            Text(L("Guide preview")).font(.callout.weight(.medium))
+            HStack(spacing: 12) {
+                VStack(spacing: 8) {
+                    Image(systemName: "gearshape").font(.title2)
+                    Capsule().fill(.secondary.opacity(0.2)).frame(width: 43, height: 6)
+                    Capsule().fill(Color.mintLeaf.opacity(0.45)).frame(width: 52, height: 12)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach([Capability.screen, .input], id: \.self) { item in
+                        HStack {
+                            Label(item.title, systemImage: item.icon).font(.callout)
+                            Spacer()
+                            Image(systemName: "switch.2").foregroundStyle(.secondary)
+                        }.fontWeight(item == capability ? .semibold : .regular)
+                        if item == .screen { Divider() }
+                    }
+                }.padding(11).background(.background.opacity(0.9), in: .rect(cornerRadius: 10))
+            }
+        }
+        .padding(12).frame(width: 345)
+        .background(.secondary.opacity(0.07), in: .rect(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(.secondary.opacity(0.2)))
+        .accessibilityElement(children: .ignore).accessibilityLabel(L("Guide preview"))
+    }
+}
+
+struct MacSettings: View {
+    @Bindable var model: Workspace
+    let app: FommiApp
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 19) {
+                Text(L("Settings")).font(.system(size: 32, weight: .bold, design: .rounded))
+                RolePicker(model: model)
+                HStack {
+                    Text(L("This Mac")).font(.title2.bold())
+                    Spacer()
+                    Text(model.sharingStatus).foregroundStyle(.secondary)
+                }
+                Toggle(L("Allow new connections"), isOn: $model.host.accepting)
+                    .toggleStyle(.switch).disabled(!model.demo)
+                Text(model.demo ? L("Turning this off keeps existing demo sessions open.") :
+                        L("Host service unavailable in this build."))
+                    .foregroundStyle(.secondary)
+                if model.library.roles.host {
+                    ForEach(model.library.roles.permissions, id: \.self) { item in
+                        HStack {
+                            Label(item.title, systemImage: item.icon)
+                            Spacer()
+                            Text((model.host.permissions[item] ?? .unchecked).title).foregroundStyle(.secondary)
+                            Button(L("Review")) { model.panel = .permission(item) }
+                        }
+                    }
+                    Button(L("Check again")) { model.recheck() }.disabled(model.demo)
+                }
+                Text(L("Discovery is off. Input Monitoring is not requested.")).foregroundStyle(.secondary)
+                Divider()
+                HStack {
+                    Button(L("Default picture settings")) { model.panel = .picture(nil) }
+                    Button(L("Run setup")) {
+                        model.library.finishedSetup = false
+                        model.setup = .welcome
+                    }
+                        .disabled(model.session.target != nil)
+                    Spacer()
+                    Button(model.demo ? L("Exit Demo") : L("Open Demo")) { app.toggleDemo() }
+                }.controlSize(.large)
+                Text(L("Demo uses a separate, temporary library. Its sample desktops cannot control a computer."))
+                    .foregroundStyle(.secondary)
+            }.padding(32).frame(maxWidth: 745, alignment: .leading)
+        }.frame(maxWidth: .infinity).onAppear { model.recheck() }
+            .onChange(of: model.library.roles.host) { _, _ in model.recheck() }
+    }
+}
