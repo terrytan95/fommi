@@ -7,23 +7,23 @@ struct MobileSession: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let portraitPhone = proxy.size.width < 620 && proxy.size.height > proxy.size.width
+            let portrait = proxy.size.height > proxy.size.width
             VStack(spacing: 0) {
-                if !portraitPhone && proxy.size.height < 485 {
+                if !portrait && proxy.size.height < 485 {
                     HStack {
-                        identity
+                        identity(portrait: portrait)
                         Spacer(minLength: 4)
                         actions.labelStyle(.iconOnly)
                     }.padding(.horizontal, 10)
                 } else {
-                    identity.padding(.horizontal, 16).padding(.vertical, 8)
+                    identity(portrait: portrait).padding(.horizontal, 16).padding(.vertical, 8)
                     ViewThatFits(in: .horizontal) {
                         actions.fixedSize(horizontal: true, vertical: false)
                         actions.labelStyle(.iconOnly)
                     }
                     .padding(.horizontal, 15).controlGlass(solid, radius: 24).padding(.bottom, 12)
                 }
-                if portraitPhone {
+                if portrait {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 20) {
                             SessionCanvas(model: model)
@@ -53,12 +53,13 @@ struct MobileSession: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: model.pictureOpen)
     }
 
-    private var identity: some View {
+    private func identity(portrait: Bool) -> some View {
         HStack(spacing: 9) {
             if let target = model.library.computer(model.session.target) {
                 DeviceArt(kind: target.kind, width: 42)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(target.name).font(.headline).lineLimit(1)
+                        .accessibilityIdentifier(portrait ? "session.portrait" : "session.landscape")
                     Text(model.session.phase.title + " · " + L("View only")).font(.caption)
                         .foregroundStyle(.secondary).lineLimit(1)
                 }

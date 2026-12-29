@@ -71,20 +71,24 @@ struct PictureControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Picker(L("Resolution"), selection: $value.resolution) {
-                ForEach(Picture.Resolution.allCases, id: \.self) { item in
-                    if item == .auto || item == value.resolution ||
-                        capabilities.supports(Picture(resolution: item)) {
-                        Text(item.title).tag(item)
-                            .disabled(!capabilities.supports(Picture(resolution: item, rate: value.rate)))
+            field(L("Resolution"), id: "picture.resolution") {
+                Picker(L("Resolution"), selection: $value.resolution) {
+                    ForEach(Picture.Resolution.allCases, id: \.self) { item in
+                        if item == .auto || item == value.resolution ||
+                            capabilities.supports(Picture(resolution: item)) {
+                            Text(item.title).tag(item)
+                                .disabled(!capabilities.supports(Picture(resolution: item, rate: value.rate)))
+                        }
                     }
                 }
             }
-            Picker(L("Frame rate"), selection: $value.rate) {
-                ForEach(Picture.Rate.allCases, id: \.self) { item in
-                    if item == .auto || item == value.rate || capabilities.supports(Picture(rate: item)) {
-                        Text(item.title).tag(item)
-                            .disabled(!capabilities.supports(Picture(resolution: value.resolution, rate: item)))
+            field(L("Frame rate"), id: "picture.rate") {
+                Picker(L("Frame rate"), selection: $value.rate) {
+                    ForEach(Picture.Rate.allCases, id: \.self) { item in
+                        if item == .auto || item == value.rate || capabilities.supports(Picture(rate: item)) {
+                            Text(item.title).tag(item)
+                                .disabled(!capabilities.supports(Picture(resolution: value.resolution, rate: item)))
+                        }
                     }
                 }
             }
@@ -98,6 +102,19 @@ struct PictureControls: View {
         .pickerStyle(.menu)
         .fixedSize(horizontal: false, vertical: true)
     }
+    @ViewBuilder
+    private func field(_ title: String, id: String, @ViewBuilder picker: () -> some View) -> some View {
+        #if os(iOS)
+        HStack {
+            Text(title).accessibilityIdentifier(id + ".label")
+            Spacer()
+            picker().labelsHidden().accessibilityLabel(title).accessibilityIdentifier(id)
+        }
+        #else
+        picker()
+        #endif
+    }
+
 }
 
 struct PictureEditor: View {

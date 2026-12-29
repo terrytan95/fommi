@@ -21,7 +21,7 @@ final class ControllerUITests: XCTestCase {
             return control
         }
         func capture(_ name: String) {
-            let shot = XCTAttachment(screenshot: app.screenshot())
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             shot.name = name
             shot.lifetime = .keepAlways
             add(shot)
@@ -37,15 +37,20 @@ final class ControllerUITests: XCTestCase {
         capture("02-Empty")
         button("empty.demo").tap()
         let connect = button("featured.connect.mini")
+        XCTAssertTrue(app.staticTexts["demo.label"].firstMatch.waitForExistence(timeout: 5))
         capture("03-Recent")
         connect.tap()
         _ = button("session.disconnect")
         capture("04-Canvas")
         button("session.picture").tap()
         XCTAssertTrue(app.staticTexts["session.picture.heading"].waitForExistence(timeout: 5))
+        for id in ["picture.resolution.label", "picture.rate.label"] {
+            XCTAssertTrue(app.staticTexts[id].waitForExistence(timeout: 5))
+        }
         capture("05-Picture")
 
         device.orientation = .landscapeLeft
+        XCTAssertTrue(app.staticTexts["session.landscape"].waitForExistence(timeout: 8))
         _ = button("session.computers")
         XCTAssertTrue(app.staticTexts["session.picture.heading"].waitForExistence(timeout: 5))
         capture("06-Landscape")

@@ -125,7 +125,7 @@ struct MobileLibrary: View {
                     .padding(17)
                     .containerRelativeFrame(.horizontal) { width, _ in
                         if computers.count == 1 { return min(width, 445) }
-                        return width >= 580 ? (width - 14) / 2 : max(218, width - 45)
+                        return width >= 480 ? (width - 16) / 2 : max(205, width - 46)
                     }
                     .background(Color.mintLeaf.opacity(0.12), in: .rect(cornerRadius: 24))
                     .overlay(RoundedRectangle(cornerRadius: 24).stroke(Color.mintLeaf.opacity(0.56)))

@@ -119,7 +119,7 @@ struct ControllerRoot: View {
             ToolbarItem(placement: .principal) {
                 HStack(spacing: 7) {
                     Mascot(size: 25)
-                    Text("Fommi").font(.headline)
+                    if !model.demo || sizeClass == .regular { Text("Fommi").font(.headline) }
                     if model.demo { DemoTag() }
                 }.fixedSize()
             }

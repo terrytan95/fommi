@@ -62,7 +62,10 @@ struct Mascot: View {
 
 struct DemoTag: View {
     var body: some View {
-        Label(L("Demo"), systemImage: "play.rectangle.fill")
+        HStack(spacing: 5) {
+            Image(systemName: "play.rectangle.fill").accessibilityHidden(true)
+            Text(L("Demo")).accessibilityIdentifier("demo.label")
+        }
             .font(.system(size: 12, weight: .bold, design: .rounded))
             .foregroundStyle(Color(red: 0.35, green: 0.16, blue: 0.025))
             .padding(.horizontal, 9).padding(.vertical, 4)
