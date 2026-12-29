@@ -46,6 +46,7 @@
 "Continue" = "继续";
 "Continue setup" = "继续设置";
 "Control other computers" = "控制其他电脑";
+"Controller only" = "仅控制端";
 "Controlling this Mac" = "正在控制这台 Mac";
 "Copy" = "复制";
 "Couldn’t apply this combination. The previous settings are still in use." = "无法应用此组合，已保留之前的设置。";
@@ -150,6 +151,7 @@
 "Return to session" = "返回会话";
 "Review" = "查看";
 "Revoke sharing" = "撤销共享";
+"Rotate for a larger picture" = "横屏查看更大画面";
 "Run setup" = "重新设置";
 "Save" = "保存";
 "Save a name, addresses and picture preferences. Pairing and discovery are unavailable in this build." = "可以保存名称、地址和画质偏好。此版本暂不支持配对和设备发现。";
@@ -191,9 +193,13 @@
 "System & App Protection Override" = "系统与应用保护覆盖";
 "System Settings → Privacy & Security" = "系统设置 → 隐私与安全性";
 "The current session will end before connecting to %@." = "连接到 %@ 前将先结束当前会话。";
+"The demo picture stays on this device. Touch and keyboard input are not forwarded." = "演示画面仅保留在本机，不会转发触控和键盘输入。";
 "This Mac" = "这台 Mac";
 "This build cannot pair or connect. You can save a computer or try Demo." = "此版本暂不支持配对或连接。你可以保存电脑，或体验演示。";
 "This computer is unpaired. Pairing is unavailable in this build." = "此电脑尚未配对。当前版本暂不支持配对。";
+"This device does not accept incoming connections or require Mac host permissions." = "此设备不接受外部控制，也无需开启 Mac 的被控权限。";
+"This device is a controller only." = "此设备仅用于控制其他电脑。";
+"This ends the demo session and discards temporary changes." = "将结束演示会话并丢弃临时更改。";
 "This ends the outgoing connection and all incoming control sessions, including any demos." = "这会结束主动连接和所有接入控制会话，包括演示会话。";
 "This saves your role preference. It does not grant access or start sharing." = "此操作仅保存用途偏好，不会授予访问权限或开启共享。";
 "This version saves local preferences. Remote control is still in development." = "此版本可以保存本机偏好设置。远程控制仍在开发中。";

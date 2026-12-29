@@ -1,0 +1,222 @@
+import SwiftUI
+
+@main
+struct FommiMobileApp: App {
+    var body: some Scene {
+        WindowGroup {
+            ControllerRoot()
+        }
+    }
+}
+
+struct ControllerRoot: View {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.colorScheme) private var scheme
+    @State private var model = CommandLine.arguments.contains("--demo") ? Workspace(demoAt: .now) : Workspace()
+    @State private var confirmExit = false
+
+    var body: some View {
+        @Bindable var workspace = model
+        Group {
+            if model.canvas {
+                MobileSession(model: model)
+            } else if model.setup != nil {
+                Welcome(model: model, demo: toggleDemo)
+            } else if sizeClass == .regular {
+                split
+            } else {
+                tabs
+            }
+        }
+        .background(Mist())
+        .id(ObjectIdentifier(model))
+        .tint(scheme == .dark ? Color.mintLeaf : .pine)
+        .sheet(item: $workspace.panel) { panel in
+            ScrollView {
+                switch panel {
+                case .computer(let id):
+                    ComputerEditor(model: model, computer: model.library.computer(id))
+                case .picture(let id):
+                    PictureEditor(model: model, computer: model.library.computer(id))
+                case .permission, .keyboard:
+                    Text(L("This device is a controller only."))
+                }
+            }
+            .padding(22).background(Mist()).presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+        .alert(L("Switch computer?"), isPresented: Binding(get: { model.switchTarget != nil },
+                                                            set: { if !$0 { model.switchTarget = nil } }),
+               presenting: model.library.computer(model.switchTarget)) { target in
+            Button(L("Cancel"), role: .cancel) { model.switchTarget = nil }
+            Button(L("End and switch"), role: .destructive) { model.confirmSwitch(to: target.id) }
+        } message: { target in
+            Text(String(format: L("The current session will end before connecting to %@."), target.name))
+        }
+        .alert(L("Exit Demo?"), isPresented: $confirmExit) {
+            Button(L("Cancel"), role: .cancel) {}
+            Button(L("Exit Demo"), role: .destructive) { switchMode() }
+        } message: { Text(L("This ends the demo session and discards temporary changes.")) }
+        .onChange(of: phase) { _, current in
+            if current != .active { model.session.blur() }
+        }
+    }
+
+    private var section: Binding<SectionID> {
+        Binding(get: { model.section }, set: { model.navigate($0) })
+    }
+
+    private var tabs: some View {
+        TabView(selection: section) {
+            ForEach(SectionID.allCases, id: \.self) { page in
+                Tab(page.title, systemImage: page.symbol, value: page) {
+                    NavigationStack { content(page) }
+                }
+            }
+        }
+    }
+
+    private var split: some View {
+        NavigationSplitView {
+            List {
+                ForEach(SectionID.allCases, id: \.self) { page in
+                    Button { model.navigate(page) } label: {
+                        Label(page.title, systemImage: page.symbol)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                            .contentShape(.rect)
+                    }
+                    .listRowBackground(Color.mintLeaf.opacity(page == model.section ? 0.24 : 0))
+                    .accessibilityAddTraits(page == model.section ? .isSelected : [])
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Mist())
+            .navigationTitle("Fommi")
+            .navigationSplitViewColumnWidth(min: 210, ideal: 245, max: 310)
+            .safeAreaInset(edge: .bottom) {
+                Label(L("Controller only"), systemImage: "ipad").font(.callout)
+                    .foregroundStyle(.secondary).padding()
+            }
+        } detail: {
+            content(model.section)
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+
+    private func content(_ page: SectionID) -> some View {
+        Group {
+            if page == .settings {
+                ControllerSettings(model: model, toggleDemo: toggleDemo)
+            } else {
+                MobileLibrary(model: model, section: page, toggleDemo: toggleDemo)
+            }
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 7) {
+                    Mascot(size: 25)
+                    if !model.demo || sizeClass == .regular { Text("Fommi").font(.headline) }
+                    if model.demo { DemoTag() }
+                }.fixedSize()
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if model.session.established, let target = model.library.computer(model.session.target) {
+                Button { model.openSession() } label: {
+                    HStack {
+                        Image(systemName: "arrow.uturn.backward")
+                        Text(L("Return to session")).fontWeight(.semibold)
+                        Spacer()
+                        Text(target.name).lineLimit(1).foregroundStyle(.secondary)
+                    }.padding(.horizontal).frame(minHeight: 48).background(Color.mintLeaf.opacity(0.16))
+                }.accessibilityIdentifier("session.return")
+            }
+            if model.storageError {
+                Text(L("Saved data couldn’t be read. It is preserved. Changes won’t be saved."))
+                    .font(.callout).padding(.horizontal)
+            }
+        }
+    }
+
+    private func toggleDemo() {
+        if model.needsQuitConfirmation { confirmExit = true } else { switchMode() }
+    }
+
+    private func switchMode() {
+        model.shutdown()
+        model = model.demo ? Workspace() : Workspace(demoAt: .now)
+    }
+}
+
+private struct Welcome: View {
+    let model: Workspace
+    let demo: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 23) {
+                Mascot(size: 80)
+                Text(L("Welcome to Fommi"))
+                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                    .multilineTextAlignment(.center)
+                Text(L("Keep your computers together and pick up where you left off."))
+                    .font(.title3).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                HStack(spacing: 18) {
+                    Image(systemName: "iphone").font(.system(size: 41, weight: .light))
+                    Image(systemName: "arrow.right").foregroundStyle(.secondary)
+                    DeviceArt(kind: .laptop, width: 110)
+                }.padding(.vertical, 12).accessibilityHidden(true)
+                Text(L("This device is a controller only.")).font(.headline)
+                Text(L("This version saves local preferences. Remote control is still in development."))
+                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                Button(L("Continue")) { model.endSetup() }
+                    .buttonStyle(PrimaryButton(wide: true)).accessibilityIdentifier("welcome.continue")
+                Button(L("Explore in Demo"), action: demo).frame(minHeight: 44)
+                    .accessibilityIdentifier("welcome.demo")
+            }
+            .padding(26).frame(maxWidth: 470)
+            .frame(maxWidth: .infinity)
+            .containerRelativeFrame(.vertical) { height, _ in max(height, 660) }
+        }
+    }
+}
+
+private struct ControllerSettings: View {
+    let model: Workspace
+    let toggleDemo: () -> Void
+    @State private var clearing = false
+
+    var body: some View {
+        List {
+            Section {
+                Label(L("Controller only"), systemImage: "hand.tap")
+                Text(L("This device does not accept incoming connections or require Mac host permissions."))
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Section {
+                Button(L("Default picture settings")) { model.panel = .picture(nil) }
+                Button(L("Clear recent connections…")) { clearing = true }
+                    .disabled(model.library.recent.isEmpty)
+            }
+            Section {
+                Button(model.demo ? L("Exit Demo") : L("Open Demo"), action: toggleDemo)
+                    .accessibilityIdentifier("settings.demo")
+                if model.demo && model.session.target == nil {
+                    Toggle(L("Wait for demo approval"), isOn: Binding(get: { model.waitInDemo },
+                                                                    set: { model.waitInDemo = $0 }))
+                }
+            } footer: {
+                Text(L("Demo uses a separate, temporary library. Its sample desktops cannot control a computer."))
+            }
+        }
+        .scrollContentBackground(.hidden).background(Mist())
+        .alert(L("Clear recent connections?"), isPresented: $clearing) {
+            Button(L("Cancel"), role: .cancel) {}
+            Button(L("Clear"), role: .destructive) { model.library.clearRecents() }
+        } message: { Text(L("Computers, favorites and preferences will be kept.")) }
+    }
+}

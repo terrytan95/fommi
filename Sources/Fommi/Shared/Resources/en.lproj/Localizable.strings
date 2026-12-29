@@ -46,6 +46,7 @@
 "Continue" = "Continue";
 "Continue setup" = "Continue setup";
 "Control other computers" = "Control other computers";
+"Controller only" = "Controller only";
 "Controlling this Mac" = "Controlling this Mac";
 "Copy" = "Copy";
 "Couldn’t apply this combination. The previous settings are still in use." = "Couldn’t apply this combination. The previous settings are still in use.";
@@ -150,6 +151,7 @@
 "Return to session" = "Return to session";
 "Review" = "Review";
 "Revoke sharing" = "Revoke sharing";
+"Rotate for a larger picture" = "Rotate for a larger picture";
 "Run setup" = "Run setup";
 "Save" = "Save";
 "Save a name, addresses and picture preferences. Pairing and discovery are unavailable in this build." = "Save a name, addresses and picture preferences. Pairing and discovery are unavailable in this build.";
@@ -191,9 +193,13 @@
 "System & App Protection Override" = "System & App Protection Override";
 "System Settings → Privacy & Security" = "System Settings → Privacy & Security";
 "The current session will end before connecting to %@." = "The current session will end before connecting to %@.";
+"The demo picture stays on this device. Touch and keyboard input are not forwarded." = "The demo picture stays on this device. Touch and keyboard input are not forwarded.";
 "This Mac" = "This Mac";
 "This build cannot pair or connect. You can save a computer or try Demo." = "This build cannot pair or connect. You can save a computer or try Demo.";
 "This computer is unpaired. Pairing is unavailable in this build." = "This computer is unpaired. Pairing is unavailable in this build.";
+"This device does not accept incoming connections or require Mac host permissions." = "This device does not accept incoming connections or require Mac host permissions.";
+"This device is a controller only." = "This device is a controller only.";
+"This ends the demo session and discards temporary changes." = "This ends the demo session and discards temporary changes.";
 "This ends the outgoing connection and all incoming control sessions, including any demos." = "This ends the outgoing connection and all incoming control sessions, including any demos.";
 "This saves your role preference. It does not grant access or start sharing." = "This saves your role preference. It does not grant access or start sharing.";
 "This version saves local preferences. Remote control is still in development." = "This version saves local preferences. Remote control is still in development.";

@@ -17,11 +17,14 @@ import Testing
         #expect(!translated.isEmpty)
         #expect(key.matches(of: placeholders).map(\.output) == translated.matches(of: placeholders).map(\.output))
     }
-    let paths = try FileManager.default.subpathsOfDirectory(atPath: root.path)
-    for file in paths where file.hasSuffix(".swift") {
-        let source = try String(contentsOf: root.appending(path: file), encoding: .utf8)
-        for key in source.matches(of: /\bL\("([^"]+)"\)/) {
-            #expect(english[String(key.1)] != nil, "Missing translation for \(key.1)")
+    let mobile = root.deletingLastPathComponent().deletingLastPathComponent().appending(path: "Mobile")
+    for folder in [root, mobile] {
+        let paths = try FileManager.default.subpathsOfDirectory(atPath: folder.path)
+        for file in paths where file.hasSuffix(".swift") {
+            let source = try String(contentsOf: folder.appending(path: file), encoding: .utf8)
+            for key in source.matches(of: /\bL\("([^"]+)"\)/) {
+                #expect(english[String(key.1)] != nil, "Missing translation for \(key.1)")
+            }
         }
     }
 }

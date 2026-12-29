@@ -71,20 +71,24 @@ struct PictureControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Picker(L("Resolution"), selection: $value.resolution) {
-                ForEach(Picture.Resolution.allCases, id: \.self) { item in
-                    if item == .auto || item == value.resolution ||
-                        capabilities.supports(Picture(resolution: item)) {
-                        Text(item.title).tag(item)
-                            .disabled(!capabilities.supports(Picture(resolution: item, rate: value.rate)))
+            field(L("Resolution"), id: "picture.resolution") {
+                Picker(L("Resolution"), selection: $value.resolution) {
+                    ForEach(Picture.Resolution.allCases, id: \.self) { item in
+                        if item == .auto || item == value.resolution ||
+                            capabilities.supports(Picture(resolution: item)) {
+                            Text(item.title).tag(item)
+                                .disabled(!capabilities.supports(Picture(resolution: item, rate: value.rate)))
+                        }
                     }
                 }
             }
-            Picker(L("Frame rate"), selection: $value.rate) {
-                ForEach(Picture.Rate.allCases, id: \.self) { item in
-                    if item == .auto || item == value.rate || capabilities.supports(Picture(rate: item)) {
-                        Text(item.title).tag(item)
-                            .disabled(!capabilities.supports(Picture(resolution: value.resolution, rate: item)))
+            field(L("Frame rate"), id: "picture.rate") {
+                Picker(L("Frame rate"), selection: $value.rate) {
+                    ForEach(Picture.Rate.allCases, id: \.self) { item in
+                        if item == .auto || item == value.rate || capabilities.supports(Picture(rate: item)) {
+                            Text(item.title).tag(item)
+                                .disabled(!capabilities.supports(Picture(resolution: value.resolution, rate: item)))
+                        }
                     }
                 }
             }
@@ -98,6 +102,19 @@ struct PictureControls: View {
         .pickerStyle(.menu)
         .fixedSize(horizontal: false, vertical: true)
     }
+    @ViewBuilder
+    private func field(_ title: String, id: String, @ViewBuilder picker: () -> some View) -> some View {
+        #if os(iOS)
+        HStack {
+            Text(title).accessibilityIdentifier(id + ".label")
+            Spacer()
+            picker().labelsHidden().accessibilityLabel(title).accessibilityIdentifier(id)
+        }
+        #else
+        picker()
+        #endif
+    }
+
 }
 
 struct PictureEditor: View {
@@ -152,6 +169,7 @@ struct SessionPicture: View {
         VStack(alignment: .leading, spacing: 13) {
             HStack {
                 Text(L("Session picture")).font(.headline)
+                    .accessibilityIdentifier("session.picture.heading")
                 Spacer()
                 Button { model.pictureOpen = false } label: {
                     Image(systemName: "xmark.circle.fill")
@@ -215,5 +233,36 @@ struct SessionCanvas: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(model.demo ? L("Demo desktop · View only") : L("Session picture"))
+    }
+}
+
+struct DeviceMenu: View {
+    let model: Workspace
+    let computer: Computer
+    var body: some View {
+        Menu {
+            Button(model.connectLabel(computer.id)) { model.performPrimary(computer.id) }
+            Button(L("Picture settings")) { model.panel = .picture(computer.id) }
+            Button(L("Edit computer")) { model.panel = .computer(computer.id) }
+            if let index = model.library.favorites.firstIndex(of: computer.id) {
+                Divider()
+                Button(L("Move up")) { model.library.moveFavorite(computer.id, by: -1) }.disabled(index == 0)
+                Button(L("Move down")) { model.library.moveFavorite(computer.id, by: 1) }
+                    .disabled(index + 1 == model.library.favorites.count)
+                Button(L("Remove favorite")) { model.library.toggleFavorite(computer.id) }
+            } else {
+                Button(L("Add favorite")) { model.library.toggleFavorite(computer.id) }
+            }
+        } label: {
+            #if os(iOS)
+            Image(systemName: "ellipsis.circle").font(.title3).frame(minWidth: 44, minHeight: 44)
+            #else
+            Label(L("Computer actions"), systemImage: "ellipsis")
+            #endif
+        }
+        #if os(macOS)
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).labelStyle(.iconOnly).frame(width: 22)
+        #endif
+        .accessibilityLabel(L("Computer actions") + " · " + computer.name)
     }
 }
