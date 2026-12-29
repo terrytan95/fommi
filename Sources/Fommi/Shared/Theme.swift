@@ -75,11 +75,16 @@ struct PrimaryButton: ButtonStyle {
     @Environment(\.isEnabled) var enabled
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     var wide = false
+    #if os(iOS)
+    private var minimumHeight: CGFloat { 48 }
+    #else
+    private var minimumHeight: CGFloat { 36 }
+    #endif
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.semibold)).foregroundStyle(.white)
-            .padding(.horizontal, 19).frame(maxWidth: wide ? .infinity : nil, minHeight: 36)
+            .padding(.horizontal, 19).frame(maxWidth: wide ? .infinity : nil, minHeight: minimumHeight)
             .background(LinearGradient(colors: [Color(red: 0.08, green: 0.53, blue: 0.415), .pine],
                                        startPoint: .top, endPoint: .bottom), in: .capsule)
             .overlay(Capsule().stroke(.white.opacity(0.33), lineWidth: 1))

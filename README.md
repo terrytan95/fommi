@@ -6,7 +6,11 @@ Fommi is a native desktop controller interface for Mac. You can save computers a
 
 ![Recent computers in Demo](docs/validation/mac/M08.png)
 
-## Build and run
+## iPhone and iPad
+
+Open [FommiMobile.xcodeproj](FommiMobile.xcodeproj) in Xcode with an iOS 26 SDK. Choose the shared **FommiMobile** scheme, select an iPhone or iPad simulator and Run. [Mobile controller and verification](docs/MOBILE.md).
+
+## Build and run the Mac app
 
 Use macOS 26 or later, Swift 6.2 or later, and an SDK with native Liquid Glass. The package has no external dependencies. Open `Package.swift` in Xcode for development. Use the packaged app for Finder and permission checks.
 

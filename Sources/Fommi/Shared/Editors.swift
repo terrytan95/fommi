@@ -152,6 +152,7 @@ struct SessionPicture: View {
         VStack(alignment: .leading, spacing: 13) {
             HStack {
                 Text(L("Session picture")).font(.headline)
+                    .accessibilityIdentifier("session.picture.heading")
                 Spacer()
                 Button { model.pictureOpen = false } label: {
                     Image(systemName: "xmark.circle.fill")
@@ -215,5 +216,36 @@ struct SessionCanvas: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(model.demo ? L("Demo desktop · View only") : L("Session picture"))
+    }
+}
+
+struct DeviceMenu: View {
+    let model: Workspace
+    let computer: Computer
+    var body: some View {
+        Menu {
+            Button(model.connectLabel(computer.id)) { model.performPrimary(computer.id) }
+            Button(L("Picture settings")) { model.panel = .picture(computer.id) }
+            Button(L("Edit computer")) { model.panel = .computer(computer.id) }
+            if let index = model.library.favorites.firstIndex(of: computer.id) {
+                Divider()
+                Button(L("Move up")) { model.library.moveFavorite(computer.id, by: -1) }.disabled(index == 0)
+                Button(L("Move down")) { model.library.moveFavorite(computer.id, by: 1) }
+                    .disabled(index + 1 == model.library.favorites.count)
+                Button(L("Remove favorite")) { model.library.toggleFavorite(computer.id) }
+            } else {
+                Button(L("Add favorite")) { model.library.toggleFavorite(computer.id) }
+            }
+        } label: {
+            #if os(iOS)
+            Image(systemName: "ellipsis.circle").font(.title3).frame(minWidth: 44, minHeight: 44)
+            #else
+            Label(L("Computer actions"), systemImage: "ellipsis")
+            #endif
+        }
+        #if os(macOS)
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).labelStyle(.iconOnly).frame(width: 22)
+        #endif
+        .accessibilityLabel(L("Computer actions") + " · " + computer.name)
     }
 }
