@@ -1,0 +1,64 @@
+{
+  "project": "Fommi",
+  "version": "0.2",
+  "selected_on": "2026-12-29",
+  "timezone": "America/Los_Angeles",
+  "selection_authority": "User selection in this conversation",
+  "images": [
+    {
+      "id": "M08",
+      "group": "main",
+      "title": "最近使用优先",
+      "english": "Recent Connections",
+      "state": "main_home",
+      "path": "design/M08-recent-connections.png",
+      "width": 1487,
+      "height": 1058,
+      "sha256": "f24d2ffb86dcc2bfa99115d443403e175313c545c0e2acc71cf4462fef76666a"
+    },
+    {
+      "id": "M09",
+      "group": "main",
+      "title": "会话占满窗口",
+      "english": "Session Canvas",
+      "state": "main_session",
+      "path": "design/M09-session-canvas.png",
+      "width": 1487,
+      "height": 1058,
+      "sha256": "9e32ad413e9ab13ed616625caa0d0bf05f6925a0951adca4281ecf5a61302d57"
+    },
+    {
+      "id": "B01",
+      "group": "menu",
+      "title": "快速设备列表",
+      "english": "Quick List",
+      "state": "menu_idle",
+      "path": "design/B01-quick-list.png",
+      "width": 1077,
+      "height": 1461,
+      "sha256": "1e21d7f8d4de2f0a793efe63fa19804bf5398b17a65893a9bc7dabe5e3d5e5ab"
+    },
+    {
+      "id": "B09",
+      "group": "menu",
+      "title": "当前会话预览",
+      "english": "Peek",
+      "state": "menu_session",
+      "path": "design/B09-peek.png",
+      "width": 1077,
+      "height": 1461,
+      "sha256": "6f174efe164403d79853abc061b22b79b1a6d38b9fdd409e7304c70cf4c31d83"
+    },
+    {
+      "id": "O01",
+      "group": "onboarding",
+      "title": "漂浮明信片",
+      "english": "Floating Postcard",
+      "state": "onboarding",
+      "path": "design/O01-floating-postcard.png",
+      "width": 1448,
+      "height": 1086,
+      "sha256": "52ebaddff1bb471eca6220ab44d264bbfd24e1980c34086b664ffa58671cde49"
+    }
+  ]
+}
