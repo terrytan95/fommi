@@ -1,0 +1,47 @@
+name: iPhone and iPad
+
+on:
+  pull_request:
+    paths:
+      - 'FommiMobile.xcodeproj/**'
+      - 'Mobile/**'
+      - 'MobileUITests/**'
+      - 'Sources/Fommi/Shared/**'
+      - 'scripts/mobile-check.sh'
+      - '.github/workflows/mobile.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 18
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Build once and test on both device families
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          devices=$(xcrun simctl list devices available --json)
+          destination() {
+            jq -er --arg name "$1" '[.devices | to_entries[] | select(.key | contains("iOS-26-")) | .value[] | select(.name==$name) | .udid] | last // error("Missing " + $name)' <<<"$devices"
+          }
+          phone=$(destination 'iPhone 17')
+          tablet=$(destination 'iPad Air 11-inch (M4)')
+          echo "iPhone 17 $phone"
+          echo "iPad Air $tablet"
+          ./scripts/mobile-check.sh "$phone" "$tablet"
+      - name: Save UI test screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mobile-screenshots
+          path: .build/mobile/run.*/screenshots/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
