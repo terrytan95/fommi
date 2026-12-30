@@ -401,6 +401,17 @@
 "Waiting for one USB device. Choose Pair with a Mac → USB cable on it. Unlock it and review any system trust request." = "正在等待一台 USB 设备。请解锁手机或平板，查看系统的信任提示，然后选择「与 Mac 配对 → USB 线缆」。";
 "This computer already has eight addresses. Remove an unused address and try again." = "这台电脑已有八个地址。请移除一个不用的地址后重试。";
 "Loading devices…" = "正在加载设备…";
+"Sign in without a client ID or secret. Fommi appears as a separate device in your tailnet." = "无需输入客户端 ID 或密钥。Fommi 将作为独立设备加入你的 Tailscale 网络。";
+"Your network policy determines which devices appear. Your system VPN stays unchanged." = "可见设备由网络策略决定，系统 VPN 设置保持不变。";
+"Advanced directory access" = "高级目录访问";
+"Open Tailscale admin console" = "打开 Tailscale 管理控制台";
+"Waiting for Tailscale…" = "正在等待 Tailscale 授权…";
+"Visible to Fommi" = "Fommi 可见的设备";
+"Sign in to Tailscale again to see your devices." = "请重新登录 Tailscale 查看设备。";
+"Ask your network administrator to approve this Fommi device, then try again." = "请让网络管理员批准这台 Fommi 设备，然后重试。";
+"Couldn’t complete Tailscale sign-in. Try again." = "未能完成 Tailscale 登录，请重试。";
+"This removes Fommi’s local Tailscale identity. Remove its device entry in Tailscale separately. Paired computers stay saved." = "这会移除 Fommi 在本机的 Tailscale 身份。请另行在 Tailscale 中移除设备记录。已配对的电脑会保留。";
+"End the session before unlinking this device." = "请先结束会话，再取消设备绑定。";
 "Refresh devices" = "刷新设备";
 "Unlink Tailscale" = "解除 Tailscale 绑定";
 "Unlink Tailscale?" = "解除 Tailscale 绑定？";

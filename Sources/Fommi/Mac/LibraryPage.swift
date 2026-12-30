@@ -171,7 +171,7 @@ struct LibraryPage: View {
                     Button(L("Explore in Demo")) { app.toggleDemo() }.buttonStyle(.link)
                 }
             } else {
-                Image(systemName: model.section.symbol).font(.largeTitle).foregroundStyle(.secondary)
+                model.section.icon(size: 32).font(.largeTitle).foregroundStyle(.secondary)
                 Text(model.section == .favorites ? L("Star a computer to pin it here.") : L("No successful connections yet."))
                     .font(.headline)
                 Button(L("All computers")) { model.navigate(.all) }.buttonStyle(.glass)

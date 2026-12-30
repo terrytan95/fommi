@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import SafariServices
+#endif
 
 struct TailnetPage: View {
     let model: Workspace
@@ -21,6 +24,10 @@ struct TailnetPage: View {
     @State private var clientID = ""
     @State private var secret = ""
     @State private var query = ""
+    @State private var advanced = false
+    #if os(iOS)
+    @State private var signInSheet: SignInSheet?
+    #endif
     @State private var confirmUnlink = false
     @State private var clientMissing = false
     @State private var operation: Task<Void, Never>?
@@ -30,7 +37,7 @@ struct TailnetPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 19) {
                 HStack {
-                    Label("Tailscale", systemImage: "network")
+                    Label { Text(verbatim: "Tailscale") } icon: { TailscaleMark(size: 34) }
                         .font(.system(.title, design: .rounded, weight: .bold))
                     Spacer()
                     if directory.busy && (directory.snapshot != nil || directory.binding == nil) {
@@ -47,7 +54,13 @@ struct TailnetPage: View {
                     Label(issue.message, systemImage: "exclamationmark.triangle")
                         .font(.callout).fixedSize(horizontal: false, vertical: true)
                 }
-                if directory.binding == nil {
+                if directory.signingIn {
+                    HStack {
+                        Text(L("Waiting for Tailscale…"))
+                        Spacer()
+                        Button(L("Cancel"), role: .cancel) { operation?.cancel() }
+                    }
+                } else if directory.binding == nil {
                     signIn
                 } else {
                     if let snapshot = directory.snapshot {
@@ -55,11 +68,20 @@ struct TailnetPage: View {
                     } else if directory.busy {
                         ProgressView(L("Loading devices…")).accessibilityIdentifier("tailnet.loading")
                     } else {
-                        Button(L("Try again")) { run { await directory.refresh() } }
-                            .accessibilityIdentifier("tailnet.retry")
+                        #if os(iOS)
+                        if directory.error == .reauthenticate {
+                            loginButton
+                        } else { retryButton }
+                        #else
+                        retryButton
+                        #endif
                     }
-                    Button(L("Unlink Tailscale"), role: .destructive) { confirmUnlink = true }
-                        .disabled(directory.busy).accessibilityIdentifier("tailnet.unlink")
+                    if directory.embedded && model.session.target != nil {
+                        Text(L("End the session before unlinking this device.")).font(.callout)
+                    } else {
+                        Button(L("Unlink Tailscale"), role: .destructive) { confirmUnlink = true }
+                            .disabled(directory.busy).accessibilityIdentifier("tailnet.unlink")
+                    }
                 }
             }
             .frame(maxWidth: 900, alignment: .leading).padding(22)
@@ -72,6 +94,11 @@ struct TailnetPage: View {
             await directory.refresh()
         }
         .onDisappear { leave() }
+        #if os(iOS)
+        .sheet(item: $signInSheet) { sheet in
+            sheet.ignoresSafeArea()
+        }
+        #endif
         .alert(L("Unlink Tailscale?"), isPresented: $confirmUnlink) {
             Button(L("Cancel"), role: .cancel) {}
             Button(L("Unlink Tailscale"), role: .destructive) {
@@ -79,7 +106,9 @@ struct TailnetPage: View {
                 run { await directory.unlink() }
             }
         } message: {
-            Text(L("Remove this binding and its saved credential from Fommi. Paired computers, Tailscale and active sessions stay as they are."))
+            Text(directory.embedded
+                 ? L("This removes Fommi’s local Tailscale identity. Remove its device entry in Tailscale separately. Paired computers stay saved.")
+                 : L("Remove this binding and its saved credential from Fommi. Paired computers, Tailscale and active sessions stay as they are."))
         }
     }
 
@@ -91,11 +120,41 @@ struct TailnetPage: View {
 
     private func leave() {
         operation?.cancel()
+        #if os(iOS)
+        signInSheet = nil
+        #endif
+        advanced = false
         clientID = ""
         secret = ""
         query = ""
         directory.clear()
     }
+
+    private var retryButton: some View {
+        Button(L("Try again")) { run { await directory.refresh() } }
+            .accessibilityIdentifier("tailnet.retry")
+    }
+
+    #if os(iOS)
+    private struct SignInSheet: Identifiable, UIViewControllerRepresentable {
+        let id = UUID()
+        let url: URL
+
+        func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
+        func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
+    }
+
+    private var loginButton: some View {
+        Button(L("Sign in to Tailscale")) {
+            run {
+                await directory.signIn { signInSheet = SignInSheet(url: $0) }
+                signInSheet = nil
+            }
+        }
+        .buttonStyle(PrimaryButton(wide: true))
+        .accessibilityIdentifier("tailnet.login")
+    }
+    #endif
 
     private var signIn: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -118,38 +177,59 @@ struct TailnetPage: View {
                 }
                 if clientMissing { Text(TailnetError.client.message).font(.callout) }
             }.padding(18).frame(maxWidth: .infinity, alignment: .leading).controlGlass(solid)
-            #endif
-            VStack(alignment: .leading, spacing: 14) {
-                Label(L("All devices in a tailnet"), systemImage: "person.2").font(.headline)
-                Text(L("Sign in on Tailscale’s website. Create a dedicated OAuth client with only the read-only devices:core:read scope."))
-                    .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
-                SwiftUI.Link(destination: URL(string: "https://console.tailscale.com/admin/settings/trust-credentials")!) {
-                    Label(L("Sign in to Tailscale"), systemImage: "arrow.up.right.square")
-                }.accessibilityIdentifier("tailnet.login")
-                Group {
-                    TextField(L("OAuth client ID"), text: $clientID)
-                        .accessibilityIdentifier("tailnet.id")
-                    SecureField(L("OAuth client secret"), text: $secret)
-                        .accessibilityIdentifier("tailnet.secret")
-                }
-                .textFieldStyle(.roundedBorder).privacySensitive().autocorrectionDisabled()
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                #endif
-                Button(L("Link device directory")) {
-                    let value = credentials
-                    secret = ""
-                    run { await directory.bind(value) }
-                }
-                .buttonStyle(PrimaryButton(wide: true)).disabled(!credentials.valid)
-                .accessibilityIdentifier("tailnet.bind")
-                Text(L("The credential is saved only in this device’s Keychain after verification. Never enter your password or a device auth key."))
+            #else
+            VStack(alignment: .leading, spacing: 16) {
+                Text(L("Sign in without a client ID or secret. Fommi appears as a separate device in your tailnet."))
+                    .fixedSize(horizontal: false, vertical: true)
+                loginButton
+                Text(L("Your network policy determines which devices appear. Your system VPN stays unchanged."))
                     .font(.footnote).foregroundStyle(.secondary)
-            }.padding(18).controlGlass(solid)
+            }
+            .padding(18).controlGlass(solid)
+            #endif
+            DisclosureGroup(isExpanded: $advanced) {
+                advancedDirectory.padding(.top, 12)
+            } label: {
+                Label(L("Advanced directory access"), systemImage: "person.2")
+            }
+            .padding(18).controlGlass(solid)
+            .onChange(of: advanced) { _, expanded in
+                if !expanded { clientID = ""; secret = "" }
+            }
+        }
+        .disabled(directory.busy || model.demo)
+    }
+
+    private var advancedDirectory: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(L("All devices in a tailnet")).font(.headline)
+            Text(L("Sign in on Tailscale’s website. Create a dedicated OAuth client with only the read-only devices:core:read scope."))
+                .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
+            SwiftUI.Link(destination: URL(string: "https://console.tailscale.com/admin/settings/trust-credentials")!) {
+                Label(L("Open Tailscale admin console"), systemImage: "arrow.up.right.square")
+            }.accessibilityIdentifier("tailnet.console")
+            Group {
+                TextField(L("OAuth client ID"), text: $clientID)
+                    .accessibilityIdentifier("tailnet.id")
+                SecureField(L("OAuth client secret"), text: $secret)
+                    .accessibilityIdentifier("tailnet.secret")
+            }
+            .textFieldStyle(.roundedBorder).privacySensitive().autocorrectionDisabled()
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            #endif
+            Button(L("Link device directory")) {
+                let value = credentials
+                secret = ""
+                run { await directory.bind(value) }
+            }
+            .buttonStyle(PrimaryButton(wide: true)).disabled(!credentials.valid)
+            .accessibilityIdentifier("tailnet.bind")
+            Text(L("The credential is saved only in this device’s Keychain after verification. Never enter your password or a device auth key."))
+                .font(.footnote).foregroundStyle(.secondary)
             Text(L("Connect the Tailscale app on both devices to reach a computer. Linking here doesn’t change VPN settings."))
                 .font(.callout).foregroundStyle(.secondary)
         }
-        .disabled(directory.busy || model.demo)
     }
 
     private var credentials: TailnetCredential {
@@ -163,7 +243,8 @@ struct TailnetPage: View {
                 .contains { $0.localizedCaseInsensitiveContains(query) }
         }
         VStack(alignment: .leading, spacing: 9) {
-            Text(snapshot.isLocal ? L("Visible on this Mac") : L("All devices in a tailnet")).font(.headline)
+            Text(snapshot.isEmbedded ? L("Visible to Fommi") :
+                 snapshot.isLocal ? L("Visible on this Mac") : L("All devices in a tailnet")).font(.headline)
             Text(snapshot.account).foregroundStyle(.secondary).privacySensitive().textSelection(.enabled)
             HStack {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -260,6 +341,9 @@ extension TailnetError {
         switch self {
         case .client: L("Install the signed Tailscale app in Applications and open it to sign in.")
         case .signedOut: L("Sign in and connect in Tailscale, then try again.")
+        case .reauthenticate: L("Sign in to Tailscale again to see your devices.")
+        case .awaitingApproval: L("Ask your network administrator to approve this Fommi device, then try again.")
+        case .authorizationFailed: L("Couldn’t complete Tailscale sign-in. Try again.")
         case .changed: L("The account or device changed. Check the directory or unlink and sign in again.")
         case .credentials: L("Enter a dedicated read-only OAuth client ID and secret.")
         case .denied: L("Tailscale denied access. Check the client and the devices:core:read scope.")

@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 extension DeviceKind {
     var title: String {
@@ -22,13 +23,13 @@ extension SectionID {
         }
     }
 
-    var symbol: String {
+    @ViewBuilder func icon(size: CGFloat) -> some View {
         switch self {
-        case .recent: "clock"
-        case .all: "desktopcomputer"
-        case .favorites: "star"
-        case .tailscale: "network"
-        case .settings: "gearshape"
+        case .recent: Image(systemName: "clock")
+        case .all: Image(systemName: "desktopcomputer")
+        case .favorites: Image(systemName: "star")
+        case .tailscale: TailscaleMark(size: size)
+        case .settings: Image(systemName: "gearshape")
         }
     }
 }

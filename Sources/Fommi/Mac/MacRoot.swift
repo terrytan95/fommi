@@ -185,7 +185,7 @@ struct Sidebar: View {
                 let selected = model.section == section
                 Button { model.navigate(section) } label: {
                     HStack(spacing: 13) {
-                        Image(systemName: section.symbol).frame(width: 23).font(.system(size: 18))
+                        section.icon(size: 23).frame(width: 23).font(.system(size: 18))
                         Text(section.title).font(.system(size: 16, weight: selected ? .semibold : .regular))
                     }
                     .padding(.horizontal, 14)

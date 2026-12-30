@@ -19,6 +19,7 @@ final class ControllerStore {
         guard inputOwner == id, phase == .background || (disappearing && phase != .active) else { return }
         model.session.blur()
         if !model.demo, model.session.target != nil { model.disconnect() }
+        model.tailnet.suspend()
         if model.panel == .pairingCode { model.panel = nil }
         inputOwner = nil
     }

@@ -69,6 +69,36 @@ final class ControllerUITests: XCTestCase {
     }
 
     @MainActor
+    func testTailscaleEntry() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        for appearance in ["light", "dark"] {
+            app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-Fommi.appearance", appearance]
+            app.launch()
+            defer { app.terminate() }
+            if app.buttons["welcome.continue"].waitForExistence(timeout: 3) {
+                app.buttons["welcome.continue"].tap()
+            }
+            app.buttons["Tailscale"].firstMatch.tap()
+            let login = app.buttons["tailnet.login"].firstMatch
+            XCTAssertTrue(login.waitForExistence(timeout: 5) && login.isEnabled)
+            let secret = app.secureTextFields["tailnet.secret"].firstMatch
+            XCTAssertFalse(app.textFields["tailnet.id"].exists || secret.exists)
+            let image = XCTAttachment(screenshot: app.screenshot())
+            image.name = "Tailscale-" + appearance
+            image.lifetime = .keepAlways
+            add(image)
+            app.buttons["Advanced directory access"].firstMatch.tap()
+            XCTAssertTrue(secret.waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["tailnet.bind"].firstMatch.isEnabled)
+            app.buttons["Settings"].firstMatch.tap()
+            app.buttons["Tailscale"].firstMatch.tap()
+            XCTAssertTrue(login.waitForExistence(timeout: 5) && login.isEnabled)
+            XCTAssertFalse(secret.exists)
+        }
+    }
+
+    @MainActor
     func testControllerFlow() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -270,9 +300,8 @@ final class ControllerUITests: XCTestCase {
         XCTAssertEqual(app.switches["controls.fill"].firstMatch.value as? String, "0")
         button("controls.done").tap()
         button("Tailscale").tap()
-        XCTAssertTrue(app.descendants(matching: .any)["tailnet.login"].firstMatch.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.secureTextFields["tailnet.secret"].firstMatch.exists)
-        XCTAssertFalse(button("tailnet.bind").isEnabled)
+        XCTAssertTrue(button("tailnet.login").isEnabled)
+        XCTAssertFalse(app.textFields["tailnet.id"].exists || app.secureTextFields["tailnet.secret"].exists)
         XCTAssertFalse(app.buttons["tailnet.local"].exists || app.buttons["tailnet.unlink"].exists)
         capture("10-Tailscale")
         button("Settings").tap()

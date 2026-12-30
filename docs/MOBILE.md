@@ -6,7 +6,7 @@ The universal iOS 26 and iPadOS 26 target shares Swift transport, certificate ha
 
 ## Build and run
 
-1. Use Xcode 26.6 or a compatible version with iOS 26 support. Open `FommiMobile.xcodeproj` and select **FommiMobile**.
+1. Use Xcode 26.6 or a compatible version with iOS 26 support and Go 1.27.4 or newer. The Xcode build phase compiles the pinned Tailscale source in TailnetBridge and packages its notices. Open `FommiMobile.xcodeproj` and select **FommiMobile**.
 2. Choose a simulator. A physical device needs your development team, provisioning and an unlocked device. No distribution credentials are included.
 3. Start with an empty library. Choose **Scan QR code** for a two-minute invitation shown by Fommi on your computer. Alternatively add a LAN, Tailscale or routed address. Choose picture limits, connect, check both fingerprints and wait for local approval on the host. If iOS asks for local network access, grant or decline on the device.
 4. With control enabled, tap to click, hold for a right click, drag with one finger or scroll with two. The fitted surface excludes the surrounding bars. Use a hardware keyboard or the **Keyboard** panel to send committed Unicode text and specific shortcuts. Device-reserved shortcuts and IME composition remain hardware checks.
@@ -41,7 +41,9 @@ External presentation uses a read-only scene delegate. The 27-series SDK build s
 
 ## Tailscale
 
-Open the **Tailscale** tab outside Demo. Follow the [directory setup](../README.md#tailscale) on this device. iOS and iPadOS use the read-only directory option. The browser signs you in to Tailscale's console and Fommi verifies the dedicated OAuth client. A password, an auth key for joining a device and an administrator API token are not accepted as client credentials. Keep Tailscale connected on both devices. A controller can see other mobile devices in the list but cannot use them as hosts.
+Outside Demo, open **Tailscale** and tap **Sign in to Tailscale**. Approve the independent Fommi device on Tailscale’s page. Some networks also require administrator approval. Once connected, choose a visible computer and tap **Check Fommi**. Only a desktop with sharing enabled can accept a session. Your system VPN is unchanged.
+
+The [full directory](../README.md#tailscale) remains available under **Advanced directory access**. It uses an external network route. Existing bindings continue to work. Unlink a directory only if you want to change how Fommi connects.
 
 ## Apple Account
 

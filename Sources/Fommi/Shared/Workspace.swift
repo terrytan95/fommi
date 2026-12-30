@@ -297,7 +297,7 @@ final class Workspace {
     }
 
     func shutdown() {
-        tailnet.clear()
+        tailnet.suspend()
         disconnect()
         session.showPreview(false)
         #if os(macOS)

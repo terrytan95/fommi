@@ -127,8 +127,10 @@ private struct PrimaryController: View {
     private var tabs: some View {
         TabView(selection: section) {
             ForEach(model.sections, id: \.self) { page in
-                Tab(page.title, systemImage: page.symbol, value: page) {
+                Tab(value: page) {
                     NavigationStack { content(page) }
+                } label: {
+                    Label { Text(page.title) } icon: { page.icon(size: 25) }
                 }
             }
         }
@@ -139,7 +141,7 @@ private struct PrimaryController: View {
             List {
                 ForEach(model.sections, id: \.self) { page in
                     Button { model.navigate(page) } label: {
-                        Label(page.title, systemImage: page.symbol)
+                        Label { Text(page.title) } icon: { page.icon(size: 24) }
                             .font(.headline)
                             .foregroundStyle(.primary)
                             .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)

@@ -10,10 +10,10 @@ struct Comparison: Identifiable {
 
 extension Workspace {
     func startViewer(_ computer: Computer, token: StreamKey, port: UInt16 = Packet.port,
-                     retryAvailable: Bool = true, expectedPeer: Fingerprint? = nil) {
+                     retryAvailable: Bool = true, expectedPeer: Fingerprint? = nil, route: TailnetRoute? = nil) {
         guard !demo, session.key == token, session.target == computer.id else { return }
         let current = Viewer(workspace: self, record: computer, token: token,
-                             port: port, retryAvailable: retryAvailable, expectedPeer: expectedPeer)
+                             port: port, retryAvailable: retryAvailable, expectedPeer: expectedPeer, route: route)
         viewer = current
         paths[computer.id] = .checking
         session.onBlur = { [weak current] in current?.release() }
@@ -65,6 +65,7 @@ final class Viewer {
     private let port: UInt16
     private let retryAvailable: Bool
     private let expectedPeer: Fingerprint?
+    private let route: TailnetRoute?
     private var link: Link?
     private var task: Task<Void, Never>?
     private var confirmed = false
@@ -79,7 +80,8 @@ final class Viewer {
     private var firstPull: ContinuousClock.Instant?
 
     init(workspace: Workspace, record: Computer, token: StreamKey, port: UInt16, retryAvailable: Bool,
-         expectedPeer: Fingerprint? = nil) {
+         expectedPeer: Fingerprint? = nil, route: TailnetRoute? = nil) {
+        self.route = route
         self.expectedPeer = expectedPeer
         self.workspace = workspace
         self.record = record
@@ -119,20 +121,39 @@ final class Viewer {
         var failure = Problem.unreachable
         for address in record.addresses {
             guard let model = active else { throw Problem.cancelled }
-            let candidate = try Link(address: address, port: port, device: local)
-            link = candidate
-            do {
-                let peer = try await candidate.start()
-                if let pinned, pinned != peer { throw Problem.changedPeer }
-                if let expectedPeer, expectedPeer != peer { throw Problem.changedPeer }
+            var attempts = [route]
+            // A directory selection is bound to a single peer. Saved, pinned
+            // computers may also have an external system route to the same host.
+            if route == nil, pinned != nil, port == Packet.port,
+               let saved = await model.tailnet.savedRoute(for: address) {
+                attempts.insert(saved, at: 0)
+            }
+            for path in attempts {
                 guard active != nil else { throw Problem.cancelled }
-                model.endpoint = candidate.selectedAddress ?? address
-                return (candidate, peer)
-            } catch {
-                let problem = error as? Problem ?? .unreachable
-                candidate.close(problem)
-                link = nil
-                if failure != .changedPeer && problem != .unreachable { failure = problem }
+                do {
+                    let candidate: Link
+                    if let path {
+                        guard path.address == TailnetDevice.address(address), port == Packet.port else { throw Problem.noRoute }
+                        let tunnel = try await model.tailnet.relay(for: path)
+                        guard active != nil else { throw Problem.cancelled }
+                        candidate = try tunnel.open(local)
+                    } else {
+                        candidate = try Link(address: address, port: port, device: local)
+                    }
+                    link = candidate
+                    let peer = try await candidate.start()
+                    if let pinned, pinned != peer { throw Problem.changedPeer }
+                    if let expectedPeer, expectedPeer != peer { throw Problem.changedPeer }
+                    guard active != nil else { throw Problem.cancelled }
+                    model.endpoint = path?.address ?? candidate.selectedAddress ?? address
+                    return (candidate, peer)
+                } catch {
+                    let problem = error as? Problem ?? .unreachable
+                    link?.close(problem)
+                    link = nil
+                    if path != nil && (problem == .changedPeer || problem == .identity) { throw problem }
+                    if failure != .changedPeer && problem != .unreachable { failure = problem }
+                }
             }
         }
         throw failure
@@ -294,7 +315,7 @@ final class Viewer {
             model.endpoint = nil
             model.firstFrameMS = nil
             if let next = model.session.key {
-                model.startViewer(record, token: next, port: port, retryAvailable: false, expectedPeer: expectedPeer)
+                model.startViewer(record, token: next, port: port, retryAvailable: false, expectedPeer: expectedPeer, route: route)
             }
         } else { model.disconnect(problem) }
     }

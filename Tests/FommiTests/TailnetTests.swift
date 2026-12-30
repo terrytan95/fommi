@@ -225,6 +225,111 @@ private actor TestDirectory: TailnetSecrets {
     #expect(model.library.computers == [saved] && attempts == 1 && model.session.target == nil)
 }
 
+private actor TestNode: TailnetNode {
+    private var states: [Data]
+    private(set) var reads = 0
+    private(set) var forgotten = false
+    private(set) var stops = 0
+    var failDelete = false
+    init(_ states: [Data]) { self.states = states }
+    func change(_ status: Data) { states = [status] }
+    func status() throws -> Data {
+        reads += 1
+        guard let first = states.first else { throw TailnetError.network }
+        if states.count > 1 { states.removeFirst() }
+        return first
+    }
+    func blockDelete(_ blocked: Bool) { failDelete = blocked }
+    func stop(forget: Bool) throws {
+        stops += 1
+        if forget && failDelete { throw TailnetError.keychain }
+        forgotten = forget
+    }
+    func relay(binding: String, peer: String, address: String, ticket: Data) throws -> UInt16 {
+        #expect(binding == "embedded:net1:2:self" && peer == "work")
+        #expect(address == "100.65.0.2" && ticket.count == 32)
+        return 12001
+    }
+}
+
+private func loginStatus(_ url: String) throws -> Data {
+    try JSONEncoder().encode(["BackendState":"NeedsLogin", "AuthURL":url])
+}
+
+@Test func tailnetNodeOnlyPresentsDeviceSignIn() throws {
+    for url in ["http://login.tailscale.com/a/abc", "https://login.tailscale.com.example.test/a/abc",
+                "https://login.tailscale.com/admin", "https://a@login.tailscale.com/a/test",
+                "https://login.tailscale.com/a/code?next=sample", "https://login.tailscale.com:8443/a/t",
+                "https://login.tailscale.com/a/%2e%2e", "https://login.tailscale.com/a/test#fragment"] {
+        let data = try loginStatus(url)
+        #expect(throws: TailnetError.authorizationFailed) { try NodeStatus.decode(data) }
+    }
+    let start = try NodeStatus.decode(Data(#"{"BackendState":"Starting"}"#.utf8))
+    guard case .starting = start else { Issue.record("Expected startup"); return }
+}
+
+@MainActor @Test func tailnetEmbeddedSignInRestoresOnlyTheBoundDevice() async throws {
+    let suite = "dev.terrytan.Fommi.node." + UUID().uuidString
+    let store = try #require(UserDefaults(suiteName: suite))
+    defer { store.removePersistentDomain(forName: suite) }
+    let link = "https://login.tailscale.com/a/fixture"
+    let node = TestNode([try loginStatus(link), localStatus])
+    let vault = TestDirectory()
+    let demo = TailnetDirectory(store: nil, secrets: vault, node: node)
+    await demo.signIn { _ in Issue.record("Demo opened a browser") }
+    #expect(await node.reads == 0)
+    let dir = TailnetDirectory(store: store, secrets: vault, node: node)
+    var urls: [String] = []
+    await dir.signIn { urls.append($0.absoluteString) }
+    #expect(urls == [link] && dir.embedded && !dir.signingIn && !dir.busy)
+    #expect(dir.snapshot?.binding == "embedded:net1:2:self")
+    #expect(await vault.secret == nil)
+    let values = try #require(store.persistentDomain(forName: suite))
+    #expect(values.count == 1 && !String(describing: values).contains(link))
+    dir.suspend()
+    #expect(dir.snapshot == nil && dir.binding != nil)
+    await dir.refresh()
+    #expect(await node.stops == 1)
+    #expect(dir.snapshot?.binding == "embedded:net1:2:self")
+    let restored = TailnetDirectory(store: store, secrets: vault, node: node)
+    await restored.refresh()
+    let snapshot = try #require(restored.snapshot)
+    #expect(snapshot.isEmbedded && !snapshot.isLocal && snapshot.devices.count == 4)
+    let route = try #require(await restored.savedRoute(for: "100.65.0.2"))
+    let tunnel = try await restored.relay(for: route)
+    #expect(tunnel.port == 12001 && tunnel.ticket.count == 32)
+    #expect(await restored.savedRoute(for: "192.168.1.1") == nil)
+    #expect(await restored.savedRoute(for: "100.65.0.3") == nil)
+    await node.change(Data(String(decoding: localStatus, as: UTF8.self)
+        .replacingOccurrences(of: "self", with: "other").utf8))
+    await restored.refresh()
+    #expect(restored.error == .changed && restored.snapshot == nil)
+    await node.blockDelete(true)
+    await restored.unlink()
+    #expect(restored.error == .keychain && restored.binding != nil)
+    await node.blockDelete(false)
+    await restored.unlink()
+    #expect(await node.forgotten)
+    #expect(restored.binding == nil && restored.snapshot == nil)
+    await #expect(throws: Problem.noRoute) { _ = try await restored.relay(for: route) }
+}
+
+@MainActor @Test func tailnetPendingAndCancelledSignInNeverPublishPeers() async throws {
+    let suite = "dev.terrytan.Fommi.pending." + UUID().uuidString
+    let store = try #require(UserDefaults(suiteName: suite))
+    defer { store.removePersistentDomain(forName: suite) }
+    let node = TestNode([Data(#"{"BackendState":"NeedsMachineAuth"}"#.utf8)])
+    let dir = TailnetDirectory(store: store, node: node)
+    await dir.signIn { _ in Issue.record("Unexpected browser") }
+    #expect(dir.error == .awaitingApproval && dir.binding == nil && dir.snapshot == nil)
+    await node.change(try loginStatus("https://login.tailscale.com/a/test"))
+    await Task {
+        await dir.signIn { _ in withUnsafeCurrentTask { $0?.cancel() } }
+    }.value
+    #expect(dir.binding == nil && dir.snapshot == nil && !dir.busy && !dir.signingIn)
+    #expect(await node.stops == 2)
+}
+
 @Test func tailnetStatusPacketsCannotCarryInputOrMedia() throws {
     for packet in [Packet(type: .availability, input: RemoteInput(kind: .release)),
                    Packet(type: .availability, control: true), Packet(type: .availabilityReply),

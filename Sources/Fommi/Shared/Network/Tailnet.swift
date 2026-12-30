@@ -3,6 +3,7 @@ import Network
 
 enum TailnetError: Error {
     case client, signedOut, changed, credentials, denied, throttled, network, invalid, keychain
+    case reauthenticate, awaitingApproval, authorizationFailed
 }
 
 struct TailnetDevice: Identifiable, Equatable, Sendable {
@@ -49,6 +50,7 @@ struct TailnetSnapshot: Sendable {
     let account: String
     let devices: [TailnetDevice]
     var isLocal: Bool { binding.hasPrefix("local:") }
+    var isEmbedded: Bool { binding.hasPrefix("embedded:") }
 
     private static func label(_ raw: String?) -> String {
         guard let raw else { return "" }
@@ -82,7 +84,7 @@ struct TailnetSnapshot: Sendable {
     }
 
     // Decode only the fields we display. In particular, never persist a CLI response.
-    static func client(_ data: Data) throws -> Self {
+    static func client(_ data: Data, embedded: Bool = false) throws -> Self {
         struct Network: Decodable { let StableID: String?; let Name: String? }
         struct User: Decodable { let LoginName: String? }
         struct Node: Decodable {
@@ -115,7 +117,8 @@ struct TailnetSnapshot: Sendable {
                      owner: item.UserID.flatMap { users[String($0)]?.LoginName }, addresses: item.TailscaleIPs,
                      online: item.Online, authorized: nil, local: item.ID == local.ID)
         }
-        return try Self(binding: "local:\(id):\(user)", account: profile.joined(separator: " · "), devices: devices)
+        let binding = embedded ? "embedded:\(id):\(user):\(local.ID)" : "local:\(id):\(user)"
+        return try Self(binding: binding, account: profile.joined(separator: " · "), devices: devices)
     }
 
     static func api(_ data: Data, clientID: String) throws -> Self {

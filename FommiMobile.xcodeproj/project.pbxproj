@@ -78,7 +78,7 @@
         100000000000000000000008 = {
             isa = PBXNativeTarget;
             buildConfigurationList = 300000000000000000000002;
-            buildPhases = (200000000000000000000001, 200000000000000000000002, 200000000000000000000003);
+            buildPhases = (200000000000000000000007, 200000000000000000000001, 200000000000000000000002, 200000000000000000000003);
             buildRules = ();
             dependencies = ();
             fileSystemSynchronizedGroups = (100000000000000000000004, 100000000000000000000005);
@@ -133,6 +133,26 @@
         200000000000000000000006 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXShellScriptBuildPhase section */
+        200000000000000000000007 = {
+            isa = PBXShellScriptBuildPhase;
+            buildActionMask = 2147483647;
+            files = ();
+            inputPaths = (
+                "$(SRCROOT)/scripts/build-tailnet.sh",
+                "$(SRCROOT)/TailnetBridge/go.mod", "$(SRCROOT)/TailnetBridge/go.sum",
+                "$(SRCROOT)/TailnetBridge/main.go", "$(SRCROOT)/TailnetBridge/relay.go",
+                "$(SRCROOT)/TailnetBridge/store.go", "$(SRCROOT)/TailnetBridge/state.h",
+                "$(SRCROOT)/TailnetBridge/state.m", "$(SRCROOT)/TailnetBridge/FommiNode.h",
+            );
+            name = "Build Tailscale controller";
+            outputPaths = ("$(DERIVED_FILE_DIR)/libFommiTailnet.a", "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TailscaleNotices.txt");
+            runOnlyForDeploymentPostprocessing = 0;
+            shellPath = /bin/bash;
+            shellScript = "\"$SRCROOT/scripts/build-tailnet.sh\"\n";
+        };
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
         200000000000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
         200000000000000000000004 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
@@ -170,6 +190,8 @@
                 INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to the computer you choose. Verify both devices before sharing.";
                 "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = Mobile/Fommi.entitlements;
                 INFOPLIST_FILE = Mobile/Info.plist;
+                SWIFT_OBJC_BRIDGING_HEADER = TailnetBridge/FommiNode.h;
+                OTHER_LDFLAGS = ("$(inherited)", "$(DERIVED_FILE_DIR)/libFommiTailnet.a", "-framework", Security, "-framework", CoreFoundation, "-lresolv");
                 INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
                 "SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphoneos27.*]" = "$(inherited) FOMMI_SCENE_ACCESSORY";
                 "SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphonesimulator27.*]" = "$(inherited) FOMMI_SCENE_ACCESSORY";
@@ -218,6 +240,8 @@
                 INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to the computer you choose. Verify both devices before sharing.";
                 "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = Mobile/Fommi.entitlements;
                 INFOPLIST_FILE = Mobile/Info.plist;
+                SWIFT_OBJC_BRIDGING_HEADER = TailnetBridge/FommiNode.h;
+                OTHER_LDFLAGS = ("$(inherited)", "$(DERIVED_FILE_DIR)/libFommiTailnet.a", "-framework", Security, "-framework", CoreFoundation, "-lresolv");
                 INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
                 "SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphoneos27.*]" = "$(inherited) FOMMI_SCENE_ACCESSORY";
                 "SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphonesimulator27.*]" = "$(inherited) FOMMI_SCENE_ACCESSORY";
