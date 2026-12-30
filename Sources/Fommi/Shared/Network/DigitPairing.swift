@@ -9,7 +9,8 @@ extension NWEndpoint {
         guard case let .service(name, type, domain, _) = self,
               type == PairDigits.service || type == PairDigits.service + ".",
               domain == "local." || domain == "local" || domain.isEmpty,
-              !name.isEmpty, name.utf8.count <= 63, name.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+              !name.trimmingCharacters(in: .whitespaces).isEmpty, name.utf8.count <= 63,
+              name.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
         return name
     }
 }
@@ -29,10 +30,17 @@ enum PairDigits {
             ip.version = version
             return result
         }
-        do { return try await connect(parameters(.v4)) }
+        return try await dial({ try await connect(parameters(.v4)) },
+                              fallback: { try await connect(parameters(.v6)) })
+    }
+
+    // Never switch routes once a peer has been identified or any proof has been sent.
+    @MainActor static func dial(_ primary: () async throws -> (Link, Fingerprint),
+                                fallback: () async throws -> (Link, Fingerprint)) async throws -> (Link, Fingerprint) {
+        do { return try await primary() }
         catch let problem as Problem where [.noRoute, .nameResolution, .unreachable, .portClosed, .timeout].contains(problem) {
             try Task.checkCancellation()
-            return try await connect(parameters(.v6))
+            return try await fallback()
         }
     }
 
@@ -135,16 +143,27 @@ extension Workspace {
             name = label
         } else {
             guard Computer.endpoints(address) == [address] else { throw Problem.invalidCode }
-            if port == Packet.port, let route = await tailnet.savedRoute(for: address) {
-                let relay = try await tailnet.relay(for: route)
-                try Task.checkCancellation()
-                channel = try relay.open(device)
-                relayAddress = route.address
-            } else {
-                channel = try Link(address: address, port: port, device: device)
-            }
             name = Computer.suggestedName(for: address)
-            host = try await channel.startForCode()
+            func direct() async throws -> (Link, Fingerprint) {
+                try Task.checkCancellation()
+                let link = try Link(address: address, port: port, device: device)
+                return try await (link, link.startForCode())
+            }
+            if port == Packet.port, let route = await tailnet.savedRoute(for: address) {
+                (channel, host) = try await PairDigits.dial({
+                    let relay = try await tailnet.relay(for: route)
+                    try Task.checkCancellation()
+                    let link = try relay.open(device)
+                    let peer = try await link.startForCode()
+                    relayAddress = route.address
+                    return (link, peer)
+                }, fallback: {
+                    guard tailnet.binding == route.binding else { throw Problem.noRoute }
+                    return try await direct()
+                })
+            } else {
+                (channel, host) = try await direct()
+            }
         }
         var handedOff = false
         defer { if !handedOff { channel.close() } }

@@ -128,7 +128,7 @@ func (a *application) showCodePanel() {
 			panel.close()
 			return
 		}
-		display.Hwnd().SetWindowText(fmt.Sprintf(tr("%s  ·  %d s remaining"), panel.code.value, int(panel.code.expires.Sub(now).Seconds())+1))
+		display.Hwnd().SetWindowText(fmt.Sprintf(tr("%s  ·  %d s remaining"), panel.code.value, panel.code.remaining(now)))
 	}
 	show.On().BnClicked(func() {
 		if a.listener == nil || a.inbound != nil || !interactive() || !a.sessionWatch || !panel.code.refresh(time.Now()) {

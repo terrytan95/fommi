@@ -5,7 +5,7 @@ import Testing
 
 @MainActor @Test func sixDigitsPreferIPv4AndRetryOnlyRouteErrors() async throws {
     let device = try DeviceIdentity()
-    for failure in [Problem.noRoute, .identity, .localNetwork] {
+    for failure in [Problem.noRoute, .identity, .changedPeer, .localNetwork, .cancelled, .invalidCode] {
         var attempts: [NWProtocolIP.Options.Version] = []
         do {
             _ = try await PairDigits.dialNearby(device) { parameters in
@@ -23,6 +23,7 @@ import Testing
 @Test func sixDigitsDiscoveryAndWireRequireSpecificInputs() throws {
     let selected = NWEndpoint.service(name: "Studio", type: PairDigits.service, domain: "local.", interface: nil)
     #expect(selected.codeName == "Studio")
+    #expect(NWEndpoint.service(name: "   ", type: PairDigits.service, domain: "local.", interface: nil).codeName == nil)
     #expect(NWEndpoint.service(name: "Other", type: "_http._tcp", domain: "local.", interface: nil).codeName == nil)
     #expect(NWEndpoint.service(name: "Studio", type: PairDigits.service, domain: "example.org.", interface: nil).codeName == nil)
     #expect(NWEndpoint.service(name: "Bad\nname", type: PairDigits.service, domain: "local.", interface: nil).codeName == nil)

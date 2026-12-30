@@ -3,9 +3,31 @@ package main
 import (
 	"crypto/rand"
 	"fmt"
+	"math"
 	"math/big"
+	"net"
 	"time"
 )
+
+func nearbyAddress(addresses []net.IP) string {
+	var ula string
+	for _, ip := range addresses {
+		if !ip.IsPrivate() {
+			continue
+		}
+		if ip.To4() != nil {
+			return ip.String()
+		}
+		if ula == "" {
+			ula = ip.String()
+		}
+	}
+	return ula
+}
+
+func (c *rotatingCode) remaining(now time.Time) int {
+	return int(math.Ceil(c.expires.Sub(now).Seconds()))
+}
 
 // Owned by the window thread, including across network callbacks.
 type rotatingCode struct {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net"
 	"slices"
 	"testing"
 	"time"
@@ -39,11 +40,28 @@ func TestMatchCodePeerBeforeAuthentication(t *testing.T) {
 	}
 }
 
+func TestNearbyAddress(t *testing.T) {
+	v4 := net.ParseIP("192.168.1.3")
+	ula := net.ParseIP("fd00::7")
+	if a := nearbyAddress([]net.IP{ula, v4}); a != v4.String() {
+		t.Error("prefer a private IPv4 route on dual stack")
+	}
+	if a := nearbyAddress([]net.IP{net.ParseIP("fe80::2"), ula}); a != ula.String() {
+		t.Error("allow ULA when IPv4 is absent")
+	}
+	if a := nearbyAddress([]net.IP{net.ParseIP("203.0.113.8")}); a != "" {
+		t.Error("public address")
+	}
+}
+
 func TestRotatingCode(t *testing.T) {
 	now := time.Now()
 	var c rotatingCode
 	if !c.refresh(now) || !paircode.Valid(c.value) {
 		t.Fatal("generation")
+	}
+	if c.remaining(now) != 60 || c.remaining(now.Add(time.Millisecond)) != 60 || c.remaining(now.Add(time.Minute-time.Millisecond)) != 1 {
+		t.Error("expected countdown from 60 to 1")
 	}
 	value, original := c.reserve(now)
 	if !c.refresh(original) || c.value == value || c.consume(original, original) {

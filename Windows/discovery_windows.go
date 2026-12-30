@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -36,15 +35,12 @@ func announceCode(ctx context.Context) {
 func browseCodes(ctx context.Context, update func(string, string)) {
 	// Service discovery supplies only a candidate address, never authorization.
 	_ = dnssd.LookupType(ctx, codeService+".local.", func(e dnssd.BrowseEntry) {
-		if strconv.Itoa(e.Port) != session.Port || e.Name == "" || len(e.Name) > 63 ||
+		if strconv.Itoa(e.Port) != session.Port || strings.TrimSpace(e.Name) == "" || len(e.Name) > 63 ||
 			strings.IndexFunc(e.Name, unicode.IsControl) >= 0 {
 			return
 		}
-		for _, raw := range e.IPs {
-			if ip, ok := netip.AddrFromSlice(raw); ok && ip.Unmap().IsPrivate() {
-				update(e.Name, ip.Unmap().String())
-				return
-			}
+		if ip := nearbyAddress(e.IPs); ip != "" {
+			update(e.Name, ip)
 		}
 	}, func(e dnssd.BrowseEntry) { update(e.Name, "") })
 }
