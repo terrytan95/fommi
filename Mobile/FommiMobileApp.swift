@@ -263,6 +263,7 @@ private struct ControllerSettings: View {
             }
             Section {
                 AppearancePicker(selection: $model.appearance)
+                if !model.demo { AppIconSetting() }
                 LanguagePicker(selection: $model.language)
                 Button { model.panel = .controls } label: {
                     Label(L("Controls"), systemImage: "hand.tap")
