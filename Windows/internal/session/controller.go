@@ -23,6 +23,8 @@ type Frame struct {
 // Each attempt gets a fresh controller. Its callbacks must not render or store
 // results after the surrounding attempt is cancelled.
 type Controller struct {
+	// A short-lived status result constrains this attempt but never replaces a saved pin.
+	Expected  *Fingerprint
 	Approve   func(context.Context, Comparison, string) bool
 	Remember  func(Fingerprint) error
 	Display   func(Frame)
@@ -75,7 +77,14 @@ func (c *Controller) Connect(ctx context.Context, addresses []string, port strin
 	if len(addresses) < 1 || len(addresses) > 8 {
 		return ErrNetwork
 	}
-	cfg, err := id.config(false, pin)
+	expected := pin
+	if c.Expected != nil {
+		if pin != nil && *pin != *c.Expected {
+			return ErrChanged
+		}
+		expected = c.Expected
+	}
+	cfg, err := id.config(false, expected)
 	if err != nil {
 		return err
 	}

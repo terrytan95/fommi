@@ -38,6 +38,8 @@ TCP port 49271 carries one ordered TLS stream. Headers are UTF-8 JSON preceded b
 
 | Direction | Message | Effect |
 | --- | --- | --- |
+| Controller → host | availability | Checks one Fommi endpoint without creating an approval request. |
+| Host → controller | availabilityReply | Reports whether the host can consider a control request and closes this connection. No grant or media. |
 | Controller → host | hello | Starts a request after TLS and any known-pin check. |
 | Host → controller | offer | Lists supported resolution and rate pairs. Shows the comparison UI. |
 | Host → controller | grant | Records one local view or control decision. The controller must also confirm. |

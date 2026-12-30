@@ -202,5 +202,16 @@ final class ControllerUITests: XCTestCase {
         XCTAssertTrue(button("controls.direct").isSelected)
         XCTAssertEqual(app.switches["controls.fill"].firstMatch.value as? String, "0")
         button("controls.done").tap()
+        button("Tailscale").tap()
+        XCTAssertTrue(app.descendants(matching: .any)["tailnet.login"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.secureTextFields["tailnet.secret"].firstMatch.exists)
+        XCTAssertFalse(button("tailnet.bind").isEnabled)
+        XCTAssertFalse(app.buttons["tailnet.local"].exists || app.buttons["tailnet.unlink"].exists)
+        capture("10-Tailscale")
+        button("Settings").tap()
+        button("settings.demo").tap()
+        _ = button("featured.connect.mini")
+        XCTAssertFalse(app.buttons["Tailscale"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["tailnet.login"].firstMatch.exists)
     }
 }

@@ -24,6 +24,8 @@ var registerSession = wtsapi.NewProc("WTSRegisterSessionNotification")
 var unregisterSession = wtsapi.NewProc("WTSUnRegisterSessionNotification")
 
 type application struct {
+	directory                                        *ui.Button
+	closeDirectory                                   func()
 	languages                                        *ui.ComboBox
 	translations                                     []func()
 	db                                               *vault
@@ -170,7 +172,8 @@ func (a *application) build() {
 	a.text = edit(420, 74, 226)
 	a.send = button("Send text", 657, 73, 98, a.sendText)
 	label("Click to focus · Esc releases", 766, 78, 260)
-	a.status = label("Choose a computer or save an address. A connection always requires approval.", 18, 112, 965)
+	a.status = label("Choose a computer or save an address. A connection always requires approval.", 18, 112, 843)
+	a.directory = button("Tailscale", 879, 105, 123, a.showTailnet)
 	black, _ := win.GetStockObject(co.STOCK_BLACK_BRUSH)
 	a.surface = ui.NewControl(w, ui.OptsControl().Position(ui.Dpi(18, 139)).Size(ui.Dpi(1024, 494)).
 		Layout(ui.LAY_RESIZE_RESIZE).ClassBrush(win.HBRUSH(black)))

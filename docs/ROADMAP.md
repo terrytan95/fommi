@@ -6,7 +6,7 @@
 | [P1](https://github.com/terrytan95/fommi/issues/2) | Mac library, session canvas, popover and setup | Native checks plus isolated Demo. OS-specific permission behavior remains manual. |
 | [P2](https://github.com/terrytan95/fommi/issues/3) | Attended TLS, identity comparison, recording preflight, capture, input, JPEG, negotiated caps and recovery | Loopback with generated images passed. Two authorized Macs and actual input remain required. |
 | [Mobile](https://github.com/terrytan95/fommi/issues/7) | Universal SwiftUI app with a shared controller, gestures and keyboard | [0.3 simulator checks](https://github.com/terrytan95/fommi/actions/runs/52661040597) passed on both families. Each revision needs its own checks. Physical camera and input remain open. |
-| [P3](https://github.com/terrytan95/fommi/issues/4) | Manual LAN, external Tailscale and routed candidates, selected endpoint display and route diagnostics | Actual paths, a routed host without Tailscale, iPhone and iPad remain unverified. |
+| [P3](https://github.com/terrytan95/fommi/issues/4) | Manual LAN and routed candidates, linked Tailscale directories, single-device Fommi checks, selected endpoints and route diagnostics | Actual paths, a routed host without Tailscale, iPhone and iPad remain unverified. |
 | [P4](https://github.com/terrytan95/fommi/issues/5) | Native Windows controller and host, x64 and ARM64 packaging, release checks | [Windows CI](https://github.com/terrytan95/fommi/actions/runs/52661040566), binary checks and Go–Swift protocol tests passed on the first 0.3 QR fix. Interactive desktop checks and all physical combinations remain open. |
 
 ## Physical matrix

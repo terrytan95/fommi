@@ -8,7 +8,7 @@ On the host open [host-check.html](validation/host-check.html) locally in a brow
 
 ## Route evidence
 
-Use the existing network and already approved [Tailscale subnet router](https://tailscale.com/docs/features/subnet-routers). Fommi never logs into Tailscale or changes grants, firewall rules, routes or router settings. Enter manual host names or IP addresses. Bonjour discovery is unnecessary. A verified route does not authorize capture.
+Use the existing network and already approved [Tailscale subnet router](https://tailscale.com/docs/features/subnet-routers). Directory binding is optional and leaves grants, firewall rules, routes and router settings alone. Manual host names and IP addresses remain available. Bonjour discovery is unnecessary. A verified route does not authorize capture.
 
 | Route to test | Required observations |
 | --- | --- |
@@ -25,6 +25,13 @@ python3 -B scripts/path_check.py "$HOST_IP"
 The helper reads only local route and Tailscale status data. It sends no probe to the target. It checks whether the system-selected source or interface also has the local Tailscale address. A Tailscale peer needs an exact peer IP match. A routed prefix needs a non-default PrimaryRoutes match. An allowed route alone is insufficient. An unknown result is inconclusive. The helper never prints device names, IPs, tokens or peer lists. On iPhone or iPad use the existing network UI for route evidence.
 
 If DNS lookup fails, compare the numeric address. For a refused port, check the host role and whether requests are enabled. If a route is missing or access is denied, inspect the local connection and have an authorized administrator check policy. A timeout has multiple possible causes. Do not reset the saved fingerprint to fix a network error.
+
+## Tailscale directory
+
+1. With a disposable profile and no selected devices, bind the signed-in client. Compare visible rows, including offline and controller-only devices, to the local client. Switch accounts and refresh. Confirm the old binding refuses the new directory. Unlink without changing the paired library or the active VPN.
+2. Use a dedicated read-only OAuth client to compare the full inventory to the same tailnet's console. Check revoked credentials, missing scope, a temporarily locked credential store and a device with no current connectivity signal. Exclude secrets, addresses and names from evidence.
+3. Check one authorized test host. Verify no approval prompt, screenshot, input or history change. Repeat with sharing disabled, a different host certificate, an old app and a pending session. Confirm the availability result expires and a mismatched identity cannot become trusted.
+4. Request a session on a responding host, compare fingerprints, deny once, then approve view only. Check that the first frame still requires confirmation. Repeat with control on a dedicated test machine. A direct request in the UI does not describe whether Tailscale uses a direct or relayed network path.
 
 ## Invitation checks
 

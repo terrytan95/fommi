@@ -52,8 +52,12 @@ func swiftAndWindowsEngineInteroperate() async throws {
     defer { if server.isRunning { server.terminate() } }
     let line = try await pipe.fileHandleForReading.bytes.lines.first { @Sendable _ in true }
     let port = try #require(UInt16(line ?? ""))
+    let availability = try await HostAvailability.check("100.64.0.1", expected: nil) { _, device in
+        try Link(address: "127.0.0.1", port: port, device: device)
+    }
+    #expect(availability.control && model.pairing == nil && model.session.key == nil)
     let key = try #require(model.session.begin(record.id, preferences: Picture()))
-    model.startViewer(record, token: key, port: port, retryAvailable: false)
+    model.startViewer(record, token: key, port: port, retryAvailable: false, expectedPeer: availability.peer)
     try await waitFor { model.pairing != nil || model.session.problem != nil }
     let request = try #require(model.pairing, "Handshake \(String(describing: model.session.problem))")
     model.viewer?.confirm(request.id)
@@ -85,6 +89,8 @@ func swiftAndWindowsEngineInteroperate() async throws {
     defer { if client.isRunning { client.terminate() } }
     try await waitFor { model.incoming != nil || !client.isRunning }
     let incoming = try #require(model.incoming)
+    #expect(screen.approvals == 0 && screen.captures == 0)
+    print("Availability succeeded in both directions without opening a session")
     host.reply(incoming.id, allowControl: true)
     try await waitFor { !client.isRunning && model.host.guests.isEmpty }
     if client.terminationStatus != 0 {

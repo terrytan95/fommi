@@ -17,6 +17,7 @@ extension SectionID {
         case .recent: L("Recent")
         case .all: L("All computers")
         case .favorites: L("Favorites")
+        case .tailscale: "Tailscale"
         case .settings: L("Settings")
         }
     }
@@ -26,6 +27,7 @@ extension SectionID {
         case .recent: "clock"
         case .all: "desktopcomputer"
         case .favorites: "star"
+        case .tailscale: "network"
         case .settings: "gearshape"
         }
     }

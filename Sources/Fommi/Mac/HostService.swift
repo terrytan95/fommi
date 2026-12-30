@@ -50,6 +50,7 @@ final class HostService {
     private let loopbackOnly: Bool
     private var listener: Listener?
     private var startID: UUID?
+    private var candidates: [ObjectIdentifier: Link] = [:]
     private var stream: Link?
     private var guest: Host.Guest?
     private var work: Task<Void, Never>?
@@ -90,7 +91,7 @@ final class HostService {
                     model.host.accepting = error == nil
                     model.hostIssue = error
                 } accept: { [weak self] connection in
-                    guard let self, startID == id, model.host.accepting, stream == nil else {
+                    guard let self, startID == id, model.host.accepting, stream == nil, candidates.count < 3 else {
                         connection.cancel()
                         return
                     }
@@ -108,6 +109,9 @@ final class HostService {
         startID = nil
         listener?.stop()
         listener = nil
+        let pending = candidates.values
+        candidates.removeAll()
+        for channel in pending { channel.close() }
         model?.startingHost = false
         model?.host.accepting = false
         if guest == nil { end(.denied) }
@@ -120,6 +124,30 @@ final class HostService {
             return
         }
         let channel = Link(connection)
+        let id = ObjectIdentifier(channel)
+        candidates[id] = channel
+        channel.onClose = { [weak self] _ in self?.candidates[id] = nil }
+        Task { [weak self] in
+            do {
+                let peer = try await channel.start()
+                guard peer != local else { throw Problem.sameDevice }
+                let first = try await channel.read()
+                guard let self, candidates[id] === channel, stream == nil, model.host.accepting,
+                      model.library.roles.host, desktop.screenAllowed else { throw Problem.busy }
+                if first.type == .availability {
+                    // No approval, capture, input or device data in this single-use exchange.
+                    channel.arm(for: .seconds(2))
+                    channel.send(Packet(type: .availabilityReply, control: desktop.inputAllowed), thenClose: true)
+                    return
+                }
+                guard first.type == .hello else { throw Problem.incompatible }
+                candidates[id] = nil
+                beginRequest(channel, local: local, peer: peer, model: model)
+            } catch { channel.close() }
+        }
+    }
+
+    private func beginRequest(_ channel: Link, local: Fingerprint, peer: Fingerprint, model: Workspace) {
         stream = channel
         channel.onClose = { [weak self, weak channel] _ in
             guard let self, self.stream === channel else { return }
@@ -128,12 +156,7 @@ final class HostService {
         work = Task { [weak self] in
             guard let self else { return }
             do {
-                let peer = try await channel.start()
-                guard peer != local else { throw Problem.sameDevice }
-                let hello = try await channel.read()
-                guard stream === channel, hello.type == .hello, model.host.accepting else {
-                    throw Problem.incompatible
-                }
+                guard stream === channel, model.host.accepting else { return }
                 channel.arm(for: .seconds(60))
                 model.incoming = Comparison(host: local, controller: peer)
                 channel.send(.offer(desktop.choices))

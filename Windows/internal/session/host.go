@@ -60,7 +60,18 @@ func Serve(ctx context.Context, socket net.Conn, id Identity,
 		return err
 	}
 	h, err := read(conn)
-	if err != nil || h.Type != "hello" {
+	if err != nil {
+		return ErrProtocol
+	}
+	if h.Type == "availability" {
+		// Only report that the host accepts requests. Nothing has been approved.
+		canRequest := true
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return send(conn, packet{Type: "availabilityReply", Control: &canRequest}, nil)
+	}
+	if h.Type != "hello" {
 		return ErrProtocol
 	}
 	until := time.Now().Add(time.Minute)

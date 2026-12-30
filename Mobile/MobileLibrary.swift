@@ -14,7 +14,7 @@ struct MobileLibrary: View {
         case .recent: model.filtered(model.library.recent)
         case .all: model.filtered(model.library.computers)
         case .favorites: model.filtered(model.library.pinned)
-        case .settings: []
+        case .settings, .tailscale: []
         }
     }
 

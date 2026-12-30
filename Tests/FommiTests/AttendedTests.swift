@@ -101,6 +101,45 @@ private final class LocalPair {
     }
 }
 
+@MainActor @Test func tailnetAvailabilityNeverBecomesAnApproval() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    pair.service.start()
+    try await waitFor { pair.service.port != nil }
+    let port = try #require(pair.service.port)
+    let peer = try await pair.host.pairingStore.identity().credentials().fingerprint
+    let open: (String, DeviceIdentity) throws -> Fommi.Link = { _, identity in
+        try Fommi.Link(address: "127.0.0.1", port: port, device: identity)
+    }
+    for control in [false, true] {
+        pair.screen.inputAllowed = control
+        let answer = try await HostAvailability.check("100.64.0.2", expected: peer, open: open)
+        #expect(answer.peer == peer && answer.control == control)
+        #expect(pair.screen.approvals == 0 && pair.screen.captures == 0 && pair.screen.events.isEmpty)
+        #expect(pair.host.incoming == nil && pair.host.host.guests.isEmpty && pair.host.host.accepting)
+        #expect(pair.client.session.key == nil && pair.client.viewer == nil)
+    }
+    let wrong = try DeviceIdentity().credentials().fingerprint
+    do {
+        _ = try await HostAvailability.check("100.64.0.2", expected: wrong, open: open)
+        Issue.record("Changed identity returned availability")
+    } catch { #expect(error as? Problem == .changedPeer) }
+    let token = try #require(pair.client.session.begin(pair.record.id, preferences: Picture()))
+    pair.client.startViewer(pair.record, token: token, port: port, retryAvailable: false, expectedPeer: wrong)
+    try await waitFor { pair.client.session.problem != nil }
+    #expect(pair.client.session.problem == .changedPeer && pair.host.incoming == nil)
+    let second = try #require(pair.client.session.begin(pair.record.id, preferences: Picture()))
+    pair.client.startViewer(pair.record, token: second, port: port, expectedPeer: peer)
+    try await waitFor { pair.client.pairing != nil }
+    let approval = try #require(pair.host.incoming?.id)
+    do {
+        _ = try await HostAvailability.check("100.64.0.2", expected: peer, open: open)
+        Issue.record("Availability interrupted a pending approval")
+    } catch { #expect(pair.host.incoming?.id == approval) }
+    try await pair.grant(control: false)
+    #expect(pair.screen.approvals == 1 && !pair.client.session.canControl)
+}
+
 @MainActor @Test func controlOptionsRequireConsentAndAnOpenCanvas() async throws {
     for control in [false, true] {
         let pair = try LocalPair()

@@ -25,6 +25,10 @@ The build verifies modules, generates the cursor icon and an asInvoker manifest 
 - To share the primary display, choose **Allow requests** and confirm. Review the pending request, check both rows on both devices and choose control, viewing or cancellation. The initial choice is cancellation. Disable new requests without ending the current guest. **Stop guest** ends the granted session. Closing the main window ends the application after confirmation if needed.
 - The current-user DPAPI record lives under `%LOCALAPPDATA%\Fommi`. A lock prevents concurrent writers. Corrupt records block startup. No silent replacement or plaintext fallback is provided.
 
+## Tailscale
+
+Choose **Tailscale** above the canvas. Use the installed Windows client in Program Files or link the [read-only directory](../README.md#tailscale). Select a row and check its Fommi status. Save any open computer edits before requesting a session. The check uses its own short-lived identity. A connection request must match the checked host and any existing pin. Closing the directory cancels pending work.
+
 ## Verify on Windows
 
 Run on an isolated test desktop with Go installed. The optional window check opens the app briefly. The vault test uses a temporary local data directory and DPAPI. The tests never inject events into other apps or capture the desktop.
