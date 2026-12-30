@@ -164,7 +164,7 @@ struct LibraryPage: View {
             } else if model.library.computers.isEmpty {
                 DeviceArt(kind: .laptop, width: 112)
                 Text(L("Add your first computer")).font(.title2.bold())
-                Text(L("Add a LAN, Tailscale or routed address. The host must approve each session."))
+                Text(L("Add a LAN or Tailscale address, or use a six-digit code for one control session."))
                     .frame(maxWidth: 380).multilineTextAlignment(.center).foregroundStyle(.secondary)
                 Button(L("Add computer")) { model.panel = .computer(nil) }.buttonStyle(PrimaryButton())
                 if !model.demo {

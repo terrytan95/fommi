@@ -31,6 +31,7 @@ type incoming struct {
 
 func (a *application) refresh() {
 	active := a.outgoing != nil
+	a.code.Hwnd().EnableWindow(!active && a.inbound == nil && a.pairing == nil)
 	a.directory.Hwnd().EnableWindow(!active && a.inbound == nil && a.pairing == nil)
 	a.pair.Hwnd().EnableWindow(!active && a.sessionWatch && a.inbound == nil)
 	a.connect.Hwnd().EnableWindow(a.pairing == nil)
@@ -89,19 +90,25 @@ func (a *application) connectComputer(retry bool) {
 }
 
 func (a *application) connectRoute(retry bool, address string, expected *session.Fingerprint) {
-	idx := a.index
-	record := a.db.Computers[idx]
+	a.connectTarget(a.index, a.db.Computers[a.index], retry, address, expected, "")
+}
+
+func (a *application) connectTarget(idx int, record computer, retry bool, address string, expected *session.Fingerprint, code string) {
 	if address != "" {
 		record.Addresses = []string{address}
 	}
 	identity := a.db.Identity
 	ctx, cancel := context.WithCancel(context.Background())
 	controller := &session.Controller{Expected: expected}
-	attempt := &outgoing{cancel: cancel, peer: controller, retry: retry}
+	attempt := &outgoing{cancel: cancel, peer: controller, retry: retry, address: address}
 	a.outgoing = attempt
 	a.status.Hwnd().SetWindowText(tr("Connecting…"))
 	a.refresh()
-	controller.SetPicture(a.current)
+	if code != "" {
+		controller.SetPicture(record.Picture)
+	} else {
+		controller.SetPicture(a.current)
+	}
 	controller.Approve = func(prompt context.Context, c session.Comparison, addr string) bool {
 		accepted := false
 		ok := a.onUI(prompt, func() {
@@ -126,6 +133,19 @@ func (a *application) connectRoute(retry bool, address string, expected *session
 				if i != idx && other.Pin != nil && *other.Pin == pin {
 					return
 				}
+			}
+			if idx < 0 {
+				record.Pin = &pin
+				next := len(a.db.Computers)
+				a.db.Computers = append(a.db.Computers, record)
+				if a.db.save() != nil {
+					a.db.Computers = a.db.Computers[:next]
+					a.storageError()
+					return
+				}
+				a.reload(next)
+				err = nil
+				return
 			}
 			pc := &a.db.Computers[idx]
 			if pc.Pin != nil && *pc.Pin != pin {
@@ -161,6 +181,9 @@ func (a *application) connectRoute(retry bool, address string, expected *session
 			attempt.connected = true
 			attempt.control = frame.Control
 			if first {
+				if code != "" && idx >= 0 {
+					a.reload(idx)
+				}
 				a.refresh()
 			}
 			a.image = converted
@@ -182,7 +205,12 @@ func (a *application) connectRoute(retry bool, address string, expected *session
 	a.workers.Add(1)
 	go func() {
 		defer a.workers.Done()
-		result := controller.Connect(ctx, record.Addresses, session.Port, identity, record.Pin)
+		var result error
+		if code != "" {
+			result = controller.ConnectWithCode(ctx, address, session.Port, identity, record.Pin, code)
+		} else {
+			result = controller.Connect(ctx, record.Addresses, session.Port, identity, record.Pin)
+		}
 		a.post(func() {
 			if a.outgoing != attempt {
 				return
@@ -230,7 +258,7 @@ func (a *application) toggleHost() {
 		a.refresh()
 		return
 	}
-	if !a.ask("Fommi", tr("Listen on TCP 49271 for attended sharing? You must verify and approve each request. Stopping new requests keeps the current guest connected.")) {
+	if !a.ask("Fommi", tr("Listen on TCP 49271? Approve requests individually or show a code for one control session. Stopping new requests keeps the current guest connected.")) {
 		return
 	}
 	listener, err := net.Listen("tcp", ":"+session.Port)
@@ -271,6 +299,7 @@ func (a *application) handleGuest(socket net.Conn) {
 	ctx, cancel := context.WithCancel(context.Background())
 	guest := &incoming{cancel: cancel}
 	a.inbound = guest
+	access := a.codeAccess(guest)
 	a.hostStatus.Hwnd().SetWindowText(tr("Checking device…"))
 	a.refresh()
 	identity := a.db.Identity
@@ -278,10 +307,11 @@ func (a *application) handleGuest(socket net.Conn) {
 	go func() {
 		defer a.workers.Done()
 		defer cancel()
-		result := session.Serve(ctx, socket, identity, func(request context.Context, c session.Comparison) session.Grant {
+		result := session.ServeWithCode(ctx, socket, identity, func(request context.Context, c session.Comparison) session.Grant {
 			answer := make(chan session.Grant, 1)
 			if !a.onUI(request, func() {
-				if a.inbound != guest {
+				if a.inbound != guest || a.codePanel != nil {
+					answer <- session.Decline
 					return
 				}
 				guest.request = request
@@ -298,7 +328,7 @@ func (a *application) handleGuest(socket net.Conn) {
 			case out := <-answer:
 				return out
 			}
-		}, &localDesktop{})
+		}, access, &localDesktop{})
 		a.post(func() {
 			if a.inbound != guest {
 				return
@@ -351,6 +381,9 @@ func (a *application) stopGuest() {
 	}
 }
 func (a *application) stopAll() {
+	if a.codePanel != nil {
+		a.codePanel.close()
+	}
 	if a.closeDirectory != nil {
 		a.closeDirectory()
 	}

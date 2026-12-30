@@ -36,7 +36,7 @@ final class PairingInvite {
         return Array((result.filter { !$0.contains(":") } + result.filter { $0.contains(":") }).prefix(4))
     }
 
-    private static var computerName: String {
+    static var computerName: String {
         let name = SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Mac"
         let valid = name.utf8.count <= 96 && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && name.rangeOfCharacter(from: .controlCharacters) == nil

@@ -1,0 +1,168 @@
+import Foundation
+import Network
+#if os(macOS)
+import FommiCode
+#endif
+
+extension NWEndpoint {
+    var codeName: String? {
+        guard case let .service(name, type, domain, _) = self,
+              type == PairDigits.service || type == PairDigits.service + ".",
+              domain == "local." || domain == "local" || domain.isEmpty,
+              !name.isEmpty, name.utf8.count <= 63, name.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+        return name
+    }
+}
+
+enum PairDigits {
+    static let service = "_fommi-code._tcp"
+
+    static func valid(_ text: String) -> Bool {
+        text.utf8.count == 6 && text.utf8.allSatisfy { (48...57).contains($0) }
+    }
+
+    // Keep 0s when a code crosses the clipboard or comes from a hardware keyboard.
+    static func normalized(_ text: String) -> String? {
+        let digits = text.filter { $0 != " " && $0 != "-" }
+        guard digits.utf8.count <= 6, digits.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+        return digits
+    }
+}
+
+// One actor owns one RFC 9807 exchange. Expensive work stays off the UI actor.
+actor CodeExchange {
+    private var handle: UInt = 0
+    private let limit = Int(FOMMI_PROOF_MAX)
+
+    deinit { if handle != 0 { FommiCodeClose(handle) } }
+
+    func begin(_ digits: String, peers: Comparison, replyingTo first: Data? = nil) throws -> Data {
+        let host = peers.host.bytes, client = peers.controller.bytes
+        guard handle == 0, PairDigits.valid(digits), host.count == 32, client.count == 32,
+              first == nil || (1...limit).contains(first?.count ?? 0) else { throw Problem.invalidCode }
+        var out = [UInt8](repeating: 0, count: limit)
+        var size: Int32 = 0
+        handle = host.withUnsafeBytes { hostBytes in
+            client.withUnsafeBytes { clientBytes in
+                (first ?? Data()).withUnsafeBytes { proof in
+                    FommiCodeBegin(Array(digits.utf8), hostBytes.baseAddress, clientBytes.baseAddress,
+                                   first == nil ? nil : proof.baseAddress, Int32(proof.count), &out, &size)
+                }
+            }
+        }
+        guard handle != 0, (1...limit).contains(Int(size)) else { throw Problem.invalidCode }
+        return Data(out.prefix(Int(size)))
+    }
+
+    func finish(_ data: Data) throws -> Data {
+        guard handle != 0, (1...limit).contains(data.count) else { throw Problem.invalidCode }
+        defer { FommiCodeClose(handle); handle = 0 }
+        var out = [UInt8](repeating: 0, count: limit)
+        let size = data.withUnsafeBytes { FommiCodeFinish(handle, $0.baseAddress, Int32($0.count), &out) }
+        guard (0...limit).contains(Int(size)) else { throw Problem.invalidCode }
+        return Data(out.prefix(Int(size)))
+    }
+}
+
+struct CodeGrant {
+    let channel: Link
+    let peers: Comparison
+    let offer: Packet
+
+    fileprivate init(_ channel: Link, _ peers: Comparison, _ offer: Packet) {
+        self.channel = channel
+        self.peers = peers
+        self.offer = offer
+    }
+}
+
+extension Workspace {
+    // An advertisement only locates a candidate. Validate the code on this very TLS
+    // connection, including both certificate identities, before saving or streaming.
+    func joinWithCode(_ digits: String, address: String, nearby: NWEndpoint? = nil,
+                      port: UInt16 = Packet.port) async throws {
+        guard PairDigits.valid(digits) else { throw Problem.invalidCode }
+        guard !demo, !pairingByCode, session.target == nil, panel == .computer(nil) else { throw Problem.busy }
+        guard !storageError else { throw Problem.secureStore }
+        guard library.roles.controller else { throw Problem.chooseController }
+        pairingByCode = true
+        defer { pairingByCode = false }
+        let device = try await pairingStore.identity()
+        let known = try await pairingStore.pins()
+        let client = try device.credentials().fingerprint
+        try Task.checkCancellation()
+        guard panel == .computer(nil) else { throw Problem.cancelled }
+
+        let channel: Link
+        var relayAddress: String?
+        let name: String
+        if let nearby {
+            guard let label = nearby.codeName else { throw Problem.invalidCode }
+            channel = try Link(NWConnection(to: nearby, using: FommiTLS.parameters(device)))
+            name = label
+        } else {
+            guard Computer.endpoints(address) == [address] else { throw Problem.invalidCode }
+            if port == Packet.port, let route = await tailnet.savedRoute(for: address) {
+                let relay = try await tailnet.relay(for: route)
+                try Task.checkCancellation()
+                channel = try relay.open(device)
+                relayAddress = route.address
+            } else {
+                channel = try Link(address: address, port: port, device: device)
+            }
+            name = Computer.suggestedName(for: address)
+        }
+        var handedOff = false
+        defer { if !handedOff { channel.close() } }
+        let result = try await withTaskCancellationHandler {
+            let host = try await channel.start()
+            guard host != client else { throw Problem.sameDevice }
+            let target: String
+            if nearby != nil {
+                guard let ip = channel.selectedAddress, PairingCode.local(ip),
+                      channel.selectedPort == Packet.port else { throw Problem.noRoute }
+                target = ip
+            } else { target = address }
+            let matches = library.computers.filter { $0.addresses.contains(target) || known[$0.id] == host }
+            guard matches.count <= 1 else { throw Problem.duplicatePeer }
+            if let record = matches.first, let pin = known[record.id], pin != host { throw Problem.changedPeer }
+            let id = known.first { $0.value == host }?.key ?? matches.first?.id ?? UUID()
+            if let saved = library.computer(id), saved.addresses.count == 8,
+               !saved.addresses.contains(target) { throw Problem.fullAddressList }
+            let comparison = Comparison(host: host, controller: client)
+            let exchange = CodeExchange()
+            let start = try await exchange.begin(digits, peers: comparison)
+            try Task.checkCancellation()
+            guard panel == .computer(nil) else { throw Problem.cancelled }
+            channel.send(Packet(type: .codeStart, ticket: start, video: VideoDecoder.preferred))
+            let reply = try await channel.read()
+            guard reply.type == .codeReply, let challenge = reply.ticket else { throw Problem.invalidCode }
+            let proof = try await exchange.finish(challenge)
+            try Task.checkCancellation()
+            guard panel == .computer(nil), !proof.isEmpty else { throw Problem.cancelled }
+            channel.send(Packet(type: .codeProof, ticket: proof))
+            let offer = try await channel.read()
+            guard let choices = offer.pictureOffer, VideoDecoder.preferred.supports(offer.video ?? .jpeg),
+                  choices.supports(library.computer(id)?.picture ?? library.defaults) else {
+                throw offer.type == .denied ? Problem.invalidCode : Problem.pictureUnsupported
+            }
+            let grant = try await channel.read()
+            guard grant.type == .grant, grant.control == true else { throw Problem.refused }
+            return (id, target, comparison, offer)
+        } onCancel: {
+            Task { @MainActor in channel.close(.cancelled) }
+        }
+        let (id, target, peers, offer) = result
+        try Task.checkCancellation()
+        guard panel == .computer(nil), library.roles.controller, channel.closed == nil else { throw Problem.cancelled }
+        try await saveVerified(peers.host, id: id, name: name, kind: .desktop,
+                               addresses: [target], connected: target)
+        guard !Task.isCancelled, channel.closed == nil, library.roles.controller, !storageError,
+              let computer = library.computer(id),
+              let token = session.begin(id, preferences: computer.picture ?? library.defaults) else { throw Problem.cancelled }
+        endpoint = relayAddress ?? channel.selectedAddress ?? target
+        handedOff = true
+        startViewer(computer, token: token, port: port, retryAvailable: false,
+                    authorized: CodeGrant(channel, peers, offer))
+    }
+}

@@ -15,6 +15,7 @@ import (
 	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/ui"
 	"github.com/rodrigocfd/windigo/win"
+	"github.com/terrytan95/fommi/paircode"
 	"github.com/terrytan95/fommi/windows/internal/session"
 	"golang.org/x/sys/windows"
 )
@@ -24,6 +25,8 @@ var registerSession = wtsapi.NewProc("WTSRegisterSessionNotification")
 var unregisterSession = wtsapi.NewProc("WTSUnRegisterSessionNotification")
 
 type application struct {
+	codePanel                                        *codePanel
+	code                                             *ui.Button
 	directory                                        *ui.Button
 	closeDirectory                                   func()
 	languages                                        *ui.ComboBox
@@ -172,7 +175,8 @@ func (a *application) build() {
 	a.text = edit(420, 74, 226)
 	a.send = button("Send text", 657, 73, 98, a.sendText)
 	label("Click to focus · Esc releases", 766, 78, 260)
-	a.status = label("Choose a computer or save an address. A connection always requires approval.", 18, 112, 843)
+	a.status = label("Choose a computer or enter a pairing code.", 18, 112, 679)
+	a.code = button("Pairing code", 711, 105, 154, a.showCodePanel)
 	a.directory = button("Tailscale", 879, 105, 123, a.showTailnet)
 	black, _ := win.GetStockObject(co.STOCK_BLACK_BRUSH)
 	a.surface = ui.NewControl(w, ui.OptsControl().Position(ui.Dpi(18, 139)).Size(ui.Dpi(1024, 494)).
@@ -240,6 +244,9 @@ func (a *application) events() {
 	on.WmSize(func(p ui.WmSize) {
 		if p.Request() == co.SIZE_REQ_MINIMIZED {
 			a.stopPairing()
+			if a.codePanel != nil {
+				a.codePanel.close()
+			}
 		}
 	})
 	on.WmActivateApp(func(p ui.WmActivateApp) {
@@ -412,6 +419,8 @@ func problem(err error) string {
 	switch {
 	case err == nil || errors.Is(err, context.Canceled):
 		return tr("Session ended.")
+	case errors.Is(err, paircode.ErrCode):
+		return tr("Invalid or expired pairing code.")
 	case errors.Is(err, session.ErrChanged):
 		return tr("Certificate changed. Verify the host before unpairing.")
 	case errors.Is(err, session.ErrIdentity):

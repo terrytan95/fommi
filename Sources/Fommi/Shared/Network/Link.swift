@@ -21,7 +21,7 @@ enum FommiTLS {
             complete(identity)
         }, io)
         // Both endpoints use a self-signed device certificate. This check only admits a
-        // candidate to the pairing UI. A pin or explicit comparison is still mandatory.
+        // candidate to the pairing UI. Require a pin, an explicit comparison or a channel-bound code.
         sec_protocol_options_set_verify_block(options, { _, trust, complete in
             let reference = sec_trust_copy_ref(trust).takeRetainedValue()
             guard let chain = SecTrustCopyCertificateChain(reference) as? [SecCertificate],
@@ -61,6 +61,11 @@ final class Link {
     private var queuedImages = 0
     private(set) var closed: Problem?
     var onClose: ((Problem) -> Void)?
+
+    var selectedPort: UInt16? {
+        guard case let .hostPort(_, port) = connection.currentPath?.remoteEndpoint else { return nil }
+        return port.rawValue
+    }
 
     var selectedAddress: String? {
         guard case let .hostPort(host, _) = connection.currentPath?.remoteEndpoint else { return nil }

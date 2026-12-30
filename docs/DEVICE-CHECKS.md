@@ -44,6 +44,15 @@ On two signed devices, try **Apple Account** on the same account and network. Ch
 
 On one physical iPhone or iPad, try **USB cable** with sharing off and Wi-Fi disconnected. Check first use, a repeat attempt more than ten minutes after boot and an upgraded Mac. Verify the extra Mac confirmation when required, compare fingerprints and confirm on the controller. Try a charge-only cable, two USB devices, a Wi-Fi-only device, disconnect before confirmation and backgrounding the controller. None may create a pin. After success, reconnect the network and verify that connecting still requires consent. Repeat on both device families.
 
+## Six-digit control
+
+Use a dedicated desktop and test data. Keep real codes, device names and addresses out of logs and screenshots.
+
+1. With sharing on but input unavailable, check that the desktop cannot issue a control code. After local authorization, open the code window and explicitly allow control.
+2. Choose **Add computer → Pairing code** on the controller. Test a single nearby host, two hosts and a manually entered address. Never send one code to multiple hosts. Denying local network access must leave manual entry available.
+3. Try an incorrect code, a code replaced after a minute and a code from a closed window. No record, picture or input should appear. Confirm that five attempts across rotations close the invitation. Closing the window during verification must also cancel it.
+4. Start a fresh invitation. Enter the current code. Verify a single controller gets a real picture and can type into the test target without another approval. A second controller cannot reuse the code. End control and reconnect normally. Both devices must ask for approval. Check that previous nicknames, favorites and picture choices survive.
+
 ## Mobile control preferences
 
 Use a disposable document on the approved main display. Try Direct, Trackpad, two-finger tap and scroll, drag handoff, natural direction, both speeds and both pinch modes. At 5× zoom check all four corners and the reset button. Hot-plug a mouse and a keyboard. Compare the on-screen and physical Esc paths. Check an editable field, secure field and read-only label. Verify that no keyboard opens from an unapproved or view-only peer. Check cancellation during a drag and on backgrounding.

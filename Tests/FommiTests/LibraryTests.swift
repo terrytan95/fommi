@@ -2,6 +2,14 @@ import Foundation
 import Testing
 @testable import Fommi
 
+@Test func suggestedComputerNames() {
+    #expect(Computer.suggestedName(for: "studio-mac.local") == "Studio Mac")
+    #expect(Computer.suggestedName(for: "Gaming-PC,100.64.0.1") == "Gaming PC")
+    #expect(Computer.suggestedName(for: "100.64.0.1") == "100.64.0.1")
+    #expect(Computer.suggestedName(for: "fd00::1") == "fd00::1")
+    #expect(Computer.suggestedName(for: "https://example.com") == "")
+}
+
 @Test func candidateValidation() {
     #expect(Computer.endpoints("office.local, 100.64.1.2, OFFICE.local, ::1") == ["office.local", "100.64.1.2", "::1"])
     for invalid in ["", "a,,b", "https://example.org", "user@host", " ", "10.0.0.333", "-host", "host:443", "a..b"] {

@@ -9,6 +9,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/terrytan95/fommi/paircode"
 )
 
 var ErrLost = errors.New("session interrupted")
@@ -85,6 +87,17 @@ func (p Picture) controllerRequest(choices []Picture) Picture {
 }
 
 func (c *Controller) Connect(ctx context.Context, addresses []string, port string, id Identity, pin *Fingerprint) error {
+	return c.connect(ctx, addresses, port, id, pin, "")
+}
+
+func (c *Controller) ConnectWithCode(ctx context.Context, address, port string, id Identity, pin *Fingerprint, code string) error {
+	if !paircode.Valid(code) {
+		return paircode.ErrCode
+	}
+	return c.connect(ctx, []string{address}, port, id, pin, code)
+}
+
+func (c *Controller) connect(ctx context.Context, addresses []string, port string, id Identity, pin *Fingerprint, code string) error {
 	if len(addresses) < 1 || len(addresses) > 8 {
 		return ErrNetwork
 	}
@@ -115,12 +128,12 @@ func (c *Controller) Connect(ctx context.Context, addresses []string, port strin
 			continue
 		}
 		defer raw.Close()
-		return c.exchange(ctx, raw.(*tls.Conn), address, id, pin)
+		return c.exchange(ctx, raw.(*tls.Conn), address, id, pin, code)
 	}
 	return failure
 }
 
-func (c *Controller) exchange(parent context.Context, conn *tls.Conn, address string, id Identity, pin *Fingerprint) error {
+func (c *Controller) exchange(parent context.Context, conn *tls.Conn, address string, id Identity, pin *Fingerprint, code string) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	stop := context.AfterFunc(ctx, func() { conn.NetConn().Close() })
@@ -131,12 +144,20 @@ func (c *Controller) exchange(parent context.Context, conn *tls.Conn, address st
 		return err
 	}
 	conn.SetDeadline(time.Now().Add(7 * time.Second))
-	if err = send(conn, packet{Type: "hello"}, nil); err != nil {
+	byCode := code != ""
+	if byCode {
+		if err = authenticateHost(conn, compare, code); err != nil {
+			return err
+		}
+	} else if err = send(conn, packet{Type: "hello"}, nil); err != nil {
 		return err
 	}
 	offer, err := read(conn)
 	if err != nil {
 		return err
+	}
+	if byCode && offer.Type == "denied" {
+		return paircode.ErrCode
 	}
 	if offer.Type == "busy" {
 		return ErrDenied
@@ -154,7 +175,7 @@ func (c *Controller) exchange(parent context.Context, conn *tls.Conn, address st
 	if endpoint, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
 		address = endpoint.IP.String()
 	}
-	approved := c.Approve(prompt, compare, address) && prompt.Err() == nil
+	approved := (byCode || c.Approve(prompt, compare, address)) && prompt.Err() == nil
 	stopPrompt()
 	if !approved {
 		send(conn, packet{Type: "end"}, nil)
@@ -171,6 +192,9 @@ func (c *Controller) exchange(parent context.Context, conn *tls.Conn, address st
 		return ErrProtocol
 	}
 	control := *grant.Control
+	if byCode && !control {
+		return ErrDenied
+	}
 	first := true
 	var previous, applied Picture
 	var start time.Time

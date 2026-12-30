@@ -10,14 +10,15 @@ struct Comparison: Identifiable {
 
 extension Workspace {
     func startViewer(_ computer: Computer, token: StreamKey, port: UInt16 = Packet.port,
-                     retryAvailable: Bool = true, expectedPeer: Fingerprint? = nil, route: TailnetRoute? = nil) {
+                     retryAvailable: Bool = true, expectedPeer: Fingerprint? = nil, route: TailnetRoute? = nil,
+                     authorized: CodeGrant? = nil) {
         guard !demo, session.key == token, session.target == computer.id else { return }
         let current = Viewer(workspace: self, record: computer, token: token,
                              port: port, retryAvailable: retryAvailable, expectedPeer: expectedPeer, route: route)
         viewer = current
         paths[computer.id] = .checking
         session.onBlur = { [weak current] in current?.release() }
-        current.start()
+        current.start(authorized: authorized)
     }
 
     @discardableResult
@@ -96,10 +97,15 @@ final class Viewer {
         return workspace
     }
 
-    func start() {
+    func start(authorized: CodeGrant? = nil) {
+        link = authorized?.channel
         task = Task { [weak self] in
             guard let self, let model = active else { return }
             do {
+                if let authorized {
+                    try await exchange(authorized.channel, comparison: authorized.peers, approved: authorized.offer)
+                    return
+                }
                 let local = try await model.pairingStore.identity()
                 let pins = try await model.pairingStore.pins()
                 guard active != nil else { return }
@@ -159,10 +165,14 @@ final class Viewer {
         throw failure
     }
 
-    private func exchange(_ channel: Link, comparison: Comparison) async throws {
+    private func exchange(_ channel: Link, comparison: Comparison, approved: Packet? = nil) async throws {
         let preferred = VideoDecoder.preferred
-        channel.send(Packet(type: .hello, video: preferred))
-        let offer = try await channel.read()
+        let offer: Packet
+        if let approved { offer = approved }
+        else {
+            channel.send(Packet(type: .hello, video: preferred))
+            offer = try await channel.read()
+        }
         if offer.type == .busy { throw Problem.busy }
         if offer.type == .captureFailed { throw Problem.capture }
         guard let model = active, let caps = offer.pictureOffer, preferred.supports(offer.video ?? .jpeg)
@@ -171,9 +181,15 @@ final class Viewer {
         video = offer.video
         guard choices.supports(model.session.picture.requested) else { throw Problem.pictureUnsupported }
         model.session.waitForApproval(token)
-        channel.arm(for: .seconds(65))
-        model.pairing = comparison
-        model.panel = .pairing
+        if approved != nil {
+            confirmed = true
+            grant = true
+            beginIfApproved()
+        } else {
+            channel.arm(for: .seconds(65))
+            model.pairing = comparison
+            model.panel = .pairing
+        }
         while active != nil {
             let packet = try await channel.read()
             guard active != nil else { return }

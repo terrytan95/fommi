@@ -6,11 +6,17 @@ The universal iOS 26 and iPadOS 26 target shares Swift transport, certificate ha
 
 ## Build and run
 
-1. Use Xcode 26.6 or a compatible version with iOS 26 support and Go 1.27.4 or newer. The Xcode build phase compiles the pinned Tailscale source in TailnetBridge and packages its notices. Open `FommiMobile.xcodeproj` and select **FommiMobile**.
+1. Use Xcode 26.6 or a compatible version with iOS 26 support and Go 1.27.4 or newer. The Xcode build phase compiles the pinned Tailscale and PairCode dependencies into one archive and packages their notices. Open `FommiMobile.xcodeproj` and select **FommiMobile**.
 2. Choose a simulator. A physical device needs your development team, provisioning and an unlocked device. No distribution credentials are included.
 3. Start with an empty library. Choose **Scan QR code** for a two-minute invitation shown by Fommi on your computer. Alternatively add a LAN, Tailscale or routed address. Choose picture limits, connect, check both fingerprints and wait for local approval on the host. If iOS asks for local network access, grant or decline on the device.
 4. With control enabled, tap to click, hold for a right click, drag with one finger or scroll with two. The fitted surface excludes the surrounding bars. Use a hardware keyboard or the **Keyboard** panel to send committed Unicode text and specific shortcuts. Device-reserved shortcuts and IME composition remain hardware checks.
 5. Picture appears below the canvas in portrait or beside it in landscape. Returning to the computer list preserves a session. Inactivity releases held input. Moving to the background ends the real session. The temporary Demo remains separate and view-only.
+
+## Add a computer
+
+Paste or type a host name or IP address. Adjust the suggested name and open **More options** for a local nickname, computer type or additional addresses. Saving the address leaves the computer unpaired.
+
+For immediate control, use **Add computer → Pairing code**. Ask the owner to choose **Show code and allow control** on a sharing Mac or PC. Select that computer or enter its address, then enter the current six digits and tap **Continue**. This grants one session. A code cannot locate a computer across the internet on its own. For other methods use **Scan QR code**, **Pair with a Mac** or **Tailscale**.
 
 ## Full screen
 

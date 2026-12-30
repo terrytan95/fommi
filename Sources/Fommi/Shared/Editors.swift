@@ -19,14 +19,205 @@ struct ComputerEditor: View {
 
     private var record: Computer {
         Computer(id: original?.id ?? UUID(), name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                 addresses: Computer.endpoints(addresses) ?? [], kind: kind, nickname: nickname)
+                 addresses: Computer.endpoints(extra.isEmpty ? addresses : addresses + "," + extra) ?? [],
+                 kind: kind, nickname: nickname)
     }
 
+    @State private var more = false
+    @State private var extra = ""
+    @State private var enteringCode = false
+    @FocusState private var focus: Field?
+    private enum Field { case address, name }
+    #if os(iOS)
+    @State private var scanning = false
+    #endif
+
     var body: some View {
+        if original != nil {
+            edit
+        } else {
+            Group {
+                if enteringCode {
+                    CodeEntry(model: model, initial: Computer.endpoints(addresses)?.first ?? "",
+                              back: { enteringCode = false })
+                } else {
+                    quickAdd
+                }
+            }
+            #if os(macOS)
+            .frame(width: enteringCode ? 610 : 458)
+            #else
+            .frame(maxWidth: 540)
+            .fullScreenCover(isPresented: $scanning) {
+                PairingScanner(model: model).preferredColorScheme(model.appearance.scheme)
+            }
+            #endif
+        }
+    }
+
+    private var quickAdd: some View {
+        VStack(alignment: .leading, spacing: 17) {
+            HStack {
+                Text(L("Add computer")).font(.system(.title, design: .rounded, weight: .bold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                if model.demo { DemoTag() }
+                Button { model.panel = nil } label: {
+                    Image(systemName: "xmark").font(.headline).frame(width: 36, height: 36)
+                        .background(.secondary.opacity(0.12), in: .circle)
+                }
+                .buttonStyle(.plain).keyboardShortcut(.cancelAction)
+                .accessibilityLabel(L("Cancel")).accessibilityIdentifier("computer.cancel")
+            }
+            HStack(spacing: 12) {
+                Image(systemName: "globe").foregroundStyle(.secondary).accessibilityHidden(true)
+                TextField(L("Host name or IP address"), text: $addresses)
+                    .focused($focus, equals: .address).textFieldStyle(.plain)
+                    .accessibilityIdentifier("computer.addresses")
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never).keyboardType(.asciiCapable)
+                    #endif
+                    .onChange(of: addresses) { old, new in
+                        if name.isEmpty || name == Computer.suggestedName(for: old) {
+                            name = Computer.suggestedName(for: new)
+                        }
+                    }
+                PasteButton(payloadType: String.self) { values in
+                    if let value = values.first { addresses = value.trimmingCharacters(in: .whitespacesAndNewlines) }
+                }.labelStyle(.iconOnly).buttonStyle(.plain).accessibilityIdentifier("computer.paste")
+            }
+            .padding(.horizontal, 14).frame(minHeight: 54)
+            .background(.background.opacity(0.62), in: .rect(cornerRadius: 15))
+            .overlay { RoundedRectangle(cornerRadius: 15).stroke(Color.mintLeaf.opacity(focus == .address ? 1 : 0.55), lineWidth: 1.7) }
+            HStack(spacing: 12) {
+                DeviceArt(kind: kind, width: 39).accessibilityHidden(true)
+                TextField(L("Computer name"), text: $name)
+                    .font(.headline).focused($focus, equals: .name).textFieldStyle(.plain)
+                    .accessibilityLabel(L("Name")).accessibilityIdentifier("computer.name")
+                Button { focus = .name } label: {
+                    Image(systemName: "pencil").frame(width: 34, height: 38)
+                }.accessibilityLabel(L("Edit name")).buttonStyle(.plain)
+            }.padding(.horizontal, 8)
+            Divider()
+            #if os(macOS)
+            HStack { moreOptions; Spacer(); save }
+            #else
+            moreOptions
+            #endif
+            if more {
+                VStack(alignment: .leading, spacing: 11) {
+                    TextField(L("Nickname"), text: $nickname)
+                        .accessibilityIdentifier("computer.nickname")
+                    Picker(L("Computer type"), selection: $kind) {
+                        ForEach(DeviceKind.allCases, id: \.self) { item in Text(item.title).tag(item) }
+                    }
+                    TextField(L("Additional addresses"), text: $extra, axis: .vertical)
+                        .accessibilityIdentifier("computer.extra").autocorrectionDisabled().lineLimit(1...3)
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never).keyboardType(.asciiCapable)
+                        #endif
+                    Text(L("Separate up to eight LAN or Tailscale addresses with commas."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }.textFieldStyle(.roundedBorder)
+            }
+            if !addresses.isEmpty && record.addresses.isEmpty {
+                Text(L("Check each host name or IP. Omit URLs, ports and credentials.")).foregroundStyle(.red)
+            } else if name.count > 128 {
+                Text(L("Use a name with 1 to 128 characters.")).foregroundStyle(.red)
+            } else if (record.nickname?.count ?? 0) > 64 {
+                Text(L("Use up to 64 characters.")).foregroundStyle(.red)
+            }
+            Divider()
+            #if os(iOS)
+            identityNote
+            save
+            #endif
+            if !model.demo {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 13) { destinations }
+                    VStack(spacing: 10) { destinations }
+                }
+                .buttonStyle(.plain).font(.subheadline.weight(.medium))
+            }
+            #if os(macOS)
+            identityNote
+            #endif
+        }
+        .controlSize(.large)
+        .onAppear {
+            #if os(macOS)
+            focus = .address
+            #endif
+        }
+    }
+
+    private var identityNote: some View {
+        Label(L("Verify identity when connecting."), systemImage: "checkmark.shield")
+            .font(.callout).foregroundStyle(.secondary)
+            .accessibilityHint(L("Saving an address does not pair it. Verify both fingerprints when you connect."))
+    }
+
+    private var moreOptions: some View {
+        Button {
+            focus = nil
+            more.toggle()
+        } label: {
+            HStack(spacing: 9) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L("More options")).font(.headline)
+                    #if os(iOS)
+                    Text(L("Nickname, computer type and addresses")).font(.footnote).foregroundStyle(.secondary)
+                    #endif
+                }
+                #if os(iOS)
+                Spacer()
+                #endif
+                Image(systemName: more ? "chevron.down" : "chevron.right").foregroundStyle(.secondary)
+            }.frame(minHeight: 38).contentShape(.rect)
+        }.buttonStyle(.plain).accessibilityIdentifier("computer.more")
+    }
+
+    private var save: some View {
+        Button(L("Save computer")) { model.saveComputer(record) }
+            #if os(macOS)
+            .buttonStyle(PrimaryButton())
+            #else
+            .buttonStyle(PrimaryButton(wide: true))
+            #endif
+            .keyboardShortcut(.defaultAction).accessibilityIdentifier("computer.save")
+            .disabled(!record.valid || model.storageError)
+    }
+
+    @ViewBuilder private var destinations: some View {
+        Button {
+            focus = nil
+            enteringCode = true
+        } label: {
+            Label(L("Pairing code"), systemImage: "number.square")
+                .fixedSize().frame(maxWidth: .infinity, minHeight: 44)
+        }.accessibilityIdentifier("computer.code")
+        .disabled(model.storageError || model.session.target != nil)
+        #if os(iOS)
+        Button { scanning = true } label: {
+            Label(L("Scan QR code"), systemImage: "qrcode.viewfinder")
+                .fixedSize().frame(maxWidth: .infinity, minHeight: 44)
+        }.accessibilityIdentifier("computer.scan")
+        .disabled(model.storageError || model.session.target != nil)
+        #else
+        Divider().frame(height: 21)
+        #endif
+        Button { model.navigate(.tailscale) } label: {
+            Label { Text(verbatim: "Tailscale") } icon: { TailscaleMark(size: 19) }
+                .fixedSize().frame(maxWidth: .infinity, minHeight: 44)
+        }.accessibilityIdentifier("computer.tailnet")
+    }
+
+    private var edit: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 DeviceArt(kind: kind, width: 56)
-                Text(original == nil ? L("Add computer") : L("Edit computer")).font(.title2.bold())
+                Text(L("Edit computer")).font(.title2.bold())
                 Spacer()
                 if model.demo { DemoTag() }
             }

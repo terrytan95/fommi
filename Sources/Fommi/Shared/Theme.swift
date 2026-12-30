@@ -150,7 +150,7 @@ struct Mascot: View {
     private static let light = artwork("Fommi-mark")
     private static let dark = artwork("Fommi-Dark-mark")
 
-    private static func artwork(_ name: String) -> Image {
+    static func artwork(_ name: String) -> Image {
         guard let url = resources.url(forResource: name, withExtension: "png"),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {

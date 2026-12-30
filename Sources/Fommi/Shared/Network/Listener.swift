@@ -41,6 +41,11 @@ final class Listener {
         listener.start(queue: FommiTLS.io)
     }
 
+    func advertiseCode(as name: String?) {
+        guard !stopped else { return }
+        listener.service = name.map { NWListener.Service(name: $0, type: PairDigits.service) }
+    }
+
     func stop() {
         stopped = true
         port = nil

@@ -20,7 +20,7 @@ final class ControllerStore {
         model.session.blur()
         if !model.demo, model.session.target != nil { model.disconnect() }
         model.tailnet.suspend()
-        if model.panel == .pairingCode { model.panel = nil }
+        if model.panel == .pairingCode || model.pairingByCode { model.panel = nil }
         inputOwner = nil
     }
 }

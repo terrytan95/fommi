@@ -8,7 +8,7 @@ Swift and Go peers have exchanged generated pictures in both directions on one M
 
 ## Run
 
-- **Mac** requires macOS 26+, Swift 6.2+ and a compatible SDK. Run the commands below. Open `Package.swift` for development. SwiftPM fetches Apple Swift Certificates, Swift Crypto and Swift ASN.1 at locked revisions.
+- **Mac** requires macOS 26+, Swift 6.2+, Go 1.26+ and a compatible SDK. Run the commands below before opening `Package.swift` in Xcode. The build prepares the local PairCode archive. Rebuild it after changes to PairCode. SwiftPM fetches Apple Swift Certificates, Swift Crypto and Swift ASN.1 at locked revisions.
 - **[iPhone and iPad](docs/MOBILE.md)** use the shared **FommiMobile** scheme in `FommiMobile.xcodeproj`. Use an iOS 26 or newer SDK and Go 1.27.4 or later. Real devices need development signing.
 - **[Windows](docs/WINDOWS.md)** uses a native Win32 window. With Go 1.26+ and Bash, run `./scripts/build-windows.sh`. The unsigned x64 and ARM64 executables and notices appear under `.build/windows`.
 
@@ -21,6 +21,9 @@ For a smaller local build, run `./scripts/build-mac.sh --optimized`. Both config
 
 ## Pairing, appearance and picture settings
 
+- **Add computer** accepts a host name or IP address first. Fommi suggests an editable name. **More options** contains the nickname, type and extra addresses. **Save computer** adds an address only.
+- **Pairing code** authorizes one control session. On the host, enable sharing and allow screen capture and input. In Mac Settings choose **Show a pairing code**. On Windows choose **Pairing code**. Select **Show code and allow control** only when you are ready to share. Anyone who can reach the host and has this code can take control once.
+- On a controller choose **Add computer → Pairing code** or **Pairing code** on Windows. Choose the nearby computer or enter its address. Enter all six digits, including any leading zeros. The code changes each minute and the invitation closes after one use, five attempts or five minutes. The host can cancel at any time. Later connections need fresh approval. Both ends need 0.0.13 or newer for this method.
 - On Mac open **Settings → Pair a mobile device** and choose a method. On iPhone or iPad choose **Pair with a Mac** in the empty library or the link menu. Keep both apps open. Pairing saves the Mac for later connections. It never turns on screen sharing.
 - **Apple Account** automatically redeems one active Mac invitation through iCloud Keychain. Use the same account, a reachable network and [matching development signatures](docs/MOBILE.md#apple-account). The default ad hoc Mac build and the Simulator show that signing is required.
 - **USB cable** works with one attached iPhone or iPad. Review any OS trust prompts yourself. If asked, choose **Allow once** on the Mac. Compare the Mac fingerprint on both screens before confirming on the mobile device. Future sessions still need a network.
@@ -60,9 +63,10 @@ See [directory privacy](docs/PERMISSIONS.md#tailscale-directory) and [device che
 ## Local checks
 
 ```sh
+(cd PairCode && go test -race ./...)
 ./scripts/test-tailnet.sh
 ./scripts/interop.sh --all
-(cd Windows && go test -race ./internal/session)
+(cd Windows && go test -race . ./internal/session)
 python3 -B scripts/test_path_check.py
 ```
 

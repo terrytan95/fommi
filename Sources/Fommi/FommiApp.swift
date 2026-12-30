@@ -258,7 +258,9 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
 
     func windowDidResignKey(_ notification: Notification) { model.session.blur() }
     private func hideCode() {
-        if model?.panel == .pairingCode { model.panel = nil }
+        if model?.panel == .pairingCode || model?.panel == .controlCode || model?.pairingByCode == true {
+            model.panel = nil
+        }
     }
 
     private func concealWindow() {

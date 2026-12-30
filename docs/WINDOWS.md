@@ -14,6 +14,7 @@ The build verifies modules, generates the cursor icon and an asInvoker manifest 
 
 ## Use
 
+- **Pairing code** is for one session of control. Choose a nearby host or enter an address, type its six digits and choose **Pair and control**. To host, enable **Allow requests** and then choose **Pairing code → Show code and allow control**. Keep the private window open until connected. Anyone who knows the current code and can reach the computer can take control once. Code invitations last up to five minutes, rotate every minute and allow five attempts total.
 - **Pair mobile** shows a two-minute code in the idle canvas. It uses TCP 49272 independently of screen capture. Close the code or minimize the window to cancel the invitation. Restoring the window leaves the code closed. Scan in Fommi on iPhone or iPad.
 - **Language** switches between the Windows display language, English, 简体中文 and 繁體中文. It uses the protected local preference file. A failed save restores the previous choice.
 - **Nickname** is local and optional. **Open at sign-in** registers this executable under the current user’s Run key. Check Windows Startup Apps if the OS blocks it. No service or automatic sign-in is installed.
@@ -21,7 +22,7 @@ The build verifies modules, generates the cursor icon and an asInvoker manifest 
 
 - To control a computer, select **New computer**, enter a name and one to eight comma-separated addresses and use **Connect**. Known endpoints retain a saved certificate fingerprint. **Unpair** requires local confirmation and keeps the address and preferences.
 - Choose a resolution bound and a rate independently. Automatic selection prefers 1080p up to 30 fps. The actual decoded dimensions and measured rate appear after media arrives. Save a picture choice explicitly to keep it.
-- Verify both fingerprint rows and wait for host approval. Click within the image to focus it. Esc releases input. Use **Send text** for committed characters. Local modifiers, browser shortcuts and IME behavior require hardware validation.
+- For ordinary connections, verify both fingerprint rows and wait for host approval. Click within the image to focus it. Esc releases input. Use **Send text** for committed characters. Local modifiers, browser shortcuts and IME behavior require hardware validation.
 - To share the primary display, choose **Allow requests** and confirm. Review the pending request, check both rows on both devices and choose control, viewing or cancellation. The initial choice is cancellation. Disable new requests without ending the current guest. **Stop guest** ends the granted session. Closing the main window ends the application after confirmation if needed.
 - The current-user DPAPI record lives under `%LOCALAPPDATA%\Fommi`. A lock prevents concurrent writers. Corrupt records block startup. No silent replacement or plaintext fallback is provided.
 
