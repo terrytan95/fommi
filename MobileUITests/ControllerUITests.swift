@@ -1,7 +1,72 @@
 import XCTest
+import UIKit
 
 final class ControllerUITests: XCTestCase {
     #if targetEnvironment(simulator)
+    @MainActor
+    func testHomeScreenIconThemes() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let tablet = UIDevice.current.userInterfaceIdiom == .pad
+        app.launchArguments = ["-AppleLanguages", "(en)", "-Fommi.language", tablet ? "en" : "zh-Hans",
+                               "-Fommi.appearance", tablet ? "dark" : "light"]
+        func openGallery() {
+            app.launch()
+            if app.buttons["welcome.continue"].waitForExistence(timeout: 2) {
+                app.buttons["welcome.continue"].tap()
+            }
+            let settings = app.buttons[tablet ? "Settings" : "设置"].firstMatch
+            if !settings.waitForExistence(timeout: 3), tablet { app.buttons["Show Sidebar"].firstMatch.tap() }
+            XCTAssertTrue(settings.waitForExistence(timeout: 4))
+            settings.tap()
+            let row = app.buttons["settings.icon"]
+            XCTAssertTrue(row.waitForExistence(timeout: 4))
+            row.tap()
+            XCTAssertTrue(app.buttons["icons.original"].waitForExistence(timeout: 4))
+        }
+        func select(_ key: String) {
+            let button = app.buttons["icons." + key]
+            if !button.isHittable {
+                if key == "original" { app.swipeDown() } else { app.swipeUp() }
+            }
+            XCTAssertTrue(button.isHittable)
+            button.tap()
+            let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+            if alert.waitForExistence(timeout: 2), alert.buttons.count == 1,
+               alert.buttons["OK"].exists,
+               ([alert.label] + alert.staticTexts.allElementsBoundByIndex.map(\.label)).joined(separator: " ")
+                .localizedCaseInsensitiveContains("icon") {
+                alert.buttons["OK"].tap()
+            }
+            XCTAssertTrue(button.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        }
+        openGallery()
+        let keys = ["original", "IconBloom", "IconOrbit", "IconSurf", "IconSolar", "IconPixel",
+                    "IconAlpine", "IconJade", "IconPrism", "IconMidnight"]
+        for key in keys { XCTAssertTrue(app.buttons["icons." + key].exists) }
+        let initial = try XCTUnwrap(keys.first { app.buttons["icons." + $0].isSelected })
+        let choice = initial == "IconOrbit" ? "IconSurf" : "IconOrbit"
+        select(choice)
+        app.terminate()
+        openGallery()
+        XCTAssertTrue(app.buttons["icons." + choice].isSelected)
+        let gallery = app.scrollViews["icons.gallery"]
+        XCTAssertTrue(gallery.exists)
+        let last = app.buttons["icons.IconMidnight"]
+        if gallery.frame.height >= 560 { XCTAssertLessThanOrEqual(last.frame.maxY, gallery.frame.maxY) }
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = tablet ? "iPad-Themes" : "iPhone-Themes"
+        shot.lifetime = .keepAlways
+        add(shot)
+        if !tablet {
+            for key in keys.dropFirst() where key != choice { select(key) }
+        }
+        select("original")
+        if initial != "original" { select(initial) }
+        app.buttons["icons.done"].tap()
+        XCTAssertTrue(app.buttons["settings.icon"].waitForExistence(timeout: 3))
+    }
+
     @MainActor
     func testPairingSheetWithoutAddress() {
         continueAfterFailure = false

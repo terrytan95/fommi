@@ -15,6 +15,17 @@ app=.build/mobile/DerivedData/Build/Products/Debug-iphonesimulator/Fommi.app
     echo "Unexpected mobile app version. Expected $app_version." >&2
     exit 1
 }
+python3 - "$app/Info.plist" <<'PYICONS'
+import pathlib, plistlib, sys
+info = plistlib.loads(pathlib.Path(sys.argv[1]).read_bytes())
+icons = {path.stem for path in pathlib.Path("Mobile/Assets.xcassets").glob("Icon*.appiconset")}
+assert icons, "Missing alternate icon sets"
+for family in ("CFBundleIcons", "CFBundleIcons~ipad"):
+    registered = info[family]["CFBundleAlternateIcons"]
+    assert set(registered) == icons, (family, icons ^ set(registered))
+    assert all(registered[key]["CFBundleIconName"] == key for key in icons)
+print(len(icons), "alternate icons registered for iPhone and iPad")
+PYICONS
 key=UIApplicationSceneManifest.UIApplicationSupportsMultipleScenes
 [[ "$(plutil -extract "$key" raw -expect bool "$app/Info.plist")" == true ]] || {
     echo "The controller needs a separate presentation scene for an external display." >&2
