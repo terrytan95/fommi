@@ -218,3 +218,55 @@ extension View {
         }
     }
 }
+
+// The surface belongs to each label, including Menu labels. The spaces between
+// controls stay transparent and do not intercept taps on the remote canvas.
+private struct SessionTool: ViewModifier {
+    @Environment(\.fommiTheme) private var theme
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    let titled: Bool
+    let selected: Bool
+    let destructive: Bool
+    let floating: Bool
+
+    #if os(macOS)
+    private let side: CGFloat = 38
+    #else
+    private let side: CGFloat = 44
+    #endif
+
+    private var foreground: Color {
+        if selected || floating { return .white }
+        if destructive { return scheme == .dark ? Color(red: 1, green: 0.57, blue: 0.57) : Color(red: 0.75, green: 0.13, blue: 0.17) }
+        return theme.accent(scheme)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, titled ? 15 : 0)
+            .frame(minWidth: side, minHeight: side)
+            .foregroundStyle(foreground)
+            .background {
+                Capsule().fill(floating ? Color.black.opacity(solid ? 1 : 0.78)
+                               : (scheme == .dark ? Color(white: 0.18) : .white).opacity(solid ? 1 : 0.88))
+                if selected {
+                    Capsule().fill(LinearGradient(colors: [theme.buttonTop, theme.strong],
+                                                  startPoint: .top, endPoint: .bottom))
+                } else if destructive {
+                    Capsule().fill(.red.opacity(scheme == .dark ? 0.15 : 0.07))
+                }
+            }
+            .overlay(Capsule().strokeBorder(
+                floating ? .white.opacity(0.28) : (destructive ? .red.opacity(0.2) : .primary.opacity(0.1))))
+            .shadow(color: .black.opacity(floating ? 0.2 : 0.065), radius: 3, y: 2)
+            .contentShape(.capsule)
+    }
+}
+
+extension View {
+    func sessionTool(titled: Bool = false, selected: Bool = false,
+                     destructive: Bool = false, floating: Bool = false) -> some View {
+        modifier(SessionTool(titled: titled, selected: selected, destructive: destructive, floating: floating))
+    }
+}

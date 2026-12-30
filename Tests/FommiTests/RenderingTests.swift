@@ -220,3 +220,24 @@ import Testing
     #expect(!window.isVisible && model.session.key == before && model.session.picture.measuredFPS == nil)
     window.contentView = nil
 }
+
+@MainActor @Test func sessionButtonsFitMinimumWindowWithoutChangingSession() throws {
+    let model = Workspace(demoAt: .now)
+    model.connect(try #require(model.library.favorites.first))
+    let key = model.session.key
+    let app = FommiApp()
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 600),
+                          styleMask: .borderless, backing: .buffered, defer: true)
+    for scheme in [ColorScheme.light, .dark] {
+        model.pictureOpen = scheme == .dark
+        model.drawerOpen = scheme == .dark
+        let view = NSHostingView(rootView: MacSession(model: model, app: app)
+            .environment(\.colorScheme, scheme))
+        window.contentView = view
+        view.layoutSubtreeIfNeeded()
+        #expect(view.fittingSize.width <= 820)
+        #expect(view.fittingSize.height <= 600)
+        #expect(!window.isVisible && model.session.key == key && model.session.phase == .connected)
+    }
+    window.contentView = nil
+}
