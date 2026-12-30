@@ -8,6 +8,9 @@ final class PairingInvite {
     private(set) var code: PairingCode?
     private(set) var issue: Problem?
     private(set) var redeemed = false
+    private(set) var cableFingerprint: Fingerprint?
+    private var cable: Link?
+    private var publication: (exchange: any InvitationExchange, id: String)?
     private var listener: Listener?
     private var candidates: [UUID: Link] = [:]
     private var expiry: Task<Void, Never>?
@@ -33,6 +36,13 @@ final class PairingInvite {
         return Array((result.filter { !$0.contains(":") } + result.filter { $0.contains(":") }).prefix(4))
     }
 
+    private static var computerName: String {
+        let name = SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Mac"
+        let valid = name.utf8.count <= 96 && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && name.rangeOfCharacter(from: .controlCharacters) == nil
+        return valid ? name : "Mac"
+    }
+
     static func image(_ code: PairingCode) throws -> CGImage {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(try code.text().utf8)
@@ -42,8 +52,9 @@ final class PairingInvite {
         return image
     }
 
-    func start(model: Workspace, addresses: [String], loopbackOnly: Bool = false) async {
-        guard !model.demo, !model.needsQuitConfirmation, model.incoming == nil, listener == nil else {
+    func start(model: Workspace, addresses: [String], loopbackOnly: Bool = false,
+               account: (any InvitationExchange)? = nil) async {
+        guard !model.demo, !model.storageError, !model.needsQuitConfirmation, model.incoming == nil, listener == nil, cable == nil else {
             issue = .busy
             return
         }
@@ -52,31 +63,30 @@ final class PairingInvite {
         redeemed = false
         issue = nil
         do {
+            if let account, !account.supported { throw Problem.accountUnavailable }
             guard !addresses.isEmpty else { throw Problem.noLocalAddress }
             let identity = try await model.pairingStore.identity()
             guard generation == request, !Task.isCancelled, model.incoming == nil,
                   !model.needsQuitConfirmation else { return }
             let fingerprint = try identity.credentials().fingerprint
-            let name = SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Mac"
-            let validName = name.utf8.count <= 96 && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                && name.rangeOfCharacter(from: .controlCharacters) == nil
-            let invitation = try PairingCode(name: validName ? name : "Mac", kind: .desktop,
+            let invitation = try PairingCode(name: Self.computerName, kind: .desktop,
                                              addresses: addresses, host: fingerprint)
-            let server = try Listener(device: identity, loopbackOnly: loopbackOnly, port: PairingCode.port)
+            let server = try Listener(device: identity, loopbackOnly: loopbackOnly, port: loopbackOnly ? nil : PairingCode.port)
             listener = server
             expiry = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(PairingCode.lifetime)) } catch { return }
                 self?.stop()
-                self?.issue = .invalidCode
+                self?.issue = account == nil ? .invalidCode : .timeout
             }
             server.start { [weak self] error in
                 guard let self else { return }
-                if let error { stop(); issue = error }
-                else { code = invitation }
+                if let error { stop(); issue = error; return }
+                code = invitation
+                if let account { publish(invitation, to: account, request: request) }
             } accept: { [weak self] connection in
                 // TLS teardown can lag a rescan. Bound handshakes, then consume exactly one ticket.
                 guard let self, candidates.count < 3, code != nil else { connection.cancel(); return }
-                receive(Link(connection))
+                receive(Link(connection), model: model)
             }
         } catch {
             guard generation == request else { return }
@@ -85,7 +95,31 @@ final class PairingInvite {
         }
     }
 
-    private func receive(_ link: Link) {
+    private func publish(_ invitation: PairingCode, to account: any InvitationExchange, request: UUID) {
+        Task {
+            do {
+                let id = try await account.publish(invitation)
+                guard generation == request, code?.ticket == invitation.ticket else {
+                    try await account.withdraw(id)
+                    return
+                }
+                publication = (account, id)
+            } catch {
+                guard generation == request else { return }
+                stop()
+                issue = error as? Problem ?? .secureStore
+            }
+        }
+    }
+
+    private func withdraw() {
+        guard let publication else { return }
+        self.publication = nil
+        // Expiry and listener shutdown invalidate the invitation even if sync is offline.
+        Task { try? await publication.exchange.withdraw(publication.id) }
+    }
+
+    private func receive(_ link: Link, model: Workspace) {
         let id = UUID()
         candidates[id] = link
         link.onClose = { [weak self] _ in self?.candidates[id] = nil }
@@ -101,11 +135,83 @@ final class PairingInvite {
                 listener?.stop()
                 listener = nil
                 self.code = nil
+                withdraw()
                 for other in candidates.values where other !== link { other.close(.refused) }
                 expiry?.cancel()
+                model.library.pairedMobile = true
                 redeemed = true
                 link.send(Packet(type: .paired), thenClose: true)
             } catch { link.close(.refused) }
+        }
+    }
+
+    // A pre-upgrade Mac has no first-pair evidence. Fall back to an explicit Mac confirmation.
+    static func automaticUSB(paired: Bool?, uptime: TimeInterval?) -> Bool {
+        paired == false || uptime.map { (0..<600).contains($0) } == true
+    }
+
+    static var uptime: TimeInterval? {
+        var boot = timeval()
+        var size = MemoryLayout.size(ofValue: boot)
+        guard sysctlbyname("kern.boottime", &boot, &size, nil, 0) == 0, boot.tv_sec > 0 else { return nil }
+        return Date.now.timeIntervalSince1970 - Double(boot.tv_sec) - Double(boot.tv_usec) / 1e6
+    }
+
+    func startCable(model: Workspace, confirmed: Bool, addresses: [String],
+                    open: @MainActor (DeviceIdentity) throws -> Link = USBMux.open) async {
+        guard !model.demo, !model.storageError, !model.needsQuitConfirmation, model.incoming == nil,
+              listener == nil, cable == nil else { issue = .busy; return }
+        let request = UUID()
+        generation = request
+        issue = nil
+        redeemed = false
+        do {
+            var routes = addresses
+            if let local = HostName.local?.lowercased(), CableOffer(name: "Mac", addresses: [local]).valid,
+               !routes.contains(local) {
+                routes = Array(routes.prefix(3)) + [local]
+            }
+            let offer = CableOffer(name: Self.computerName, addresses: routes)
+            guard offer.valid else { throw Problem.noLocalAddress }
+            let device = try await model.pairingStore.identity()
+            guard request == generation, !Task.isCancelled else { return }
+            let local = try device.credentials().fingerprint
+            let end = ContinuousClock.now + .seconds(PairingCode.lifetime)
+            while ContinuousClock.now < end {
+                guard confirmed || Self.automaticUSB(paired: model.library.pairedMobile, uptime: Self.uptime)
+                else { throw Problem.timeout }
+                let channel = try open(device)
+                cable = channel
+                let peer: Fingerprint
+                do { peer = try await channel.start() }
+                catch {
+                    guard request == generation, !Task.isCancelled else { return }
+                    channel.close()
+                    cable = nil
+                    try await Task.sleep(for: .seconds(2))
+                    guard request == generation else { return }
+                    continue
+                }
+                guard request == generation, !Task.isCancelled, peer != local else { throw Problem.identity }
+                cableFingerprint = local
+                channel.arm(for: min(.seconds(90), ContinuousClock.now.duration(to: end)))
+                channel.send(Packet(type: .cableOffer, cable: offer))
+                let response = try await channel.read()
+                guard request == generation, !Task.isCancelled, ContinuousClock.now < end,
+                      confirmed || Self.automaticUSB(paired: model.library.pairedMobile, uptime: Self.uptime),
+                      !model.needsQuitConfirmation, model.incoming == nil,
+                      response.type == .pair, response.ticket == local.bytes else { throw Problem.refused }
+                cableFingerprint = nil
+                model.library.pairedMobile = true
+                redeemed = true
+                channel.send(Packet(type: .paired), thenClose: true)
+                return
+            }
+            throw Problem.timeout
+        } catch {
+            guard request == generation else { return }
+            stop()
+            issue = error as? Problem ?? .unreachable
         }
     }
 
@@ -113,43 +219,16 @@ final class PairingInvite {
         generation = UUID()
         issue = nil
         redeemed = false
+        cable?.close()
+        cable = nil
+        cableFingerprint = nil
         listener?.stop()
         listener = nil
         code = nil
+        withdraw()
         expiry?.cancel()
         expiry = nil
         for link in candidates.values { link.close() }
         candidates.removeAll()
-    }
-}
-
-struct PairingInviteView: View {
-    let model: Workspace
-    private var invite: PairingInvite { model.invitation }
-
-    var body: some View {
-        VStack(spacing: 16) {
-            Text(L("Pair a mobile device")).font(.title2.bold())
-            if let issue = invite.issue {
-                Text(issue == .cannotListen ? L("Couldn’t open pairing on TCP port 49272. Check local network access.") : issue.message)
-            } else if invite.redeemed {
-                Label(L("Code used. Check the mobile device."), systemImage: "checkmark.circle")
-            } else if let code = invite.code {
-                if let image = try? PairingInvite.image(code) {
-                    Text(L("In Fommi on iPhone or iPad, tap Scan QR code."))
-                    Image(decorative: image, scale: 1).interpolation(.none).resizable()
-                        .frame(width: 280, height: 280).padding(20).background(.white, in: .rect(cornerRadius: 16))
-                    Text(L("Single use • Expires in two minutes • No screen access"))
-                        .font(.callout).foregroundStyle(.secondary)
-                } else { Text(L("Couldn’t display the pairing code. Close and try again.")) }
-            } else {
-                ProgressView()
-            }
-            Button(L("Done")) { model.panel = nil }.keyboardShortcut(.cancelAction)
-        }
-        .multilineTextAlignment(.center)
-        .task { await invite.start(model: model, addresses: PairingInvite.addresses()) }
-        .onChange(of: model.incoming?.id) { _, id in if id != nil { model.panel = nil } }
-        .onDisappear { invite.stop() }
     }
 }

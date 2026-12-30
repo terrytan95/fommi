@@ -45,6 +45,7 @@ enum Problem: Error, Equatable {
     case chooseController, pairFirst, unreachable, ended, cancelled, lost, rendering
     case identity, secureStore, changedPeer, duplicatePeer, refused, incompatible, capture
     case timeout, busy, localNetwork, cannotListen, pictureUnsupported, sameDevice
+    case accountUnavailable, multipleInvitations, accountTimeout, cableSimulator
     case nameResolution, portClosed, noRoute, invalidCode, noLocalAddress, fullAddressList
 }
 

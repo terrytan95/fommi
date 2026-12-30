@@ -4,13 +4,16 @@ cd "$(dirname "$0")/.."
 source scripts/sdk.sh
 output=.build/app
 optimized=false
+profile=
 args=(--sdk "$sdk")
 if [[ "$#" == 1 && "$1" == "--optimized" ]]; then
     optimized=true
     args+=(-c release -debug-info-format none -Xswiftc -file-prefix-map -Xswiftc "$PWD=."
            -Xcc "-ffile-prefix-map=$PWD=." -Xcxx "-ffile-prefix-map=$PWD=.")
+elif [[ "$#" == 2 && "$1" == "--development-profile" && -f "$2" ]]; then
+    profile=$2
 elif [[ "$#" != 0 ]]; then
-    echo "Usage: $0 [--optimized]" >&2
+    echo "Usage: $0 [--optimized | --development-profile PATH]" >&2
     exit 2
 fi
 swift build "${args[@]}" --product Fommi
@@ -44,7 +47,34 @@ for locale in "$app"/Contents/Resources/*.lproj/InfoPlist.strings; do
     plutil -lint "$locale"
 done
 plutil -lint "$app/Contents/Info.plist"
-codesign --force --sign - "$app"
+if [[ -n "$profile" ]]; then
+    # Use an existing Apple Development profile only on an explicit signed build.
+    cp "$profile" "$app/Contents/embedded.provisionprofile"
+    security cms -D -i "$app/Contents/embedded.provisionprofile" |
+        python3 -c '
+import datetime, plistlib, re, sys
+p = plistlib.loads(sys.stdin.buffer.read())
+prefix = p["ApplicationIdentifierPrefix"][0]
+team = p["TeamIdentifier"][0]
+ent = p["Entitlements"]
+app = prefix + ".dev.terrytan.Fommi"
+group = app + ".pairing"
+if not (re.fullmatch("[A-Z0-9]{10}", prefix) and re.fullmatch("[A-Z0-9]{10}", team)
+        and "OSX" in p["Platform"] and p.get("ProvisionedDevices")
+        and p["ExpirationDate"] > datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+        and ent["com.apple.application-identifier"] in (app, prefix + ".*")
+        and all(any(allowed in (key, prefix + ".*") for allowed in ent["keychain-access-groups"])
+                for key in (app, group))):
+    sys.exit("Expected an unexpired Mac development profile for Fommi and its pairing access group.")
+plistlib.dump({"com.apple.application-identifier": app, "com.apple.developer.team-identifier": team,
+               "keychain-access-groups": [app, group]}, sys.stdout.buffer)
+' > "$stage/entitlements.plist"
+    codesign --force --sign "Apple Development" --entitlements "$stage/entitlements.plist" "$app"
+    team=$(plutil -extract 'com\.apple\.developer\.team-identifier' raw "$stage/entitlements.plist")
+    codesign -dv "$app" 2>&1 | grep -Fxq "TeamIdentifier=$team"
+else
+    codesign --force --sign - "$app"
+fi
 codesign --verify --strict "$app"
 # Replace only a local build after the new signature verifies.
 target="$output/Fommi.app"

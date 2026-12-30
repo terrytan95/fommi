@@ -247,10 +247,10 @@ struct MacSettings: View {
                 if !model.demo {
                     LoginItem()
                     Button { model.panel = .pairingCode } label: {
-                        Label(L("Pair a mobile device"), systemImage: "qrcode")
+                        Label(L("Pair a mobile device"), systemImage: "iphone.and.arrow.forward")
                     }
                     .controlSize(.large)
-                    .disabled(model.needsQuitConfirmation || model.incoming != nil)
+                    .disabled(model.storageError || model.needsQuitConfirmation || model.incoming != nil)
                 }
                 Divider()
                 RolePicker(model: model)

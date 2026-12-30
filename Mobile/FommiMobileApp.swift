@@ -43,12 +43,13 @@ struct ControllerRoot: View {
                 case .picture(let id):
                     PictureEditor(model: model, computer: model.library.computer(id))
                 case .pairing: PairingCard(model: model)
+                case .pairingCode: PairingInviteView(model: model)
                 case .keyboard: RemoteKeyboard(model: model)
                 case .permission, .incoming:
                     Text(L("This device is a controller only."))
                 }
             }
-            .padding(22).background(Mist()).presentationDetents(panel == .computer(nil) || panel == .pairing ? [.large] : [.medium, .large])
+            .padding(22).background(Mist()).presentationDetents(panel == .computer(nil) || panel == .pairing || panel == .pairingCode ? [.large] : [.medium, .large])
             .presentationDragIndicator(.visible)
         }
         .alert(L("Switch computer?"), isPresented: Binding(get: { model.switchTarget != nil },
@@ -186,7 +187,7 @@ private struct Welcome: View {
                     DeviceArt(kind: .laptop, width: 110)
                 }.padding(.vertical, 12).accessibilityHidden(true)
                 Text(L("This device is a controller only.")).font(.headline)
-                Text(L("Connect by address and verify both devices before sharing."))
+                Text(L("Pair with your Mac, scan a QR code or enter an address. Each session needs approval."))
                     .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 Button(L("Continue")) { model.endSetup() }
                     .buttonStyle(PrimaryButton(wide: true)).accessibilityIdentifier("welcome.continue")
@@ -209,7 +210,7 @@ private struct ControllerSettings: View {
         List {
             Section {
                 Label(L("Controller only"), systemImage: "hand.tap")
-                Text(L("This device does not accept incoming connections or require Mac host permissions."))
+                Text(L("This device can control a computer. It can’t share its own screen."))
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section {

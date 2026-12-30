@@ -60,7 +60,11 @@ extension Phase {
 extension Problem {
     var message: String {
         switch self {
-        case .fullAddressList: L("This computer already has eight addresses. Remove an unused address and scan again.")
+        case .cableSimulator: L("USB pairing needs a physical iPhone or iPad connected to the Mac.")
+        case .accountUnavailable: L("This build needs shared Keychain signing. Use a USB cable or QR code instead.")
+        case .multipleInvitations: L("More than one Mac is inviting you. Leave only the one you want open and try again.")
+        case .accountTimeout: L("No invitation arrived. Check that both devices use the same Apple Account and iCloud Keychain.")
+        case .fullAddressList: L("This computer already has eight addresses. Remove an unused address and try again.")
         case .invalidCode: L("Invalid or expired pairing code. Show a new code on the computer.")
         case .noLocalAddress: L("Join a local network or Tailscale, then try again.")
         case .identity: L("Couldn’t verify the device certificate. Check both clocks and update Fommi.")
