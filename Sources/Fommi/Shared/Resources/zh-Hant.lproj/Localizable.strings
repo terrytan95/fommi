@@ -449,3 +449,14 @@
 "Couldn’t load the device directory. Check your connection and try again." = "無法載入裝置列表。請檢查網路連線後再試。";
 "Couldn’t access the saved credential. Check Keychain access and try again." = "無法存取已儲存的憑證。請檢查鑰匙圈存取權限後再試。";
 "Other Fommi devices can check whether requests are enabled. You approve each session. Turning this off keeps current guests connected." = "其他 Fommi 裝置可檢查能否發出要求。每次連線均需你核准。關閉後不影響已連線的裝置。";
+"Exit full screen" = "離開全螢幕";
+"Fit picture" = "完整顯示";
+"Fill screen" = "填滿螢幕";
+"Move toolbar up" = "將工具列移到頂端";
+"Move toolbar down" = "將工具列移到底部";
+"Show toolbar" = "顯示工具列";
+"Hide toolbar" = "收合工具列";
+"Drag the overview to see the edges." = "拖移概覽即可查看畫面邊緣。";
+"Auto · 60 fps" = "自動 · 60 fps";
+"Picture overview" = "桌面概覽";
+"Drag to move around the desktop." = "拖移來查看桌面的其他位置。";

@@ -47,6 +47,12 @@ Use a disposable document on the approved main display. Try Direct, Trackpad, tw
 
 Opt into window fitting and switch among two standard windows, a dialog and a second display. Verify that only eligible main-display windows resize and that manual resizing is preserved. Confirm external screen attachment, loss and privacy on backgrounding with HDMI and AirPlay. Check the single input owner with iPad multitasking. Test microphone denial, offline recognition, stopping dictation before sending, wrong shortcuts and app-specific zoom support. Do not use private documents or include live desktop frames in test reports.
 
+## Mobile full screen and motion
+
+1. Use a nonprivate test display. Start view-only, enter full screen and confirm that controls cannot send input. Reconnect with control. Check all four corner targets in Fit, then use the overview to reach the same targets in Fill. Rotate the device, try Direct and Trackpad, collapse and move the toolbar, open Picture, then exit full screen. The same approved session should stay connected.
+2. With Auto selected, record the target, received dimensions, codec and measured FPS over at least 10 seconds of continuous motion. Repeat on the same route, device and workload with a fixed 1080p and 60 fps target. Record cold first-frame time separately from steady motion and idle updates. Confirm Auto resizing never replaces a saved preference.
+3. Verify an older JPEG peer, a hardware H.264 connection and a current Mac with HEVC. Confirm that a failed decoder can only lower the current codec limit. Stop sharing during capture, during a resize and on a still desktop. The previous image must expire and input must stop. Use only authorized route changes and system permission actions.
+
 ## Checks for each combination
 
 1. Verify both OS versions, Fommi build and the network case. Start with listening off. Cancel a request, reject an unmatched fingerprint and decline a share. None may produce a first frame or advance history.

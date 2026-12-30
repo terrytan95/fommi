@@ -84,7 +84,13 @@ func (p Picture) Fit(w, h int) (int, int) {
 var basicModes = []Picture{{"fullHD", 30}, {"fullHD", 15}, {"hd", 30}, {"hd", 15}, {"qhd", 15}}
 
 var modes = func() []Picture {
-	list := slices.Clone(basicModes)
+	list := []Picture{{"fullHD", 60}}
+	for _, size := range Sizes {
+		if size.ID != "fullHD" {
+			list = append(list, Picture{size.ID, 60})
+		}
+	}
+	list = append(list, basicModes...)
 	addSize := func(size string) {
 		for _, rate := range append([]int{30}, Rates...) {
 			choice := Picture{size, rate}

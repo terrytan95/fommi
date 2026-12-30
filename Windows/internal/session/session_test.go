@@ -225,8 +225,19 @@ func TestExtendedPictures(t *testing.T) {
 	if _, err := (packet{Type: "offer", Profile: "jpeg-2", Choices: []Picture{Auto()}}).pictureOffer(); err == nil {
 		t.Fatal("expanded malformed capability offer")
 	}
-	if choice, ok := Auto().choose(modes); !ok || choice != (Picture{"fullHD", 30}) {
-		t.Fatal("auto changed")
+	for _, c := range []struct {
+		target    Picture
+		available []Picture
+		want      Picture
+	}{
+		{Auto(), modes, Picture{"fullHD", 60}},
+		{Auto(), basicModes, Picture{"fullHD", 30}},
+		{Picture{"hd", 0}, modes, Picture{"hd", 60}},
+		{Picture{"auto", 15}, modes, Picture{"fullHD", 15}},
+	} {
+		if got, ok := c.target.choose(c.available); !ok || got != c.want {
+			t.Fatalf("selected %v instead of %v", got, c.want)
+		}
 	}
 }
 

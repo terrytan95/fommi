@@ -76,6 +76,16 @@ import Testing
     #expect(fields.count == 2 && fields["rate"] as? Int == 15)
 }
 
+@Test func autoRatePrefersSixtyWithoutBreakingOlderHostsOrUserChoices() throws {
+    let defaults = Library().defaults
+    #expect(PictureCapabilities.jpeg.select(defaults) == Picture(resolution: .fullHD, rate: .sixty))
+    #expect(PictureCapabilities.jpeg.select(Picture(resolution: .hd)) == Picture(resolution: .hd, rate: .sixty))
+    #expect(PictureCapabilities.legacy.select(defaults) == Picture(resolution: .fullHD, rate: .thirty))
+    for rate in [Picture.Rate.fifteen, .thirty, .sixty, .oneTwenty, .oneSixtyFive] {
+        #expect(PictureCapabilities.jpeg.select(Picture(rate: rate))?.rate == rate)
+    }
+}
+
 @Test func extendedPictureOptionsStayIndependentAndCompatible() throws {
     let sizes = Picture.Resolution.allCases.filter { $0 != .auto }
     let rates = Picture.Rate.allCases.filter { $0 != .auto }

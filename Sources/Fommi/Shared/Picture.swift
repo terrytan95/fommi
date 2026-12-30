@@ -55,7 +55,7 @@ struct PictureCapabilities: Equatable {
     }
 
     // These are bounding boxes and pacing limits, not promises about delivered FPS.
-    // The first five choices keep Auto stable for peers with the original profile.
+    // Keep the original five wire choices intact for older controllers.
     static let basicModes = [
         Picture(resolution: .fullHD, rate: .thirty), Picture(resolution: .fullHD, rate: .fifteen),
         Picture(resolution: .hd, rate: .thirty), Picture(resolution: .hd, rate: .fifteen),
@@ -64,8 +64,8 @@ struct PictureCapabilities: Equatable {
     static let legacy = Self(pairs: Set(basicModes))
     private static let preferred: [Picture] = {
         let sizes = [Picture.Resolution.fullHD] + Picture.Resolution.allCases.filter { $0 != .auto && $0 != .fullHD }
-        let rates = [Picture.Rate.thirty] + Picture.Rate.allCases.filter { $0 != .auto && $0 != .thirty }
-        return basicModes + sizes.flatMap { size in
+        let rates = [Picture.Rate.thirty] + Picture.Rate.allCases.filter { $0 != .auto && $0 != .thirty && $0 != .sixty }
+        return sizes.map { Picture(resolution: $0, rate: .sixty) } + basicModes + sizes.flatMap { size in
             rates.map { Picture(resolution: size, rate: $0) }.filter { !legacy.pairs.contains($0) }
         }
     }()
@@ -126,6 +126,13 @@ struct PictureState: Equatable {
         status = .applied
     }
 
+    mutating func updateAutomatic(_ value: Picture) {
+        guard requestID == nil, requested.resolution == .auto, applied != nil, capabilities.pairs.contains(value),
+              PictureCapabilities(pairs: [value]).supports(requested) else { return }
+        applied = value
+        measuredFPS = nil
+    }
+
     mutating func cancel() {
         guard requestID != nil else { return }
         requestID = nil
@@ -135,6 +142,49 @@ struct PictureState: Equatable {
 
     mutating func measure(fps: Double?) {
         measuredFPS = fps.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+    }
+}
+
+// Only a mobile Auto request can be resized. Never change the user's saved size or rate.
+struct MobilePictureTarget {
+    private static let sizes: [[Picture.Resolution]] = [
+        [.r960x540, .hd, .r1600x900, .fullHD],
+        [.r1024x768, .r1280x800, .r1440x900, .r1920x1200],
+        [.r1024x768, .r1280x960, .r1600x1200, .r2048x1536]
+    ]
+    private var limit = 3
+    private var slow = 0
+    private var fast = 0
+
+    func request(_ preference: Picture, choices: PictureCapabilities, viewport: CGSize?, aspect: CGFloat) -> Picture {
+        var result = preference
+        if result.rate == .auto {
+            let sixty = Picture(resolution: result.resolution, rate: .sixty)
+            if choices.supports(sixty) { result = sixty }
+        }
+        guard preference.resolution == .auto, let viewport,
+              viewport.width > 0, viewport.height > 0, aspect > 0 else { return result }
+        let longEdge = max(viewport.width, viewport.height)
+        let desired = longEdge <= 1000 ? 0 : longEdge <= 1360 ? 1 : longEdge <= 1640 ? 2 : 3
+        let sizes = Self.sizes[aspect >= 1.7 ? 0 : aspect >= 1.5 ? 1 : 2]
+        for resolution in sizes.prefix(min(desired, limit) + 1).reversed() {
+            let candidate = Picture(resolution: resolution, rate: result.rate)
+            if choices.supports(candidate) { return candidate }
+        }
+        return result
+    }
+
+    // Wait for sustained motion, back off after two slow intervals and recover more gradually.
+    mutating func observe(fps: Double, applied: Picture, continuous: Bool) {
+        let target = min(60.0, Double(applied.rate.rawValue))
+        guard continuous, target > 0, fps.isFinite else { slow = 0; fast = 0; return }
+        slow = fps < target * 0.68 ? slow + 1 : 0
+        fast = fps >= target * 0.90 ? fast + 1 : 0
+        if slow >= 2, let tier = Self.sizes.compactMap({ $0.firstIndex(of: applied.resolution) }).first {
+            limit = max(0, tier - 1)
+            slow = 0
+        }
+        if fast >= 8 { limit = min(3, limit + 1); fast = 0 }
     }
 }
 

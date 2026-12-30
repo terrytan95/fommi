@@ -5,6 +5,7 @@ import UIKit
 struct RemoteSurface: UIViewRepresentable {
     let model: Workspace
     var externalTrackpad = false
+    var coverage = CGSize(width: 1, height: 1)
 
     func makeUIView(context: Context) -> TouchSurface {
         let view = TouchSurface()
@@ -14,7 +15,7 @@ struct RemoteSurface: UIViewRepresentable {
     }
 
     func updateUIView(_ view: TouchSurface, context: Context) {
-        view.bind(model, external: externalTrackpad)
+        view.bind(model, external: externalTrackpad, coverage: coverage)
     }
 
     static func dismantleUIView(_ view: TouchSurface, coordinator: ()) { view.cancelInput() }
@@ -23,6 +24,7 @@ struct RemoteSurface: UIViewRepresentable {
 final class TouchSurface: UIView, UIGestureRecognizerDelegate {
     private weak var model: Workspace?
     private var external = false
+    private var coverage = CGSize(width: 1, height: 1)
     private var stream: StreamKey?
     private var touchesByID: [Int: CGPoint] = [:]
     private var gesture: TouchInteraction?
@@ -33,14 +35,15 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
     private var lastSize = CGSize.zero
     override var canBecomeFirstResponder: Bool { true }
 
-    func bind(_ model: Workspace, external: Bool) {
+    func bind(_ model: Workspace, external: Bool, coverage: CGSize) {
         let focused = model.session.focused
         if (acquiredFocus && !focused) || self.model !== model || self.external != external || stream != model.session.key ||
-            model.panel != nil || model.session.phase != .connected {
+            self.coverage != coverage || model.panel != nil || model.session.phase != .connected {
             cancelInput()
         }
         self.model = model
         self.external = external
+        self.coverage = coverage
         stream = model.session.key
     }
 
@@ -98,7 +101,7 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
         let mode = model.controls.touchMode(pointerConnected: !GCMouse.mice().isEmpty, external: external)
         return TouchInteraction(first: .init(id: id, position: point), size: bounds.size, controls: model.controls,
                                 mode: mode, windows: model.library.computer(model.session.target)?.kind == .pc,
-                                pointer: model.session.pointer, picture: model.session.transform)
+                                pointer: model.session.pointer, picture: model.session.transform.fitting(coverage))
     }
 
     private func apply(_ events: [RemoteInput], state: TouchInteraction) {
@@ -178,7 +181,7 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
     private func mouse(_ kind: RemoteInput.Kind, at point: CGPoint, button: Int? = nil) {
         guard let model = active, model.session.canControl, model.session.focused,
               let unit = Viewport.normalized(point, in: bounds) else { cancelInput(); return }
-        let mapped = model.session.transform.imagePoint(unit)
+        let mapped = model.session.transform.fitting(coverage).imagePoint(unit)
         model.session.pointer.point = mapped
         model.viewer?.send(.init(kind: kind, x: mapped.x, y: mapped.y, code: button))
     }

@@ -12,6 +12,14 @@ The universal iOS 26 and iPadOS 26 target shares Swift transport, certificate ha
 4. With control enabled, tap to click, hold for a right click, drag with one finger or scroll with two. The fitted surface excludes the surrounding bars. Use a hardware keyboard or the **Keyboard** panel to send committed Unicode text and specific shortcuts. Device-reserved shortcuts and IME composition remain hardware checks.
 5. Picture appears below the canvas in portrait or beside it in landscape. Returning to the computer list preserves a session. Inactivity releases held input. Moving to the background ends the real session. The temporary Demo remains separate and view-only.
 
+## Full screen
+
+Use the expand button on the session bar. **Fill screen** follows the current window, including rotation, without changing the host display. If the aspect ratios differ, drag the overview to reach cropped edges. A horizontal two-finger swipe pans a wide desktop. Vertical two-finger motion scrolls the remote app until you pinch to zoom. In Trackpad mode a tap with the pointer outside the visible area first reveals it. Tap again to click. **Fit picture** shows every corner with bars where needed.
+
+The floating bar has exit, fit or fill, keyboard when allowed, more actions and collapse. **More actions** contains picture settings, controls, toolbar placement and disconnect. Collapse hides the overview too. The chevron brings the bar back. A separate external display keeps its own keyboard and trackpad layout. Demo and view-only sessions stay view-only.
+
+On supported hosts **Auto** aims for 60 fps. Auto resolution uses the visible pixel size and the source shape. It steps down after sustained slow delivery and increases more gradually when delivery recovers. A fixed size or rate retains its own setting. Current Apple peers prefer hardware H.265, then hardware H.264, with JPEG available during startup or when video is unavailable. Earlier hosts and Windows use JPEG. The session reports the received size, codec and measured frames per second. Measure while scrolling or moving a window. A stationary desktop can produce very few changes. The OS, network and available hardware determine the rate you see.
+
 ## Controls
 
 Open **Settings → Controls** or tap the hand in a session. Search by setting name. The app saves preferences separately from computers and pairings. Demo uses a temporary copy of the defaults and never sends input.
@@ -58,6 +66,6 @@ xcrun simctl list devices available
 ./scripts/mobile-check.sh "$IPHONE_UDID" "$IPAD_UDID"
 ```
 
-The script builds once and runs the shared UI flow on the selected clean simulators. The checks cover first use, an empty library, invalid manual addresses, independent picture controls, Demo, rotation, return, disconnect, dark appearance, all three languages and the return to the empty library. Results are under `.build/mobile`. The real host route, physical gestures, shortcuts, network authorization, Keychain behavior and power transitions need a device.
+The script builds once and runs the shared UI flow on the selected clean simulators. The checks cover first use, an empty library, invalid manual addresses, independent picture controls, Demo, full screen, overview navigation, rotation, return, disconnect, dark appearance, all three languages and the return to the empty library. Results are under `.build/mobile`. The real host route, physical gestures, shortcuts, network authorization, Keychain behavior and power transitions need a device.
 
 A full Xcode installation is required for the simulator and device builds. The [earlier 0.3 simulator run](https://github.com/terrytan95/fommi/actions/runs/52663989430) covered the controller flow and the three language choices. The script also checks the installed scene configuration in the built app. Match the iPhone and iPad check to the current commit before accepting the changes.

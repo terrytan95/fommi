@@ -39,6 +39,7 @@ final class ExternalDisplay {
         display.isHidden = false
         window = display
         source.session.blur()
+        source.session.viewportPixels = nil
         presenting = display.windowScene === scene && !display.isHidden
     }
 
@@ -89,13 +90,16 @@ struct MobileFrame: View {
     let model: Workspace
     let frame: CGImage
     let size: CGSize
+    var coverage = CGSize(width: 1, height: 1)
     var interactive = true
+    var inputSuspended = false
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        let transform = model.session.transform
+        let transform = model.session.transform.fitting(coverage)
         let cursor = transform.viewPoint(model.session.pointer.point)
         Image(decorative: frame, scale: 1).resizable().frame(width: size.width, height: size.height)
-            .scaleEffect(transform.scale)
+            .scaleEffect(x: transform.magnification.width, y: transform.magnification.height)
             .offset(x: transform.offset.x * size.width, y: transform.offset.y * size.height)
             .accessibilityHidden(true)
             .overlay {
@@ -105,16 +109,25 @@ struct MobileFrame: View {
                         .position(x: cursor.x * size.width, y: cursor.y * size.height)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
-                if interactive { RemoteSurface(model: model) }
+                if interactive && !inputSuspended { RemoteSurface(model: model, coverage: coverage) }
             }
-            .overlay(alignment: .topTrailing) {
+            .overlay(alignment: .bottomTrailing) {
                 if interactive && transform.scale > 1 {
-                    Button { model.session.transform = PictureTransform() } label: {
+                    Button { model.session.blur(); model.session.transform = PictureTransform().fitting(coverage) } label: {
                         Label(L("Reset zoom"), systemImage: "arrow.down.right.and.arrow.up.left")
                             .padding(10).background(.thinMaterial, in: .capsule)
                     }.padding(6).accessibilityIdentifier("session.resetZoom")
                 }
             }.clipped()
+            .onChange(of: coverage, initial: true) { _, value in
+                guard interactive else { return }
+                let next = model.session.transform.fitting(value)
+                if model.session.transform != next { model.session.transform = next }
+            }
+            .onChange(of: size.applying(.init(scaleX: displayScale, y: displayScale)), initial: true) { _, pixels in
+                guard interactive, !ExternalDisplay.shared.presenting, model.session.phase == .connected, !model.demo else { return }
+                model.session.viewportPixels = pixels
+            }
     }
 }
 

@@ -449,3 +449,14 @@
 "Couldn’t load the device directory. Check your connection and try again." = "Couldn’t load the device directory. Check your connection and try again.";
 "Couldn’t access the saved credential. Check Keychain access and try again." = "Couldn’t access the saved credential. Check Keychain access and try again.";
 "Other Fommi devices can check whether requests are enabled. You approve each session. Turning this off keeps current guests connected." = "Other Fommi devices can check whether requests are enabled. You approve each session. Turning this off keeps current guests connected.";
+"Exit full screen" = "Exit full screen";
+"Fit picture" = "Fit picture";
+"Fill screen" = "Fill screen";
+"Move toolbar up" = "Move toolbar up";
+"Move toolbar down" = "Move toolbar down";
+"Show toolbar" = "Show toolbar";
+"Hide toolbar" = "Hide toolbar";
+"Drag the overview to see the edges." = "Drag the overview to see the edges.";
+"Auto · 60 fps" = "Auto · 60 fps";
+"Picture overview" = "Picture overview";
+"Drag to move around the desktop." = "Drag to move around the desktop.";

@@ -263,9 +263,7 @@ final class Workspace {
             }
             _ = session.receive(frame, token: key, identityVerified: true, inputAllowed: false)
         }
-        let chosen = Picture(resolution: value.resolution == .auto ? .fullHD : value.resolution,
-                             rate: value.rate == .auto ? .thirty : value.rate)
-        session.resolvePicture(request, for: key, result: chosen)
+        session.resolvePicture(request, for: key, result: PictureCapabilities.demo.select(value))
     }
 
     func confirmSwitch(to id: UUID) {

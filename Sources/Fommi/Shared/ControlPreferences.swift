@@ -84,19 +84,34 @@ extension RemoteInput {
     }
 }
 
-// Offsets and the pointer use fractions of the fitted image so rotation preserves the target.
+// View coordinates are fractions of the visible surface. The pointer stays in desktop coordinates.
 struct PictureTransform: Equatable {
     private(set) var scale: CGFloat = 1
     private(set) var offset = CGPoint.zero
+    private(set) var coverage = CGSize(width: 1, height: 1)
+
+    var magnification: CGSize { CGSize(width: coverage.width * scale, height: coverage.height * scale) }
+    var canPan: Bool { magnification.width > 1 || magnification.height > 1 }
+
+    func fitting(_ coverage: CGSize) -> Self {
+        guard self.coverage != coverage, coverage.width.isFinite, coverage.height.isFinite,
+              coverage.width >= 1, coverage.height >= 1 else { return self }
+        var value = self
+        value.coverage = coverage
+        value.offset = CGPoint(x: offset.x * coverage.width / self.coverage.width,
+                               y: offset.y * coverage.height / self.coverage.height)
+        value.pan(by: .zero)
+        return value
+    }
 
     func imagePoint(_ point: CGPoint) -> CGPoint {
-        CGPoint(x: min(1, max(0, (point.x - 0.5 - offset.x) / scale + 0.5)),
-                y: min(1, max(0, (point.y - 0.5 - offset.y) / scale + 0.5)))
+        CGPoint(x: min(1, max(0, (point.x - 0.5 - offset.x) / magnification.width + 0.5)),
+                y: min(1, max(0, (point.y - 0.5 - offset.y) / magnification.height + 0.5)))
     }
 
     func viewPoint(_ point: CGPoint) -> CGPoint {
-        CGPoint(x: (point.x - 0.5) * scale + 0.5 + offset.x,
-                y: (point.y - 0.5) * scale + 0.5 + offset.y)
+        CGPoint(x: (point.x - 0.5) * magnification.width + 0.5 + offset.x,
+                y: (point.y - 0.5) * magnification.height + 0.5 + offset.y)
     }
 
     mutating func zoom(by factor: CGFloat, at anchor: CGPoint) {
@@ -109,13 +124,18 @@ struct PictureTransform: Equatable {
 
     mutating func pan(by delta: CGPoint) {
         guard delta.x.isFinite, delta.y.isFinite else { return }
-        let limit = (scale - 1) / 2
-        offset.x = min(limit, max(-limit, offset.x + delta.x))
-        offset.y = min(limit, max(-limit, offset.y + delta.y))
+        let dx = (magnification.width - 1) / 2, dy = (magnification.height - 1) / 2
+        offset.x = min(dx, max(-dx, offset.x + delta.x))
+        offset.y = min(dy, max(-dy, offset.y + delta.y))
+    }
+
+    mutating func center(on point: CGPoint) {
+        let target = viewPoint(point)
+        pan(by: CGPoint(x: 0.5 - target.x, y: 0.5 - target.y))
     }
 
     mutating func reveal(_ cursor: CGPoint) {
-        guard scale > 1 else { return }
+        guard canPan else { return }
         let point = viewPoint(cursor)
         pan(by: CGPoint(x: min(0.98, max(0.02, point.x)) - point.x,
                         y: min(0.98, max(0.02, point.y)) - point.y))
@@ -125,10 +145,10 @@ struct PictureTransform: Equatable {
 struct RemotePointer {
     var point = CGPoint(x: 0.5, y: 0.5)
 
-    mutating func move(by delta: CGPoint, speed: Double, zoom: CGFloat) {
-        guard ControlPreferences.speedRange.contains(speed), zoom >= 1,
+    mutating func move(by delta: CGPoint, speed: Double, zoom: CGSize) {
+        guard ControlPreferences.speedRange.contains(speed), zoom.width >= 1, zoom.height >= 1,
               delta.x.isFinite, delta.y.isFinite else { return }
-        point.x = min(1, max(0, point.x + delta.x * speed / zoom))
-        point.y = min(1, max(0, point.y + delta.y * speed / zoom))
+        point.x = min(1, max(0, point.x + delta.x * speed / zoom.width))
+        point.y = min(1, max(0, point.y + delta.y * speed / zoom.height))
     }
 }

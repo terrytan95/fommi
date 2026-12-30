@@ -21,12 +21,21 @@ final class MacDesktop: HostDesktop {
 
     private var scope: Scope?
     private var filter: SCContentFilter?
+    private struct Capture {
+        let settings: Picture
+        let config: SCStreamConfiguration
+        let feed: ScreenFeed
+        let stream: SCStream
+        let video: Packet.Video
+        let encoder: VideoEncoder?
+    }
+    private var current: Capture?
     private var pointer = MacInput()
     private var controls = WindowControls()
     private var generation = UUID()
 
     var screenAllowed: Bool {
-        CGPreflightScreenCaptureAccess() && (scope == nil || scope == Scope())
+        current?.feed.active != false && CGPreflightScreenCaptureAccess() && (scope == nil || scope == Scope())
     }
     var inputAllowed: Bool { CGPreflightPostEventAccess() }
     var choices: PictureCapabilities { .jpeg }
@@ -41,29 +50,77 @@ final class MacDesktop: HostDesktop {
         return controls.apply(options, bounds: scope.bounds)
     }
 
-    func capture(_ settings: Picture) async throws -> Data {
-        guard let scope, screenAllowed else { throw Problem.capture }
+    func capture(_ settings: Picture, video: Packet.Video?) async throws -> EncodedFrame {
+        // The live OS stream supplies new pixels. Never start another capture
+        // without preflight. HostService also checks the grant before publication.
+        guard let scope, scope == Scope(), current?.feed.active != false, !Task.isCancelled else { throw Problem.capture }
         let token = generation
         if filter == nil {
+            guard screenAllowed else { throw Problem.capture }
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
             guard token == generation, let display = content.displays.first(where: { $0.displayID == scope.id }),
                   screenAllowed, !Task.isCancelled else { throw Problem.capture }
             filter = SCContentFilter(display: display, excludingWindows: [])
         }
         guard let filter else { throw Problem.capture }
-        let output = settings.resolution.fitted(scope.pixels)
-        let config = SCStreamConfiguration()
-        config.width = Int(output.width)
-        config.height = Int(output.height)
-        config.showsCursor = true
-        config.capturesAudio = false
-        config.captureMicrophone = false
-        // Capture on demand. Every frame, including an unchanged desktop, has fresh
-        // capture evidence. No second capture for the status item or idle clients.
-        let frame = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-        guard token == generation, screenAllowed, !Task.isCancelled,
-              frame.width == config.width, frame.height == config.height else { throw Problem.capture }
-        return try await FrameCodec.encode(frame)
+        let codec = video ?? .jpeg
+        if current?.settings != settings || current?.video != codec {
+            if let old = current {
+                current = nil
+                old.feed.close()
+                try await old.stream.stopCapture()
+            }
+            guard token == generation, screenAllowed, !Task.isCancelled else { throw Problem.capture }
+            let output = settings.resolution.fitted(scope.pixels)
+            let config = SCStreamConfiguration()
+            // 4:2:0 chroma subsampling needs even pixel dimensions.
+            let width = Int(output.width), height = Int(output.height)
+            config.width = codec != .jpeg && width > 1 ? width - width % 2 : width
+            config.height = codec != .jpeg && height > 1 ? height - height % 2 : height
+            config.minimumFrameInterval = CMTime(value: 1, timescale: Int32(settings.rate.rawValue))
+            config.queueDepth = 3
+            config.showsCursor = true
+            config.capturesAudio = false
+            config.captureMicrophone = false
+            config.pixelFormat = kCVPixelFormatType_32BGRA
+            let feed = ScreenFeed()
+            let stream = SCStream(filter: filter, configuration: config, delegate: feed)
+            try stream.addStreamOutput(feed, type: .screen, sampleHandlerQueue:
+                DispatchQueue(label: "dev.terrytan.Fommi.screen", qos: .userInteractive))
+            let encoder = codec == .jpeg ? nil : VideoEncoder(rate: settings.rate)
+            if let encoder {
+                Task { [width = config.width, height = config.height] in
+                    await encoder.prepare(width: width, height: height, preferred: codec)
+                }
+            }
+            current = Capture(settings: settings, config: config, feed: feed, stream: stream, video: codec, encoder: encoder)
+            try await stream.startCapture()
+            guard token == generation, current?.feed === feed, screenAllowed, !Task.isCancelled else {
+                feed.close()
+                try? await stream.stopCapture()
+                throw Problem.capture
+            }
+        }
+        guard let current else { throw Problem.capture }
+        let frame: ScreenFrame
+        if let live = try await current.feed.next() {
+            frame = live
+        } else {
+            guard token == generation, screenAllowed, !Task.isCancelled else { throw Problem.capture }
+            frame = try await withCheckedThrowingContinuation { result in
+                SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: current.config) { sample, error in
+                    guard error == nil, let pixels = sample?.imageBuffer else {
+                        result.resume(throwing: Problem.capture)
+                        return
+                    }
+                    result.resume(returning: ScreenFrame(pixels: pixels, received: .now))
+                }
+            }
+        }
+        guard token == generation, scope == Scope(), current.feed.active, !Task.isCancelled,
+              CVPixelBufferGetWidth(frame.pixels) == current.config.width,
+              CVPixelBufferGetHeight(frame.pixels) == current.config.height else { throw Problem.capture }
+        return try await frame.encode(using: current.encoder)
     }
 
     func inject(_ event: RemoteInput) {
@@ -76,6 +133,9 @@ final class MacDesktop: HostDesktop {
     func finish() {
         release()
         generation = UUID()
+        current?.feed.close()
+        current?.stream.stopCapture { _ in }
+        current = nil
         filter = nil
         controls = WindowControls()
         scope = nil

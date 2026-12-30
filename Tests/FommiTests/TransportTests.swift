@@ -60,7 +60,10 @@ func waitFor(_ condition: () -> Bool, seconds: Int = 5) async throws {
 
 @Test func rejectsOversizedBodiesAndInvalidInput() throws {
     for json in [#"{"type":"frame","size":-1}"#, #"{"type":"frame","size":4194305}"#,
-                 #"{"type":"input","size":1}"#, #"{"type":"frame"}"#] {
+                 #"{"type":"input","size":1}"#, #"{"type":"frame"}"#,
+                 #"{"type":"pull","video":"h264"}"#, #"{"type":"frame","size":4,"video":"h264"}"#,
+                 #"{"type":"availability","video":"jpeg"}"#,
+                 #"{"type":"frame","size":4,"parameters":{"sequence":"","picture":""}}"#] {
         #expect(throws: Problem.incompatible) { try Packet.parse(Data(json.utf8)) }
     }
     var held = HeldInput()

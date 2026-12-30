@@ -449,3 +449,14 @@
 "Couldn’t load the device directory. Check your connection and try again." = "无法载入设备列表。请检查网络连接后重试。";
 "Couldn’t access the saved credential. Check Keychain access and try again." = "无法访问已存储的凭据。请检查钥匙串访问权限后重试。";
 "Other Fommi devices can check whether requests are enabled. You approve each session. Turning this off keeps current guests connected." = "其他 Fommi 设备可检查是否能发起请求。每次会话均需你批准。关闭后不影响已连接的设备。";
+"Exit full screen" = "退出全屏";
+"Fit picture" = "完整显示";
+"Fill screen" = "铺满屏幕";
+"Move toolbar up" = "将工具栏移到顶部";
+"Move toolbar down" = "将工具栏移到底部";
+"Show toolbar" = "显示工具栏";
+"Hide toolbar" = "收起工具栏";
+"Drag the overview to see the edges." = "拖动概览可查看画面边缘。";
+"Auto · 60 fps" = "自动 · 60 fps";
+"Picture overview" = "桌面概览";
+"Drag to move around the desktop." = "拖动以查看桌面的其他位置。";
