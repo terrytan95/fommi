@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct MacRoot: View {
+    @Environment(\.fommiTheme) private var theme
     @Bindable var model: Workspace
     let app: FommiApp
     @Environment(\.accessibilityReduceMotion) private var noMotion
@@ -97,7 +98,7 @@ struct MacRoot: View {
             }
         }
         .padding(.leading, 87).padding(.trailing, 16).frame(height: 46)
-        .background(Color.mintLeaf.opacity(0.07))
+        .background(theme.soft.opacity(0.07))
     }
 }
 
@@ -106,6 +107,7 @@ private extension Panel {
 }
 
 struct Incoming: View {
+    @Environment(\.fommiTheme) private var theme
     let model: Workspace
     var openWindow: (() -> Void)? = nil
     var body: some View {
@@ -117,7 +119,7 @@ struct Incoming: View {
                 Button(L("Decline")) { model.service?.reply(request.id, allowControl: nil) }
                 Button(L("Review")) { openWindow?(); model.panel = .incoming }
                     .buttonStyle(.glass).disabled(model.panel != nil)
-            }.padding(10).background(Color.mintLeaf.opacity(0.16))
+            }.padding(10).background(theme.soft.opacity(0.16))
         }
         ForEach(model.host.guests) { guest in
             HStack {
@@ -174,6 +176,7 @@ struct DemoMenu: View {
 }
 
 struct Sidebar: View {
+    @Environment(\.fommiTheme) private var theme
     let model: Workspace
     @Environment(\.accessibilityReduceTransparency) var solid
     var body: some View {
@@ -192,7 +195,7 @@ struct Sidebar: View {
                     .padding(.horizontal, 14)
                     .frame(maxWidth: .infinity, minHeight: 43, alignment: .leading)
                     .contentShape(.rect)
-                    .background(Color.mintLeaf.opacity(selected ? 0.31 : 0), in: .rect(cornerRadius: 13))
+                    .background(theme.soft.opacity(selected ? 0.31 : 0), in: .rect(cornerRadius: 13))
                 }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
             }
             Spacer()
@@ -214,6 +217,6 @@ struct Sidebar: View {
         }
         .padding(.horizontal, 12).padding(.bottom, 9).frame(width: 201)
         .background(solid ? AnyShapeStyle(.background) : AnyShapeStyle(.ultraThinMaterial))
-        .background(Color.mintLeaf.opacity(0.12))
+        .background(theme.soft.opacity(0.12))
     }
 }

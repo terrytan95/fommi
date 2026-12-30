@@ -115,17 +115,18 @@ extension Color {
 }
 
 struct Mist: View {
+    @Environment(\.fommiTheme) private var theme
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var solid
 
     var body: some View {
         let dark = scheme == .dark
         ZStack {
-            (dark ? Color(red: 0.065, green: 0.092, blue: 0.098) : Color(red: 0.973, green: 0.984, blue: 0.98))
+            theme.surface(scheme)
             if !solid {
-                RadialGradient(colors: [Color.mintLeaf.opacity(dark ? 0.15 : 0.22), .clear],
+                RadialGradient(colors: [theme.soft.opacity(theme == .mint ? (dark ? 0.15 : 0.22) : (dark ? 0.20 : 0.36)), .clear],
                                center: .topLeading, startRadius: 0, endRadius: 500)
-                RadialGradient(colors: [Color.orange.opacity(dark ? 0.055 : 0.09), .clear],
+                RadialGradient(colors: [theme.glow.opacity(theme == .mint ? (dark ? 0.055 : 0.09) : (dark ? 0.10 : 0.22)), .clear],
                                center: .bottomTrailing, startRadius: 0, endRadius: 380)
             }
         }.ignoresSafeArea()
@@ -183,6 +184,7 @@ struct DemoTag: View {
 }
 
 struct PrimaryButton: ButtonStyle {
+    @Environment(\.fommiTheme) private var theme
     @Environment(\.isEnabled) var enabled
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     var wide = false
@@ -196,10 +198,10 @@ struct PrimaryButton: ButtonStyle {
         configuration.label
             .font(.body.weight(.semibold)).foregroundStyle(.white)
             .padding(.horizontal, 19).frame(maxWidth: wide ? .infinity : nil, minHeight: minimumHeight)
-            .background(LinearGradient(colors: [Color(red: 0.08, green: 0.53, blue: 0.415), .pine],
+            .background(LinearGradient(colors: [theme.buttonTop, theme.strong],
                                        startPoint: .top, endPoint: .bottom), in: .capsule)
             .overlay(Capsule().stroke(.white.opacity(0.33), lineWidth: 1))
-            .shadow(color: .pine.opacity(0.13), radius: 4, y: 3)
+            .shadow(color: theme.strong.opacity(0.13), radius: 4, y: 3)
             .contentShape(.capsule)
             .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.42)
             .scaleEffect(!reduceMotion && configuration.isPressed ? 0.98 : 1)

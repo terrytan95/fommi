@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct MobileLibrary: View {
+    @Environment(\.fommiTheme) private var theme
     @Bindable var model: Workspace
     let section: SectionID
     let toggleDemo: () -> Void
@@ -119,7 +120,7 @@ struct MobileLibrary: View {
                     Spacer()
                     Button(L("Cancel")) { model.disconnect(.cancelled) }
                 }.buttonStyle(.bordered)
-            }.padding(14).background(Color.mintLeaf.opacity(0.12), in: .rect(cornerRadius: 18))
+            }.padding(14).background(theme.soft.opacity(0.12), in: .rect(cornerRadius: 18))
         }
     }
 
@@ -144,8 +145,8 @@ struct MobileLibrary: View {
                         if computers.count == 1 { return min(width, 445) }
                         return width >= 480 ? (width - 16) / 2 : max(205, width - 46)
                     }
-                    .background(Color.mintLeaf.opacity(0.12), in: .rect(cornerRadius: 24))
-                    .overlay(RoundedRectangle(cornerRadius: 24).stroke(Color.mintLeaf.opacity(0.56)))
+                    .background(theme.soft.opacity(0.12), in: .rect(cornerRadius: 24))
+                    .overlay(RoundedRectangle(cornerRadius: 24).stroke(theme.soft.opacity(0.56)))
                 }
             }.scrollTargetLayout().padding(1)
         }.scrollIndicators(.hidden).scrollTargetBehavior(.viewAligned)

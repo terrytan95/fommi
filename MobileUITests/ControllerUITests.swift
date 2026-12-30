@@ -4,6 +4,54 @@ import UIKit
 final class ControllerUITests: XCTestCase {
     #if targetEnvironment(simulator)
     @MainActor
+    func testColorThemes() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let tablet = UIDevice.current.userInterfaceIdiom == .pad
+        app.launchArguments = ["-Fommi.language", tablet ? "en" : "zh-Hans",
+                               "-Fommi.appearance", tablet ? "dark" : "light"]
+        func openThemes() {
+            app.launch()
+            if app.buttons["welcome.continue"].waitForExistence(timeout: 2) {
+                app.buttons["welcome.continue"].tap()
+            }
+            let settings = app.buttons[tablet ? "Settings" : "设置"].firstMatch
+            if !settings.waitForExistence(timeout: 3), tablet { app.buttons["Show Sidebar"].firstMatch.tap() }
+            XCTAssertTrue(settings.waitForExistence(timeout: 4))
+            settings.tap()
+            XCTAssertTrue(app.buttons["settings.theme"].waitForExistence(timeout: 4))
+            app.buttons["settings.theme"].tap()
+            XCTAssertTrue(app.buttons["theme.mint"].waitForExistence(timeout: 4))
+        }
+        let names = ["mint", "mistBlue", "seaGlass", "sage", "oat", "clay", "rose", "lilac", "indigo", "graphite"]
+        func choose(_ name: String) {
+            let item = app.buttons["theme." + name]
+            if !item.isHittable {
+                if name == "mint" { app.swipeDown() } else { app.swipeUp() }
+            }
+            item.tap()
+            XCTAssertTrue(item.wait(for: \.isSelected, toEqual: true, timeout: 3))
+        }
+        openThemes()
+        let initial = try XCTUnwrap(names.first { app.buttons["theme." + $0].isSelected })
+        for name in names.dropFirst() { choose(name) }
+        let choice = tablet ? "indigo" : "rose"
+        choose(choice)
+        app.buttons["theme.done"].tap()
+        XCTAssertTrue(app.buttons["settings.icon"].waitForExistence(timeout: 4))
+        app.terminate()
+        openThemes()
+        XCTAssertTrue(app.buttons["theme." + choice].isSelected)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = tablet ? "iPad-Colors" : "iPhone-Colors"
+        shot.lifetime = .keepAlways
+        add(shot)
+        choose("mint")
+        if initial != "mint" { choose(initial) }
+        app.buttons["theme.done"].tap()
+    }
+
+    @MainActor
     func testHomeScreenIconThemes() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

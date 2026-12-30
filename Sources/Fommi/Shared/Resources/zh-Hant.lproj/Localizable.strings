@@ -536,3 +536,14 @@
 "Changing the app icon isn’t available on this device." = "此裝置暫不支援更換 App 圖像。";
 "Couldn’t change the app icon" = "無法更換 App 圖像";
 "Try again when Fommi is in the foreground." = "請回到 Fommi 後再試一次。";
+"Color theme" = "色彩主題";
+"Mint" = "薄荷";
+"Mist blue" = "霧藍";
+"Sea glass" = "海鹽";
+"Sage" = "鼠尾草";
+"Oat" = "燕麥";
+"Clay" = "陶土";
+"Dusty rose" = "乾燥玫瑰";
+"Lilac" = "丁香";
+"Indigo" = "暮靛";
+"Graphite" = "石墨";

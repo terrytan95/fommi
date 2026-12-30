@@ -37,6 +37,7 @@ private enum AppIcon: String, CaseIterable {
 }
 
 struct AppIconSetting: View {
+    @Environment(\.fommiTheme) private var theme
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.horizontalSizeClass) private var widthClass
@@ -143,7 +144,7 @@ struct AppIconSetting: View {
             ProgressView().controlSize(.small).padding(5).background(.regularMaterial, in: .circle)
         } else if current == icon.systemName {
             Image(systemName: "checkmark.circle.fill").font(.title2)
-                .symbolRenderingMode(.palette).foregroundStyle(.white, Color.pine)
+                .symbolRenderingMode(.palette).foregroundStyle(.white, theme.strong)
                 .background(.white, in: .circle).accessibilityHidden(true)
         }
     }

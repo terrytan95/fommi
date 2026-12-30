@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct LibraryPage: View {
+    @Environment(\.fommiTheme) private var theme
     @Bindable var model: Workspace
     let app: FommiApp
     @State private var searching = false
@@ -133,7 +134,7 @@ struct LibraryPage: View {
             Button { model.panel = .computer(nil) } label: {
                 Label(L("Add"), systemImage: "plus")
             }.keyboardShortcut("n", modifiers: .command)
-                .buttonStyle(.glassProminent).tint(Color.pine)
+                .buttonStyle(.glassProminent).tint(theme.strong)
         }
         .buttonStyle(.glass).controlSize(.large)
         .padding(.horizontal, 22).padding(.vertical, 16)
@@ -181,6 +182,7 @@ struct LibraryPage: View {
 }
 
 private struct FavoriteCard: View {
+    @Environment(\.fommiTheme) private var theme
     let model: Workspace
     let computer: Computer
     let narrow: Bool
@@ -206,8 +208,8 @@ private struct FavoriteCard: View {
         }
         .padding(.horizontal, narrow ? 12 : 18)
         .frame(maxWidth: .infinity, minHeight: narrow ? 126 : 135, alignment: .leading)
-        .background(Color.mintLeaf.opacity(selected ? 0.12 : 0.015), in: .rect(cornerRadius: 19))
-        .overlay(RoundedRectangle(cornerRadius: 19).stroke(selected ? Color.mintLeaf : .secondary.opacity(0.24)))
+        .background(theme.soft.opacity(selected ? 0.12 : 0.015), in: .rect(cornerRadius: 19))
+        .overlay(RoundedRectangle(cornerRadius: 19).stroke(selected ? theme.soft : .secondary.opacity(0.24)))
         .contentShape(.rect).onTapGesture { model.selection = computer.id }
         .focusable().onKeyPress(.space) { model.selection = computer.id; return .handled }
         .accessibilityElement(children: .contain).accessibilityLabel(computer.displayName)
@@ -217,6 +219,7 @@ private struct FavoriteCard: View {
 }
 
 private struct ComputerRow: View {
+    @Environment(\.fommiTheme) private var theme
     let model: Workspace
     let computer: Computer
     let narrow: Bool
@@ -247,12 +250,12 @@ private struct ComputerRow: View {
             HStack(spacing: 12) {
                 Button { model.library.toggleFavorite(computer.id) } label: {
                     Image(systemName: saved ? "star.fill" : "star")
-                        .foregroundStyle(saved ? Color.mintLeaf : .secondary)
+                        .foregroundStyle(saved ? theme.soft : .secondary)
                 }.buttonStyle(.plain).accessibilityLabel(saved ? L("Remove favorite") : L("Add favorite"))
                 DeviceMenu(model: model, computer: computer)
             }.frame(width: 61)
         }
-        .background(Color.mintLeaf.opacity(model.selection == computer.id ? 0.08 : 0),
+        .background(theme.soft.opacity(model.selection == computer.id ? 0.08 : 0),
                     in: .rect(cornerRadius: 10))
     }
 }

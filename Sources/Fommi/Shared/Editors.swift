@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ComputerEditor: View {
+    @Environment(\.fommiTheme) private var theme
     let model: Workspace
     let original: Computer?
     @State private var name: String
@@ -89,7 +90,7 @@ struct ComputerEditor: View {
             }
             .padding(.horizontal, 14).frame(minHeight: 54)
             .background(.background.opacity(0.62), in: .rect(cornerRadius: 15))
-            .overlay { RoundedRectangle(cornerRadius: 15).stroke(Color.mintLeaf.opacity(focus == .address ? 1 : 0.55), lineWidth: 1.7) }
+            .overlay { RoundedRectangle(cornerRadius: 15).stroke(theme.soft.opacity(focus == .address ? 1 : 0.55), lineWidth: 1.7) }
             HStack(spacing: 12) {
                 DeviceArt(kind: kind, width: 39).accessibilityHidden(true)
                 TextField(L("Computer name"), text: $name)

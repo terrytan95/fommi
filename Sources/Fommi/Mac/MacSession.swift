@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct MacSession: View {
+    @Environment(\.fommiTheme) private var theme
     let model: Workspace
     let app: FommiApp
     @Environment(\.accessibilityReduceTransparency) private var solid
@@ -21,7 +22,7 @@ struct MacSession: View {
                 } label: {
                     Label(L("Picture"), systemImage: "display.2")
                         .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(Color.mintLeaf.opacity(model.pictureOpen ? 0.29 : 0), in: .capsule)
+                        .background(theme.soft.opacity(model.pictureOpen ? 0.29 : 0), in: .capsule)
                 }
                 Button { model.panel = .keyboard } label: { Label(L("Keyboard"), systemImage: "keyboard") }
                 Button { app.fullScreen() } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
@@ -42,7 +43,7 @@ struct MacSession: View {
                                     Label(computer.displayName, systemImage: computer.kind.symbol)
                                         .lineLimit(1).help(computer.displayName).padding(10)
                                         .frame(maxWidth: .infinity, alignment: .leading)
-                                        .background(Color.mintLeaf.opacity(model.session.target == computer.id ? 0.23 : 0),
+                                        .background(theme.soft.opacity(model.session.target == computer.id ? 0.23 : 0),
                                                     in: .rect(cornerRadius: 10))
                                 }.buttonStyle(.plain)
                             }
