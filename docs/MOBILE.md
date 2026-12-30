@@ -79,3 +79,18 @@ xcrun simctl list devices available
 The script builds once and runs the shared UI flow on the selected clean simulators. The checks cover first use, an empty library, invalid manual addresses, independent picture controls, Demo, full screen, overview navigation, rotation, return, disconnect, dark appearance, all three languages and the return to the empty library. Results are under `.build/mobile`. The real host route, physical gestures, shortcuts, network authorization, Keychain behavior and power transitions need a device.
 
 A full Xcode installation is required for the simulator and device builds. The [earlier 0.3 simulator run](https://github.com/terrytan95/fommi/actions/runs/52663989430) covered the controller flow and the three language choices. The script also checks the installed scene configuration in the built app. Match the iPhone and iPad check to the current commit before accepting the changes.
+
+## Stream quality
+
+Open **Session picture → Stream quality** on a current Apple connection. The choice applies to this controller. Demo has a temporary selection. Fixed resolution and frame-rate ceilings keep their values.
+
+- **Balanced** adapts delivery to sustained motion, with a 2–5 request window after negotiation.
+- **Low latency** caps the window at two, reduces bitrate and skips background detail passes.
+- **Fine detail** permits a higher bitrate. It shares Balanced's lossless refresh for static regions.
+- **Data saver** reduces bitrate and caps Auto at a smaller resolution. It skips idle refinement.
+
+The authenticated TLS connection keeps control events, keyframes, lossless strips and fallback video ordered. A session-bound, pinned QUIC channel can carry small dependent frames. Missing sequences or incomplete fragments cause a decoder reset and a request for a fresh frame over TLS. Unsupported or blocked UDP keeps TCP usable. The embedded Tailscale relay permits UDP only for the loopback port pair of the ticket-authorized TCP connection. A Tailscale label identifies that bridge. It cannot distinguish a direct path from a relay.
+
+**Measured frame rate** counts frames received and decoded. Mbps is the encoded body rate. RTT measures application echo time including queueing. Jitter measures changes in that echo time. Encode and decode times cover local frame processing. The missed count includes dependent frames discarded during recovery. These metrics cannot establish physical screen refresh or input-to-display latency.
+
+For acceptance, compare the same scrolling document over LAN and Tailscale with the same resolution and frame-rate ceiling. Verify TCP fallback with UDP unavailable, recovery during motion, text refinement when stationary, rotation, loss of host permission and immediate disconnect. Measure physical latency separately from synthetic loopback checks.

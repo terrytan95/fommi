@@ -7,12 +7,20 @@ enum FommiTLS {
     static let io = DispatchQueue(label: "dev.terrytan.Fommi.network", qos: .userInitiated)
 
     static func parameters(_ device: DeviceIdentity) throws -> NWParameters {
-        let credentials = try device.credentials()
-        guard let identity = sec_identity_create(credentials.identity) else { throw Problem.identity }
         let tls = NWProtocolTLS.Options()
         let options = tls.securityProtocolOptions
+        try configure(options, device: device, pin: nil)
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true
+        tcp.connectionTimeout = 6
+        return NWParameters(tls: tls, tcp: tcp)
+    }
+
+    static func configure(_ options: sec_protocol_options_t, device: DeviceIdentity, pin: Fingerprint?) throws {
+        let credentials = try device.credentials()
+        guard let identity = sec_identity_create(credentials.identity) else { throw Problem.identity }
         sec_protocol_options_set_min_tls_protocol_version(options, .TLSv13)
-        sec_protocol_options_add_tls_application_protocol(options, application)
+        if pin == nil { sec_protocol_options_add_tls_application_protocol(options, application) }
         sec_protocol_options_set_tls_resumption_enabled(options, false)
         sec_protocol_options_set_tls_tickets_enabled(options, false)
         sec_protocol_options_set_peer_authentication_required(options, true)
@@ -25,14 +33,11 @@ enum FommiTLS {
         sec_protocol_options_set_verify_block(options, { _, trust, complete in
             let reference = sec_trust_copy_ref(trust).takeRetainedValue()
             guard let chain = SecTrustCopyCertificateChain(reference) as? [SecCertificate],
-                  chain.count == 1, let leaf = chain.first, (try? Fingerprint(certificate: leaf)) != nil
+                  chain.count == 1, let leaf = chain.first, let actual = try? Fingerprint(certificate: leaf),
+                  pin == nil || pin == actual
             else { complete(false); return }
             complete(true)
         }, io)
-        let tcp = NWProtocolTCP.Options()
-        tcp.noDelay = true
-        tcp.connectionTimeout = 6
-        return NWParameters(tls: tls, tcp: tcp)
     }
 
     static func peer(_ connection: NWConnection) throws -> Fingerprint {
@@ -61,6 +66,13 @@ final class Link {
     private var queuedImages = 0
     private(set) var closed: Problem?
     var onClose: ((Problem) -> Void)?
+
+    var localPort: NWEndpoint.Port? {
+        guard case let .hostPort(_, port) = connection.currentPath?.localEndpoint else { return nil }
+        return port
+    }
+    var remote: NWEndpoint? { connection.currentPath?.remoteEndpoint }
+    var embedded = false
 
     var selectedPort: UInt16? {
         guard case let .hostPort(_, port) = connection.currentPath?.remoteEndpoint else { return nil }
@@ -160,7 +172,7 @@ final class Link {
 
     func send(_ header: Packet, body: Data? = nil, thenClose: Bool = false) {
         guard closed == nil else { return }
-        guard queued < 96, body == nil || queuedImages < 2,
+        guard queued < 96, body == nil || queuedImages < 5,
               let data = try? header.encode(body: body) else { close(.lost); return }
         let image = body != nil
         if image { queuedImages += 1 }

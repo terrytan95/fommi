@@ -547,3 +547,12 @@
 "Lilac" = "丁香";
 "Indigo" = "暮靛";
 "Graphite" = "石墨";
+"Jitter %.1f ms" = "抖動 %.1f 毫秒";
+"Encode %.1f ms" = "編碼 %.1f 毫秒";
+"Decode %.1f ms" = "解碼 %.1f 毫秒";
+"Stream quality" = "畫質偏好";
+"Balanced" = "均衡";
+"Fine detail" = "高清晰度";
+"Low latency" = "低延遲";
+"Data saver" = "節省流量";
+"Missed video frames %d" = "未收到的視訊影格 %d";

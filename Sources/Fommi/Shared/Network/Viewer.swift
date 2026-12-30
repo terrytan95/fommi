@@ -77,6 +77,15 @@ final class Viewer {
     private var choices = PictureCapabilities.unknown
     private var outstanding: [(requested: Picture, id: UUID?, limit: Packet.Video?)] = []
     private var video: Packet.Video?
+    private var lane: VideoLane?
+    private var datagrams = false
+    private var refinement = false
+    private var needSync = false
+    private var adaptive = false
+    private var policy = StreamPolicy()
+    private var probe: (id: UUID, sent: ContinuousClock.Instant)?
+    // The settings UI can have a newer request in flight while earlier pulls drain.
+    private var displayedPicture: Picture?
     private var decoder: VideoDecoder?
     private var mobileTarget = MobilePictureTarget()
     private var meter = FrameMeter()
@@ -181,6 +190,11 @@ final class Viewer {
         else { throw Problem.incompatible }
         choices = caps
         video = offer.video
+        policy.embedded = channel.embedded
+        adaptive = offer.adaptive == true && video != nil
+        refinement = adaptive && offer.refinement == true
+        model.session.supportsQuality = refinement
+        datagrams = adaptive && offer.datagrams == true && video != .jpeg
         guard choices.supports(model.session.picture.requested) else { throw Problem.pictureUnsupported }
         model.session.waitForApproval(token)
         if approved != nil {
@@ -201,6 +215,22 @@ final class Viewer {
             let packet = try await channel.read()
             guard active != nil else { return }
             switch packet.type {
+            case .lane:
+                guard streaming, datagrams, lane == nil, let id = packet.laneID else { throw Problem.incompatible }
+                let candidate = VideoLane()
+                lane = candidate
+                do {
+                    let device = try await model.pairingStore.identity()
+                    guard active != nil, channel.closed == nil else { return }
+                    try candidate.dial(on: channel, device: device, peer: comparison.host, nonce: id)
+                } catch { candidate.close(); datagrams = false }
+            case .cursor:
+                guard streaming, adaptive, let point = packet.cursor else { throw Problem.incompatible }
+                model.session.remoteCursor = point
+            case .probe:
+                guard streaming, let probe, probe.id == packet.probe else { throw Problem.incompatible }
+                policy.echo((ContinuousClock.now - probe.sent).streamMS)
+                self.probe = nil
             case .denied: throw Problem.refused
             case .end: throw Problem.ended
             case .captureFailed: throw Problem.capture
@@ -214,19 +244,43 @@ final class Viewer {
                 outstanding.removeAll()
                 model.session.resolvePicture(id, for: token, result: nil)
                 requestFrame()
-            case .frame:
+            case .frame, .burst:
                 guard streaming, let grant, let pending = outstanding.first, let applied = packet.picture,
                       (pending.limit ?? .jpeg).supports(packet.parameters?.codec ?? .jpeg),
                       choices.pairs.contains(applied), PictureCapabilities(pairs: [applied]).supports(pending.requested)
                 else { throw Problem.incompatible }
-                let encoded = try await channel.readImage(packet)
+                let bytes: Data?
+                if let burst = packet.burst {
+                    guard lane != nil else { throw Problem.incompatible }
+                    bytes = await lane?.read(burst)
+                } else {
+                    bytes = try await channel.readImage(packet)
+                }
+                guard active != nil, channel.closed == nil else { return }
                 outstanding.removeFirst()
+                // Drain requests that may depend on a lost delta. The next pull forces
+                // a new random-access picture on the original authenticated connection.
+                guard let encoded = bytes, !needSync else {
+                    datagrams = false
+                    lane?.close()
+                    decoder = nil
+                    policy.lostFrames += 1
+                    needSync = true
+                    requestFrame()
+                    continue
+                }
+                if packet.burst != nil { policy.receivedDatagram = true }
                 // Drain any earlier request after a decoder downgrade. Never display it.
                 if pending.limit != video { requestFrame(); continue }
                 // First frames and settings changes are barriers. Only overlap steady-state work.
                 if pending.id == nil { requestFrame() }
-                let image: CGImage
-                if let parameters = packet.parameters {
+                let decoding = ContinuousClock.now
+                let image: DisplayFrame
+                if let patch = packet.patch {
+                    guard refinement, decoder != nil, displayedPicture == applied else { throw Problem.incompatible }
+                    guard let base = model.session.media.currentDisplay(at: .now) else { throw Problem.lost }
+                    image = try await patch.applying(encoded, to: base)
+                } else if let parameters = packet.parameters {
                     let current = decoder ?? VideoDecoder()
                     decoder = current
                     do {
@@ -240,9 +294,18 @@ final class Viewer {
                     }
                 } else {
                     decoder = nil
-                    image = try await FrameCodec.decode(encoded, resolution: applied.resolution)
+                    image = DisplayFrame(try await FrameCodec.decode(encoded, resolution: applied.resolution))
                 }
                 guard active != nil, channel.closed == nil else { return }
+                if let report = policy.record(bytes: encoded.count, encodeMS: packet.encodeMS,
+                                              decodeMS: (ContinuousClock.now - decoding).streamMS) {
+                    model.session.measurements = report
+                    if adaptive && probe == nil {
+                        let id = UUID()
+                        probe = (id, .now)
+                        channel.send(Packet(type: .probe, probe: id))
+                    }
+                }
                 if let start = firstPull {
                     let duration = (ContinuousClock.now - start).components
                     model.firstFrameMS = Int(duration.seconds * 1000 + duration.attoseconds / 1_000_000_000_000_000)
@@ -254,7 +317,8 @@ final class Viewer {
                     model.pins[record.id] = comparison.host
                 }
                 let first = model.session.receive(image, token: token, identityVerified: confirmed,
-                                                  inputAllowed: grant, video: packet.parameters?.codec ?? .jpeg)
+                                                  inputAllowed: grant, video: packet.patch == nil ? packet.parameters?.codec ?? .jpeg : model.session.receivedVideo)
+                displayedPicture = applied
                 model.session.updateTextFocus(model.controls.keyboardForText && packet.editingText == true,
                                               token: token)
                 if let id = pending.id {
@@ -267,7 +331,8 @@ final class Viewer {
                 }
                 if let fps = meter.receive(at: .now) {
                     model.session.measure(fps, token: token)
-                    if model.session.viewportPixels != nil, model.session.picture.requested.resolution == .auto {
+                    if adaptive { policy.observe(fps: fps, target: applied.rate.rawValue, continuous: meter.continuous) }
+                    if (adaptive || model.session.viewportPixels != nil), model.session.picture.requested.resolution == .auto {
                         mobileTarget.observe(fps: fps, applied: applied, continuous: meter.continuous)
                     }
                 }
@@ -301,9 +366,13 @@ final class Viewer {
     private func requestFrame() {
         guard let model = active else { return }
         let picture = model.session.picture
+        let preset = refinement ? model.streamQuality : .balanced
+        let desktop = adaptive ? CGSize(width: 1920, height: 1080) : nil
         let requested = mobileTarget.request(picture.requested, choices: choices,
-                                             viewport: model.session.viewportPixels, aspect: model.session.frameAspect)
-        let depth = video != nil && picture.requestID == nil ? 2 : 1
+                                             viewport: model.session.viewportPixels ?? desktop,
+                                             aspect: model.session.frameAspect, maxTier: preset.maxAutoTier)
+        guard !needSync || outstanding.isEmpty else { return }
+        let depth = !needSync && video != nil && picture.requestID == nil ? (adaptive && preset != .responsive ? policy.depth : 2) : 1
         guard outstanding.count < depth, outstanding.allSatisfy({ $0.id == nil && $0.requested == requested && $0.limit == video })
         else { return }
         link?.arm(for: .seconds(3), problem: .lost)
@@ -312,7 +381,11 @@ final class Viewer {
             ? DesktopOptions(keyboardForText: settings.keyboardForText, fillWindows: settings.fillWindows) : nil
         while outstanding.count < depth {
             outstanding.append((requested, picture.requestID, video))
-            link?.send(Packet(type: .pull, picture: requested, desktopOptions: request, video: video))
+            link?.send(Packet(type: .pull, picture: requested, desktopOptions: request, video: video,
+                              budget: adaptive ? policy.percent : nil,
+                              datagrams: datagrams ? true : nil, resetVideo: needSync ? true : nil,
+                              quality: refinement ? preset : nil))
+            needSync = false
         }
     }
 
@@ -321,7 +394,7 @@ final class Viewer {
     func send(_ event: RemoteInput) -> Bool {
         guard let model = active, confirmed, grant == true, streaming, model.canvas,
               model.session.focused, model.session.canControl, let link,
-              model.session.media.current(at: .now) != nil, event.valid else { return false }
+              model.session.media.currentDisplay(at: .now) != nil, event.valid else { return false }
         link.send(Packet(type: .input, input: event))
         return link.closed == nil
     }
@@ -344,6 +417,8 @@ final class Viewer {
     }
 
     func stop() {
+        displayedPicture = nil
+        lane?.close()
         task?.cancel()
         task = nil
         link?.onClose = nil

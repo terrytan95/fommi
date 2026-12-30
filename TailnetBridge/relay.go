@@ -35,7 +35,9 @@ func visiblePeer(s *ipnstate.Status, binding, id string, ip netip.Addr) bool {
 }
 
 // The relay is single-use. Authenticate the local caller before dialing.
-func relay(ticket [32]byte, dial func(context.Context) (net.Conn, error)) (uint16, error) {
+type relayDial func(context.Context) (net.Conn, error)
+
+func relay(ticket [32]byte, dial relayDial, media ...relayDial) (uint16, error) {
 	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
 		return 0, err
@@ -69,6 +71,11 @@ func relay(ticket [32]byte, dial func(context.Context) (net.Conn, error)) (uint1
 			return
 		}
 		defer remote.Close()
+		if len(media) == 1 {
+			ctx, stop := context.WithCancel(context.Background())
+			defer stop()
+			go relayMedia(ctx, local.LocalAddr().(*net.TCPAddr), local.RemoteAddr().(*net.TCPAddr), media[0])
+		}
 		done := make(chan struct{}, 2)
 		copyTo := func(dst, src net.Conn) { _, _ = io.Copy(dst, src); done <- struct{}{} }
 		go copyTo(local, remote)
@@ -76,4 +83,55 @@ func relay(ticket [32]byte, dial func(context.Context) (net.Conn, error)) (uint1
 		<-done
 	}()
 	return uint16(listener.Addr().(*net.TCPAddr).Port), nil
+}
+
+// Mirror the authenticated TCP endpoint pair on loopback UDP. Only QUIC from
+// that source can trigger a second dial to the same pinned tailnet destination.
+func relayMedia(ctx context.Context, local, peer *net.TCPAddr, dial relayDial) {
+	socket, err := net.ListenUDP("udp4", &net.UDPAddr{IP: local.IP, Port: local.Port})
+	if err != nil {
+		return
+	}
+	defer socket.Close()
+	cancelRead := context.AfterFunc(ctx, func() { socket.Close() })
+	defer cancelRead()
+	src := &net.UDPAddr{IP: peer.IP, Port: peer.Port}
+	var remote net.Conn
+	buf := make([]byte, 2048)
+	for {
+		n, addr, err := socket.ReadFromUDP(buf)
+		if err != nil {
+			return
+		}
+		if addr.Port != src.Port || !addr.IP.Equal(src.IP) || n == 0 || n >= len(buf) {
+			continue
+		}
+		if remote == nil {
+			timeout, cancel := context.WithTimeout(ctx, 4*time.Second)
+			remote, err = dial(timeout)
+			cancel()
+			if err != nil {
+				return
+			}
+			defer remote.Close()
+			closeRemote := context.AfterFunc(ctx, func() { remote.Close() })
+			defer closeRemote()
+			go func() {
+				defer socket.Close()
+				data := make([]byte, 2048)
+				for {
+					n, err := remote.Read(data)
+					if err != nil || n >= len(data) {
+						return
+					}
+					if _, err = socket.WriteToUDP(data[:n], src); err != nil {
+						return
+					}
+				}
+			}()
+		}
+		if _, err = remote.Write(buf[:n]); err != nil {
+			return
+		}
+	}
 }

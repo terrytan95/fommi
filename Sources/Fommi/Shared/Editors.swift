@@ -382,6 +382,11 @@ struct SessionPicture: View {
                     Image(systemName: "xmark.circle.fill")
                 }.buttonStyle(.plain).accessibilityLabel(L("Close picture settings"))
             }
+            if model.demo || model.session.supportsQuality {
+                Picker(L("Stream quality"), selection: Binding(get: { model.streamQuality }, set: { model.streamQuality = $0 })) {
+                    ForEach(StreamQuality.allCases, id: \.self) { Text($0.title).tag($0) }
+                }.pickerStyle(.menu).accessibilityIdentifier("session.quality")
+            }
             Text(L("Transmission target")).font(.subheadline.weight(.medium))
             PictureControls(value: Binding(get: { model.session.picture.requested },
                                            set: { model.applyPicture($0) }),
@@ -396,9 +401,12 @@ struct SessionPicture: View {
             if let applied = state.applied, model.session.phase == .connected {
                 Text(model.demo ? L("Demo result") : L("Applied")).font(.headline)
                 Text(applied.resolution.title + " · " + String(format: L("Up to %@"), applied.rate.title))
-                if !model.demo, let frame = model.session.media.frame {
+                if !model.demo, let frame = model.session.media.display {
                     let codec = model.session.receivedVideo.map { " · " + $0.label } ?? ""
                     Text(L("Received") + " · \(frame.width) × \(frame.height)" + codec)
+                    if let report = model.session.measurements {
+                        Text(report.summary).font(.caption.monospacedDigit())
+                    }
                     if let latency = model.firstFrameMS {
                         Text(String(format: L("First frame after approval · %d ms"), latency)).font(.callout)
                     }
@@ -432,15 +440,14 @@ struct SessionCanvas: View {
         GeometryReader { proxy in
             ZStack {
                 Color.black.opacity(0.94)
-                if model.session.phase == .connected, let frame = model.session.media.current(at: .now) {
+                if model.session.phase == .connected, let frame = model.session.media.currentDisplay(at: .now) {
                     let viewport = Viewport(size: proxy.size,
                                             pixels: .init(width: frame.width, height: frame.height), fill: fill)
                     #if os(iOS)
                     MobileFrame(model: model, frame: frame, size: viewport.bounds.size,
                                 coverage: viewport.coverage, inputSuspended: inputSuspended)
                     #else
-                    Image(decorative: frame, scale: 1)
-                        .resizable()
+                    VideoSurface(frame: frame, cursor: model.session.remoteCursor)
                         .frame(width: viewport.bounds.width, height: viewport.bounds.height)
                         .accessibilityHidden(true)
                         .overlay {

@@ -43,6 +43,16 @@ func tailnetRelayKeepsTLSBetweenTheTwoDevices() async throws {
     accepted.send(Packet(type: .availabilityReply, control: false))
     let reply = try await channel.read()
     #expect(reply.type == .availabilityReply && reply.control == false)
+    let serverLane = VideoLane(), clientLane = VideoLane()
+    defer { serverLane.close(); clientLane.close() }
+    try serverLane.listen(on: accepted, device: host, peer: #require(remote), loopback: true)
+    let offer = try await channel.read()
+    try clientLane.dial(on: channel, device: client, peer: peer, nonce: #require(offer.laneID))
+    try await waitFor { serverLane.ready && clientLane.ready }
+    let frame = Data(repeating: 5, count: 2400)
+    let burst = try #require(serverLane.transmit(frame))
+    let received = await clientLane.read(burst)
+    #expect(received == frame)
     channel.close()
     try input.fileHandleForWriting.close()
     try await waitFor { !relay.isRunning }

@@ -71,7 +71,7 @@ private struct ExternalPicture: View {
             ZStack {
                 Color.black
                 if model.canvas, model.controls.externalDisplay, model.session.phase == .connected,
-                   let frame = model.session.media.current(at: .now) {
+                   let frame = model.session.media.currentDisplay(at: .now) {
                     GeometryReader { proxy in
                         let rect = Viewport(size: proxy.size, pixels: .init(width: frame.width, height: frame.height)).bounds
                         MobileFrame(model: model, frame: frame, size: rect.size, interactive: false)
@@ -88,7 +88,7 @@ private struct ExternalPicture: View {
 
 struct MobileFrame: View {
     let model: Workspace
-    let frame: CGImage
+    let frame: DisplayFrame
     let size: CGSize
     var coverage = CGSize(width: 1, height: 1)
     var interactive = true
@@ -98,7 +98,7 @@ struct MobileFrame: View {
     var body: some View {
         let transform = model.session.transform.fitting(coverage)
         let cursor = transform.viewPoint(model.session.pointer.point)
-        Image(decorative: frame, scale: 1).resizable().frame(width: size.width, height: size.height)
+        VideoSurface(frame: frame, cursor: model.session.remoteCursor).frame(width: size.width, height: size.height)
             .scaleEffect(x: transform.magnification.width, y: transform.magnification.height)
             .offset(x: transform.offset.x * size.width, y: transform.offset.y * size.height)
             .accessibilityHidden(true)

@@ -250,6 +250,13 @@ final class ControllerUITests: XCTestCase {
         tap("featured.connect.mini")
         tap("session.picture")
         XCTAssertTrue(app.staticTexts["session.picture.heading"].waitForExistence(timeout: 5))
+        let preset = app.buttons["session.quality"].firstMatch
+        XCTAssertTrue(preset.waitForExistence(timeout: 4))
+        preset.tap()
+        let detail = app.buttons["Fine detail"].firstMatch
+        XCTAssertTrue(detail.waitForExistence(timeout: 4))
+        detail.tap()
+        XCTAssertTrue(preset.waitForExistence(timeout: 4))
         let normal = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         normal.name = "10-Session-Tools"
         normal.lifetime = .keepAlways

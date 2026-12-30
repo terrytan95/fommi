@@ -66,27 +66,36 @@ enum Problem: Error, Equatable {
 // Only the transport may produce decoded frames in a real session. Fixtures have no live signal.
 struct MediaBuffer {
     let demo: Bool
-    private(set) var frame: CGImage?
+    private(set) var display: DisplayFrame?
+    var frame: CGImage? { display?.image }
     private(set) var evidence: ContinuousClock.Instant?
 
     init(demo: Bool) { self.demo = demo }
 
     mutating func receive(_ image: CGImage, at now: ContinuousClock.Instant) {
-        frame = image
+        receive(DisplayFrame(image), at: now)
+    }
+
+    mutating func receive(_ image: DisplayFrame, at now: ContinuousClock.Instant) {
+        display = image
         if !demo { evidence = now }
     }
 
     mutating func confirmCurrent(at now: ContinuousClock.Instant) {
-        if !demo && frame != nil { evidence = now }
+        if !demo && display != nil { evidence = now }
     }
 
     func current(at now: ContinuousClock.Instant) -> CGImage? {
-        if demo { return frame }
-        guard let evidence, evidence <= now, now - evidence < .seconds(3) else { return nil }
-        return frame
+        currentDisplay(at: now)?.image
     }
 
-    mutating func clear() { frame = nil; evidence = nil }
+    func currentDisplay(at now: ContinuousClock.Instant) -> DisplayFrame? {
+        if demo { return display }
+        guard let evidence, evidence <= now, now - evidence < .seconds(3) else { return nil }
+        return display
+    }
+
+    mutating func clear() { display = nil; evidence = nil }
 }
 
 @MainActor @Observable
@@ -107,6 +116,9 @@ final class Session {
     private(set) var frameAspect: CGFloat = 16.0 / 9
     @ObservationIgnored var viewportPixels: CGSize?
     var pointer = RemotePointer()
+    var remoteCursor: CursorPosition?
+    var measurements: StreamReport?
+    var supportsQuality = false
     private(set) var editingText = false
 
     func updateTextFocus(_ active: Bool, token: StreamKey) {
@@ -117,6 +129,9 @@ final class Session {
     private func clearInteraction() {
         transform = PictureTransform()
         receivedVideo = nil
+        remoteCursor = nil
+        measurements = nil
+        supportsQuality = false
         viewportPixels = nil
         frameAspect = 16.0 / 9
         pointer = RemotePointer()
@@ -158,6 +173,12 @@ final class Session {
     // A true return value identifies exactly one history write, even after a reconnect.
     func receive(_ image: CGImage, token: StreamKey, identityVerified: Bool,
                  inputAllowed: Bool, video: Packet.Video? = nil, at now: ContinuousClock.Instant = .now) -> Bool {
+        receive(DisplayFrame(image), token: token, identityVerified: identityVerified,
+                inputAllowed: inputAllowed, video: video, at: now)
+    }
+
+    func receive(_ image: DisplayFrame, token: StreamKey, identityVerified: Bool,
+                 inputAllowed: Bool, video: Packet.Video?, at now: ContinuousClock.Instant = .now) -> Bool {
         guard token == key, identityVerified, target != nil,
               [.connecting, .waiting, .reconnecting, .connected].contains(phase) else { return false }
         let first = !established
@@ -168,7 +189,7 @@ final class Session {
         if !media.demo && receivedVideo != video { receivedVideo = video }
         media.receive(image, at: now)
         if previewVisible, media.demo || lastPreview.map({ now - $0 >= .milliseconds(200) }) ?? true {
-            thumbnail = image
+            thumbnail = image.image
             lastPreview = now
             previewEvidence = media.evidence
         }

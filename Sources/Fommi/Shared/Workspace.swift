@@ -22,6 +22,10 @@ final class Workspace {
     static let storageKey = "Fommi.library.v1"
     static let controlsKey = "Fommi.controls.v1"
     private static let appearanceKey = "Fommi.appearance"
+    private static let streamQualityKey = "Fommi.streamQuality"
+    var streamQuality = StreamQuality.balanced {
+        didSet { storage?.set(streamQuality.rawValue, forKey: Self.streamQualityKey) }
+    }
     private static let colorThemeKey = "Fommi.colorTheme"
     var colorTheme: ColorTheme {
         didSet { storage?.set(colorTheme.rawValue, forKey: Self.colorThemeKey) }
@@ -115,6 +119,7 @@ final class Workspace {
         self.storage = storage
         self.tailnet = TailnetDirectory(store: storage)
         language = storage.string(forKey: Self.languageKey).flatMap(AppLanguage.init(rawValue:)) ?? .system
+        streamQuality = storage.string(forKey: Self.streamQualityKey).flatMap(StreamQuality.init(rawValue:)) ?? .balanced
         colorTheme = storage.string(forKey: Self.colorThemeKey).flatMap(ColorTheme.init(rawValue:)) ?? .mint
         appearance = storage.string(forKey: Self.appearanceKey).flatMap(AppearanceMode.init(rawValue:)) ?? .system
         session = Session(demo: false)

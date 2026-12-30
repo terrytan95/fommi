@@ -28,8 +28,26 @@ final class MacDesktop: HostDesktop {
         let stream: SCStream
         let video: Packet.Video
         let encoder: VideoEncoder?
+        let refinement = ScreenRefinement()
     }
     private var current: Capture?
+    func restartVideo() {
+        // Keep the active capture so a lost datagram does not change display scope.
+        resetEncoder = true
+    }
+    private var resetEncoder = false
+    private var budget: Int?
+    private var quality: StreamQuality?
+    private var hasBase = false
+    func tune(_ percent: Int?, quality: StreamQuality?) {
+        self.quality = quality
+        budget = percent.map { quality?.budget($0) ?? $0 }
+    }
+    var cursorPosition: CursorPosition? {
+        guard let bounds = scope?.bounds, let point = CGEvent(source: nil)?.location,
+              bounds.contains(point) else { return nil }
+        return CursorPosition(x: (point.x - bounds.minX) / bounds.width, y: (point.y - bounds.minY) / bounds.height)
+    }
     private var pointer = MacInput()
     private var controls = WindowControls()
     private var generation = UUID()
@@ -71,6 +89,7 @@ final class MacDesktop: HostDesktop {
                 try await old.stream.stopCapture()
             }
             guard token == generation, screenAllowed, !Task.isCancelled else { throw Problem.capture }
+            hasBase = false
             let output = settings.resolution.fitted(scope.pixels)
             let config = SCStreamConfiguration()
             // 4:2:0 chroma subsampling needs even pixel dimensions.
@@ -79,7 +98,7 @@ final class MacDesktop: HostDesktop {
             config.height = codec != .jpeg && height > 1 ? height - height % 2 : height
             config.minimumFrameInterval = CMTime(value: 1, timescale: Int32(settings.rate.rawValue))
             config.queueDepth = 3
-            config.showsCursor = true
+            config.showsCursor = budget == nil
             config.capturesAudio = false
             config.captureMicrophone = false
             config.pixelFormat = kCVPixelFormatType_32BGRA
@@ -103,10 +122,13 @@ final class MacDesktop: HostDesktop {
         }
         guard let current else { throw Problem.capture }
         let frame: ScreenFrame
+        let idle: Bool
         if let live = try await current.feed.next() {
+            idle = false
             frame = live
         } else {
             guard token == generation, screenAllowed, !Task.isCancelled else { throw Problem.capture }
+            idle = true
             frame = try await withCheckedThrowingContinuation { result in
                 SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: current.config) { sample, error in
                     guard error == nil, let pixels = sample?.imageBuffer else {
@@ -120,7 +142,26 @@ final class MacDesktop: HostDesktop {
         guard token == generation, scope == Scope(), current.feed.active, !Task.isCancelled,
               CVPixelBufferGetWidth(frame.pixels) == current.config.width,
               CVPixelBufferGetHeight(frame.pixels) == current.config.height else { throw Problem.capture }
-        return try await frame.encode(using: current.encoder)
+        if resetEncoder, let encoder = current.encoder {
+            hasBase = false
+            resetEncoder = false
+            await encoder.prepare(width: current.config.width, height: current.config.height, preferred: codec)
+        }
+        let start = ContinuousClock.now
+        let patch: EncodedFrame?
+        if let quality, quality != .responsive, current.encoder != nil {
+            patch = await current.refinement.update(frame, enabled: hasBase, idle: idle && quality != .economy)
+        } else { patch = nil }
+        var result: EncodedFrame
+        if let patch {
+            result = patch
+        } else {
+            result = try await frame.encode(using: current.encoder, percent: budget ?? 100)
+        }
+        guard token == generation, current.feed.active, !Task.isCancelled else { throw Problem.capture }
+        hasBase = (result.parameters != nil || result.patch != nil) && quality != .responsive && quality != nil
+        result.encodeMS = (ContinuousClock.now - start).streamMS
+        return result
     }
 
     func inject(_ event: RemoteInput) {
@@ -137,6 +178,10 @@ final class MacDesktop: HostDesktop {
         current?.stream.stopCapture { _ in }
         current = nil
         filter = nil
+        budget = nil
+        quality = nil
+        resetEncoder = false
+        hasBase = false
         controls = WindowControls()
         scope = nil
     }

@@ -8,8 +8,8 @@ struct ScreenFrame: @unchecked Sendable {
     let pixels: CVPixelBuffer
     let received: ContinuousClock.Instant
 
-    func encode(using encoder: VideoEncoder?) async throws -> EncodedFrame {
-        if let encoder, encoder.available, let output = await encoder.encode(self) { return output }
+    func encode(using encoder: VideoEncoder?, percent: Int = 100) async throws -> EncodedFrame {
+        if let encoder, encoder.available, let output = await encoder.encode(self, percent: percent) { return output }
         try Task.checkCancellation()
         return try await EncodedFrame(bytes: jpeg())
     }

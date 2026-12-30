@@ -74,7 +74,7 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
     private var active: Workspace? {
         guard window?.windowScene?.activationState == .foregroundActive,
               let model, model.panel == nil, model.canvas, model.session.key == stream,
-              model.session.phase == .connected, model.session.media.current(at: .now) != nil else { return nil }
+              model.session.phase == .connected, model.session.media.currentDisplay(at: .now) != nil else { return nil }
         return model
     }
 
