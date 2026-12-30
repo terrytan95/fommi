@@ -9,7 +9,7 @@ final class PairingInvite {
     private(set) var issue: Problem?
     private(set) var redeemed = false
     private var listener: Listener?
-    private var channel: Link?
+    private var candidates: [UUID: Link] = [:]
     private var expiry: Task<Void, Never>?
     private var generation = UUID()
     var port: UInt16? { listener?.port }
@@ -72,7 +72,8 @@ final class PairingInvite {
                 if let error { stop(); issue = error }
                 else { code = invitation }
             } accept: { [weak self] connection in
-                guard let self, channel == nil, code != nil else { connection.cancel(); return }
+                // TLS teardown can lag a rescan. Bound handshakes, then consume exactly one ticket.
+                guard let self, candidates.count < 3, code != nil else { connection.cancel(); return }
                 receive(Link(connection))
             }
         } catch {
@@ -83,22 +84,22 @@ final class PairingInvite {
     }
 
     private func receive(_ link: Link) {
-        channel = link
-        link.onClose = { [weak self, weak link] _ in
-            if self?.channel === link { self?.channel = nil }
-        }
+        let id = UUID()
+        candidates[id] = link
+        link.onClose = { [weak self] _ in self?.candidates[id] = nil }
         Task { [weak self] in
             do {
                 let peer = try await link.start()
                 link.arm(for: .seconds(5))
                 let request = try await link.read()
-                guard let self, self.channel === link, let code, peer.bytes != code.fingerprint,
+                guard let self, self.candidates[id] === link, let code, peer.bytes != code.fingerprint,
                       request.type == .pair, request.ticket == code.ticket else { throw Problem.refused }
                 try code.validate(at: .now)
                 // Consume before sending. The pairing socket can never accept a frame or input request.
                 listener?.stop()
                 listener = nil
                 self.code = nil
+                for other in candidates.values where other !== link { other.close(.refused) }
                 expiry?.cancel()
                 redeemed = true
                 link.send(Packet(type: .paired), thenClose: true)
@@ -108,13 +109,15 @@ final class PairingInvite {
 
     func stop() {
         generation = UUID()
+        issue = nil
+        redeemed = false
         listener?.stop()
         listener = nil
         code = nil
         expiry?.cancel()
         expiry = nil
-        channel?.close()
-        channel = nil
+        for link in candidates.values { link.close() }
+        candidates.removeAll()
     }
 }
 

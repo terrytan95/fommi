@@ -114,3 +114,28 @@ import Vision
     host.shutdown()
     #expect(host.invitation.code == nil && host.invitation.port == nil)
 }
+
+@MainActor
+@Test func validScanCanFinishWhileAnEarlierCandidateCloses() async throws {
+    let suite = "dev.terrytan.Fommi.qr.retry." + UUID().uuidString
+    let storage = try #require(UserDefaults(suiteName: suite))
+    defer { storage.removePersistentDomain(forName: suite) }
+    let host = Workspace(storage: storage)
+    host.pairingStore = try TemporaryVault()
+    let invite = host.invitation
+    defer { invite.stop() }
+    await invite.start(model: host, addresses: ["192.168.1.8"], loopbackOnly: true)
+    try await waitFor { invite.code != nil || invite.issue != nil }
+    let code = try #require(invite.code)
+    let port = try #require(invite.port)
+    let preceding = try Link(address: "127.0.0.1", port: port, device: DeviceIdentity())
+    defer { preceding.close() }
+    _ = try await preceding.start()
+    let client = Workspace(storage: storage)
+    client.pairingStore = try TemporaryVault()
+    try await client.pair(code.text()) { _, identity in
+        try Link(address: "127.0.0.1", port: port, device: identity)
+    }
+    #expect(invite.redeemed && invite.code == nil && client.library.computers.count == 1)
+    await #expect(throws: Problem.self) { _ = try await preceding.read() }
+}

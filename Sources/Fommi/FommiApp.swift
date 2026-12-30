@@ -11,6 +11,7 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
     private var model: Workspace!
     private var demoItem: NSMenuItem!
     private var appearanceObserver: NSKeyValueObservation?
+    private var indicatorGeneration = UUID()
     private lazy var darkIcon = Bundle.main.url(forResource: "Fommi-Dark", withExtension: "icns")
         .flatMap(NSImage.init(contentsOf:))
 
@@ -84,8 +85,9 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
         Translations.shared.language = model.language
         installMenu()
         window.title = model.demo ? "Fommi · " + L("Demo") : "Fommi"
-        item.button?.toolTip = window.title
         demoItem.title = model.demo ? L("Exit Demo") : L("Open Demo")
+        indicatorGeneration = UUID()
+        updateIndicator()
     }
 
     private func mount() {
@@ -94,17 +96,20 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
         view.sizingOptions = []
         window.contentView = view
         model.recheck()
-        updateIndicator()
     }
 
     private func updateIndicator() {
+        let generation = indicatorGeneration
         withObservationTracking {
             let prompt = model.incoming != nil
             let count = model.host.guests.count
             item.button?.title = prompt ? " !" : count > 0 ? " • \(count)" : ""
             item.button?.toolTip = prompt ? L("Screen sharing request") : count > 0 ? model.sharingStatus : window.title
         } onChange: { [weak self] in
-            Task { @MainActor in self?.updateIndicator() }
+            Task { @MainActor in
+                guard let self, self.indicatorGeneration == generation else { return }
+                self.updateIndicator()
+            }
         }
     }
 

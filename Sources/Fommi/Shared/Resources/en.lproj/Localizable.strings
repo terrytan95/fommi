@@ -230,6 +230,10 @@
 "This computer already has eight addresses. Remove an unused address and scan again." = "This computer already has eight addresses. Remove an unused address and scan again.";
 "If registration fails, add Fommi in Login Items." = "If registration fails, add Fommi in Login Items.";
 "Language" = "Language";
+"Return key" = "Return key";
+"Tab key" = "Tab key";
+"Backspace" = "Backspace";
+"Escape key" = "Escape key";
 "Settings" = "Settings";
 "Setup needed" = "Setup needed";
 "Share the main display?" = "Share the main display?";

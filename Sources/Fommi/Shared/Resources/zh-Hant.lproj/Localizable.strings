@@ -230,6 +230,10 @@
 "This computer already has eight addresses. Remove an unused address and scan again." = "這台電腦已有八個位址，請移除一個不用的位址後再掃描 QR 碼。";
 "If registration fails, add Fommi in Login Items." = "如果註冊失敗，請在「登入項目」中加入 Fommi。";
 "Language" = "語言";
+"Return key" = "Return 鍵";
+"Tab key" = "定位鍵";
+"Backspace" = "退格鍵";
+"Escape key" = "Esc 鍵";
 "Settings" = "設定";
 "Setup needed" = "需要設定";
 "Share the main display?" = "分享主顯示器？";

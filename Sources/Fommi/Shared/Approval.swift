@@ -96,8 +96,9 @@ struct RemoteKeyboard: View {
                     .autocorrectionDisabled()
                     .privacySensitive()
                 HStack {
-                    ForEach([(40, "↩"), (43, "⇥"), (42, "⌫"), (41, "Esc")], id: \.0) { key in
-                        Button(key.1) { sendKey(key.0) }
+                    ForEach([(40, "↩", L("Return key")), (43, "⇥", L("Tab key")),
+                             (42, "⌫", L("Backspace")), (41, "Esc", L("Escape key"))], id: \.0) { key in
+                        Button(key.1) { sendKey(key.0) }.accessibilityLabel(key.2)
                     }
                     Spacer()
                     Button(L("Send")) {

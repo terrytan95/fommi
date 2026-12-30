@@ -43,7 +43,7 @@ struct DemoDesktop: View {
                     Divider()
                     VStack(alignment: .leading, spacing: 24) {
                         Text(L("A little room to focus.")).font(.system(size: 37, weight: .medium))
-                        Text(computer.name).lineLimit(1)
+                        Text(computer.displayName).lineLimit(1)
                         Label(L("Local illustration · No remote input"), systemImage: "lock")
                             .font(.system(size: 23)).foregroundStyle(.secondary)
                     }.font(.system(size: 30)).padding(38)

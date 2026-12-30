@@ -71,31 +71,41 @@ struct PairingScanner: View {
 private struct CameraReader: UIViewControllerRepresentable {
     let result: @MainActor (String?) -> Void
 
-    func makeCoordinator() -> Delegate { Delegate(result) }
+    func makeUIViewController(context: Context) -> Preview {
+        let view = Preview()
+        view.result = result
+        return view
+    }
 
-    func makeUIViewController(context: Context) -> DataScannerViewController {
-        let scanner = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.qr])],
-                                                recognizesMultipleItems: false,
-                                                isHighFrameRateTrackingEnabled: false,
-                                                isHighlightingEnabled: true)
-        scanner.delegate = context.coordinator
-        Task { @MainActor [weak scanner] in
-            guard let scanner, scanner.delegate != nil else { return }
+    func updateUIViewController(_ controller: Preview, context: Context) {}
+
+    @MainActor final class Preview: UIViewController, DataScannerViewControllerDelegate {
+        var result: @MainActor (String?) -> Void = { _ in }
+        private let scanner = DataScannerViewController(
+            recognizedDataTypes: [.barcode(symbologies: [.qr])], recognizesMultipleItems: false,
+            isHighFrameRateTrackingEnabled: false, isHighlightingEnabled: true
+        )
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            addChild(scanner)
+            scanner.view.frame = view.bounds
+            scanner.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            view.addSubview(scanner.view)
+            scanner.didMove(toParent: self)
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            scanner.delegate = self
             do { try scanner.startScanning() } catch { result(nil) }
         }
-        return scanner
-    }
 
-    func updateUIViewController(_ controller: DataScannerViewController, context: Context) {}
-
-    static func dismantleUIViewController(_ controller: DataScannerViewController, coordinator: Delegate) {
-        controller.delegate = nil
-        controller.stopScanning()
-    }
-
-    @MainActor final class Delegate: NSObject, DataScannerViewControllerDelegate {
-        let result: @MainActor (String?) -> Void
-        init(_ result: @escaping @MainActor (String?) -> Void) { self.result = result }
+        override func viewWillDisappear(_ animated: Bool) {
+            scanner.delegate = nil
+            scanner.stopScanning()
+            super.viewWillDisappear(animated)
+        }
 
         func dataScanner(_ scanner: DataScannerViewController, didAdd items: [RecognizedItem],
                          allItems: [RecognizedItem]) {
