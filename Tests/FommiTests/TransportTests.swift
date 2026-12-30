@@ -53,9 +53,9 @@ func waitFor(_ condition: () -> Bool, seconds: Int = 5) async throws {
     #expect(body == bytes)
     let final = try await link.read()
     #expect(final.type == .end)
-    link.arm(for: .milliseconds(50), problem: .lost)
-    try await waitFor { link.closed != nil }
-    #expect(link.closed == .lost)
+    link.arm(for: .milliseconds(50), problem: .timeout)
+    await #expect(throws: Problem.timeout) { _ = try await link.read() }
+    #expect(link.closed == .timeout)
 }
 
 @Test func rejectsOversizedBodiesAndInvalidInput() throws {

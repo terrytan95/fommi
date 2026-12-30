@@ -136,6 +136,9 @@ final class Link {
         }
     }
 
+    // The existing sleeper checks the new deadline when it wakes.
+    func extendApprovalForFirstPull() { deadline += .seconds(10) }
+
     func close(_ reason: Problem = .ended) {
         guard closed == nil else { return }
         closed = reason
@@ -180,13 +183,13 @@ final class Link {
         while result.count < count {
             if let closed { throw closed }
             let remaining = count - result.count
-            let chunk: Data = try await withCheckedThrowingContinuation { continuation in
+            let chunk: Data? = await withCheckedContinuation { continuation in
                 connection.receive(minimumIncompleteLength: min(remaining, 64 * 1024),
                                    maximumLength: remaining) { data, _, _, _ in
-                    if let data, !data.isEmpty { continuation.resume(returning: data) }
-                    else { continuation.resume(throwing: Problem.lost) }
+                    continuation.resume(returning: data)
                 }
             }
+            guard let chunk, !chunk.isEmpty else { throw closed ?? .lost }
             result.append(chunk)
         }
         if let closed { throw closed }

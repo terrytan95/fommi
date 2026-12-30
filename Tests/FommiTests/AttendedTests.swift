@@ -216,12 +216,19 @@ private final class LocalPair {
     try await pair.start()
     let guest = try #require(pair.host.incoming)
     let controller = try #require(pair.client.pairing)
+    #expect(!pair.client.canToggleDemo)
+    pair.client.navigate(.settings)
+    #expect(pair.client.panel == .pairing && pair.client.pairing?.id == controller.id)
+    pair.host.panel = .incoming
+    pair.host.navigate(.all)
+    #expect(pair.host.panel == .incoming && pair.host.incoming?.id == guest.id)
     pair.service.stopListening()
     pair.service.reply(guest.id, allowControl: true)
     pair.client.viewer?.confirm(controller.id)
     try await waitFor { pair.client.session.target == nil }
     #expect(pair.screen.approvals == 0 && pair.screen.captures == 0)
     #expect(pair.host.incoming == nil && pair.client.pairing == nil)
+    #expect(pair.client.canToggleDemo && pair.host.panel == nil && pair.client.panel == nil)
     #expect(pair.client.library.recent.isEmpty && pair.client.pins.isEmpty)
 }
 

@@ -156,10 +156,12 @@ struct ControllerRoot: View {
     }
 
     private func toggleDemo() {
-        if model.needsQuitConfirmation { confirmExit = true } else { switchMode() }
+        guard model.canToggleDemo else { return }
+        if model.demo && model.needsQuitConfirmation { confirmExit = true } else { switchMode() }
     }
 
     private func switchMode() {
+        guard model.canToggleDemo else { return }
         model.shutdown()
         model = model.demo ? Workspace() : Workspace(demoAt: .now, appearance: model.appearance, language: model.language)
     }
@@ -220,6 +222,7 @@ private struct ControllerSettings: View {
             Section {
                 Button(model.demo ? L("Exit Demo") : L("Open Demo"), action: toggleDemo)
                     .accessibilityIdentifier("settings.demo")
+                    .disabled(!model.canToggleDemo)
                 if model.demo && model.session.target == nil {
                     Toggle(L("Wait for demo approval"), isOn: Binding(get: { model.waitInDemo },
                                                                     set: { model.waitInDemo = $0 }))

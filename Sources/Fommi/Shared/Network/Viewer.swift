@@ -232,8 +232,11 @@ final class Viewer {
         task?.cancel()
         task = nil
         link?.onClose = nil
-        if streaming || confirmed { release(); link?.send(Packet(type: .end), thenClose: true) }
-        else { link?.close() }
+        if streaming || confirmed {
+            release()
+            link?.arm(for: .seconds(1))
+            link?.send(Packet(type: .end), thenClose: true)
+        } else { link?.close() }
         link = nil
     }
 }

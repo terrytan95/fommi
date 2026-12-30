@@ -3,7 +3,7 @@ import SwiftUI
 struct PairingCard: View {
     let model: Workspace
     var incoming = false
-    @State private var matched = false
+    @State private var matchedID: UUID?
 
     private var request: Comparison? {
         #if os(macOS)
@@ -34,15 +34,18 @@ struct PairingCard: View {
                 } else if let address = model.endpoint {
                     Label(address, systemImage: "network").font(.callout).lineLimit(2)
                 }
-                Toggle(L("Both fingerprints match"), isOn: $matched)
+                Toggle(L("Both fingerprints match"), isOn: Binding(
+                    get: { matchedID == request.id },
+                    set: { matchedID = $0 ? request.id : nil }
+                ))
                 #if os(macOS)
                 if incoming {
                     HStack {
                         Button(L("Decline"), role: .cancel) { answer(request, nil) }
                         Spacer()
-                        Button(L("View only")) { answer(request, false) }.disabled(!matched)
+                        Button(L("View only")) { answer(request, false) }.disabled(matchedID != request.id)
                         Button(L("Allow control")) { answer(request, true) }
-                            .disabled(!matched || model.host.permissions[.input] != .available)
+                            .disabled(matchedID != request.id || model.host.permissions[.input] != .available)
                     }
                 } else { controllerButtons(request) }
                 #else
@@ -51,7 +54,6 @@ struct PairingCard: View {
             }
             .controlSize(.large)
             .interactiveDismissDisabled()
-            .onChange(of: request.id) { _, _ in matched = false }
         } else {
             Button(L("Done")) { model.panel = nil }
         }
@@ -70,7 +72,7 @@ struct PairingCard: View {
             Button(L("Cancel"), role: .cancel) { model.disconnect(.cancelled) }
             Spacer()
             Button(L("Continue")) { model.viewer?.confirm(request.id) }
-                .buttonStyle(PrimaryButton()).disabled(!matched)
+                .buttonStyle(PrimaryButton()).disabled(matchedID != request.id)
         }
     }
 

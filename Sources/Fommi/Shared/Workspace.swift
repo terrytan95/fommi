@@ -132,7 +132,12 @@ final class Workspace {
         navigate(.recent)
     }
 
+    var canToggleDemo: Bool { demo || (!needsQuitConfirmation && !pairingByCode && !host.accepting) }
+
+    private var reviewingIdentity: Bool { panel == .pairing || panel == .incoming }
+
     func navigate(_ destination: SectionID) {
+        guard !reviewingIdentity else { return }
         showCanvas = false
         session.blur()
         section = destination
@@ -142,7 +147,7 @@ final class Workspace {
     }
 
     func openSession(picture: Bool = false) {
-        guard session.established else { return }
+        guard session.established, !reviewingIdentity else { return }
         panel = nil
         setup = nil
         showCanvas = true
@@ -175,7 +180,7 @@ final class Workspace {
     }
 
     func connect(_ id: UUID) {
-        guard !pairingByCode, let computer = library.computer(id) else { return }
+        guard !pairingByCode, !reviewingIdentity, let computer = library.computer(id) else { return }
         selection = id
         session.blur()
         if let current = session.target {

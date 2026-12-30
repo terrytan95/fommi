@@ -186,7 +186,7 @@ func (a *application) canvasEvents() {
 	const wmMouseWheel co.WM = 0x020a
 	on.Wm(wmMouseWheel, func(p ui.Wm) uintptr {
 		if a.tracking && a.canControl() {
-			a.outgoing.peer.Input(session.Input{Kind: "wheel", Code: int(int16(p.WParam.HiWord()))})
+			a.outgoing.peer.Input(session.Input{Kind: "wheel", Code: max(-1200, min(1200, int(int16(p.WParam.HiWord()))))})
 		}
 		return 0
 	})

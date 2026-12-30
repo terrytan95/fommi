@@ -85,6 +85,13 @@ func Serve(ctx context.Context, socket net.Conn, id Identity,
 	}
 	defer desktop.Close()
 	control := grant == Control
+	// Keep both peers' approval time and bound the first pull to ten extra seconds.
+	if err = conn.SetDeadline(until.Add(10 * time.Second)); err != nil {
+		return err
+	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
 	if err = send(conn, packet{Type: "grant", Control: &control}, nil); err != nil {
 		return err
 	}

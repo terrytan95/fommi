@@ -42,7 +42,7 @@ struct ComputerEditor: View {
                 Text(L("Nickname")).font(.headline)
                 TextField(L("Optional, only on this device"), text: $nickname)
                     .accessibilityIdentifier("computer.nickname").textFieldStyle(.roundedBorder)
-                if nickname.count > 64 {
+                if (record.nickname?.count ?? 0) > 64 {
                     Text(L("Use up to 64 characters.")).foregroundStyle(.red)
                 }
             }

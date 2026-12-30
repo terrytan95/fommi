@@ -225,7 +225,7 @@
 "Allow Fommi in Login Items to finish setup." = "請在「登入項目」中允許 Fommi 完成設定。";
 "Open Login Items" = "開啟登入項目";
 "Remove request" = "移除請求";
-"Couldn’t update Login Items. Check the app location and system settings." = "無法更新登入項目，請檢查App 位置和系統設定。";
+"Couldn’t update Login Items. Check the app location and system settings." = "無法更新登入項目，請檢查 App 位置和系統設定。";
 "Sharing stays off until you enable it. Unlock this Mac using macOS." = "分享預設關閉。請透過 macOS 解鎖這台 Mac。";
 "This computer already has eight addresses. Remove an unused address and scan again." = "這台電腦已有八個位址，請移除一個不用的位址後再掃描 QR 碼。";
 "If registration fails, add Fommi in Login Items." = "如果註冊失敗，請在「登入項目」中加入 Fommi。";

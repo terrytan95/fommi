@@ -177,6 +177,7 @@ final class HostService {
         guest = admitted
         model.incoming = nil
         model.host.guests = [admitted]
+        stream.extendApprovalForFirstPull()
         stream.send(Packet(type: .grant, control: control))
     }
 

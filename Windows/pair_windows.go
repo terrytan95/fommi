@@ -40,7 +40,7 @@ func (a *application) stopPairing() {
 	a.pairing = nil
 	a.surface.Hwnd().InvalidateRect(nil, true)
 	a.pair.SetText(tr("Pair mobile"))
-	a.detail.Hwnd().SetWindowText("")
+	a.detail.Hwnd().SetWindowText(tr("Unlock using Windows sign-in."))
 	a.refresh()
 }
 

@@ -195,6 +195,18 @@ func TestHostStopEndsSessionWithoutReconnect(t *testing.T) {
 	}
 }
 
+func TestInterruptedFrameKeepsNetworkError(t *testing.T) {
+	picture := Picture{"hd", 30}
+	_, err := imageFrame(bytes.NewReader([]byte{1}), packet{Type: "frame", Size: 2, Picture: &picture})
+	if !errors.Is(err, ErrLost) {
+		t.Fatal("lost frame classified as", err)
+	}
+	_, err = imageFrame(bytes.NewReader([]byte{1}), packet{Type: "frame", Size: 1, Picture: &picture})
+	if !errors.Is(err, ErrProtocol) {
+		t.Fatal("malformed JPEG must not reconnect", err)
+	}
+}
+
 func TestExtendedPictures(t *testing.T) {
 	if len(Sizes) < 20 || len(modes) != len(Sizes)*len(Rates) {
 		t.Fatal("picture catalog is incomplete")

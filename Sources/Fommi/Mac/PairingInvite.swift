@@ -58,7 +58,9 @@ final class PairingInvite {
                   !model.needsQuitConfirmation else { return }
             let fingerprint = try identity.credentials().fingerprint
             let name = SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Mac"
-            let invitation = try PairingCode(name: name.utf8.count <= 96 ? name : "Mac", kind: .desktop,
+            let validName = name.utf8.count <= 96 && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && name.rangeOfCharacter(from: .controlCharacters) == nil
+            let invitation = try PairingCode(name: validName ? name : "Mac", kind: .desktop,
                                              addresses: addresses, host: fingerprint)
             let server = try Listener(device: identity, loopbackOnly: loopbackOnly, port: PairingCode.port)
             listener = server

@@ -267,7 +267,7 @@ func imageFrame(r io.Reader, p packet) (image.Image, error) {
 	}
 	data := make([]byte, p.Size)
 	if _, err := io.ReadFull(r, data); err != nil {
-		return nil, err
+		return nil, ErrLost
 	}
 	w, h := p.Picture.Box()
 	config, err := jpeg.DecodeConfig(bytes.NewReader(data))

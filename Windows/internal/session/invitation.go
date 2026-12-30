@@ -12,6 +12,8 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -24,6 +26,7 @@ type Invitation struct {
 	Image    image.Image
 	deadline time.Time
 	ticket   [32]byte
+	used     atomic.Bool
 }
 
 func NewInvitation(id Identity, name string, addresses []netip.Addr) (*Invitation, error) {
@@ -73,20 +76,36 @@ func (i *Invitation) Serve(ctx context.Context, l net.Listener, id Identity) err
 	if err != nil {
 		return err
 	}
+	var candidates sync.WaitGroup
+	defer candidates.Wait()
+	slots := make(chan struct{}, 3)
+	completed := make(chan error, 1)
 	ctx, cancel := context.WithDeadline(ctx, i.deadline)
 	defer cancel()
 	defer context.AfterFunc(ctx, func() { l.Close() })()
 	for {
 		raw, err := l.Accept()
 		if err != nil {
-			if ctx.Err() != nil {
+			select {
+			case result := <-completed:
+				return result
+			case <-ctx.Done():
 				return ctx.Err()
+			default:
+				return err
 			}
-			return err
 		}
-		consumed, err := i.redeem(ctx, tls.Server(raw, config))
-		if consumed || ctx.Err() != nil {
-			return err
+		select {
+		case slots <- struct{}{}:
+			candidates.Go(func() {
+				defer func() { <-slots }()
+				if consumed, result := i.redeem(ctx, tls.Server(raw, config)); consumed {
+					completed <- result
+					l.Close()
+				}
+			})
+		default:
+			raw.Close()
 		}
 	}
 }
@@ -102,7 +121,7 @@ func (i *Invitation) redeem(ctx context.Context, conn *tls.Conn) (bool, error) {
 	}
 	p, err := read(conn)
 	if err != nil || p.Type != "pair" || subtle.ConstantTimeCompare(p.Ticket, i.ticket[:]) != 1 ||
-		ctx.Err() != nil || !time.Now().Before(i.deadline) {
+		ctx.Err() != nil || !time.Now().Before(i.deadline) || !i.used.CompareAndSwap(false, true) {
 		return false, ErrDenied
 	}
 	return true, send(conn, packet{Type: "paired"}, nil)

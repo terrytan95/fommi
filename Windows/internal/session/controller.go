@@ -6,6 +6,7 @@ import (
 	"errors"
 	"image"
 	"net"
+	"slices"
 	"sync"
 	"time"
 )
@@ -194,8 +195,8 @@ func (c *Controller) exchange(parent context.Context, conn *tls.Conn, address st
 		if header.Type != "frame" || header.Picture == nil {
 			return ErrProtocol
 		}
-		choice, ok := requested.choose(choices)
-		if !ok || choice != *header.Picture {
+		choice, ok := requested.choose([]Picture{*header.Picture})
+		if !ok || !slices.Contains(choices, choice) {
 			return ErrProtocol
 		}
 		img, err := imageFrame(conn, header)

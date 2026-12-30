@@ -270,7 +270,7 @@ struct MacSettings: View {
                         .disabled(model.needsQuitConfirmation || model.host.accepting || model.startingHost)
                     Spacer()
                     Button(model.demo ? L("Exit Demo") : L("Open Demo")) { app.toggleDemo() }
-                        .disabled(!model.demo && (model.needsQuitConfirmation || model.host.accepting || model.startingHost))
+                        .disabled(!model.canToggleDemo || model.startingHost)
                 }.controlSize(.large)
                 Text(L("Demo uses a separate, temporary library. Its sample desktops cannot control a computer."))
                     .foregroundStyle(.secondary)
