@@ -196,6 +196,7 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
         dismissPopover()
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
+        model.windowPresented = true
         if fromStatusItem { NSApp.activate() }
     }
 
@@ -260,9 +261,19 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
         if model?.panel == .pairingCode { model.panel = nil }
     }
 
-    func windowWillClose(_ notification: Notification) { hideCode(); model.session.blur() }
-    func windowWillMiniaturize(_ notification: Notification) { hideCode() }
-    func applicationWillHide(_ notification: Notification) { hideCode() }
+    private func concealWindow() {
+        hideCode()
+        model.windowPresented = false
+        model.tailnet.clear()
+    }
+
+    func windowWillClose(_ notification: Notification) { concealWindow(); model.session.blur() }
+    func windowWillMiniaturize(_ notification: Notification) { concealWindow() }
+    func windowDidDeminiaturize(_ notification: Notification) { model.windowPresented = !NSApp.isHidden }
+    func applicationWillHide(_ notification: Notification) { concealWindow() }
+    func applicationDidUnhide(_ notification: Notification) {
+        model.windowPresented = window.isVisible && !window.isMiniaturized
+    }
     func applicationDidResignActive(_ notification: Notification) { model?.session.blur() }
     func applicationDidBecomeActive(_ notification: Notification) { model?.recheck() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

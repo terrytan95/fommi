@@ -125,6 +125,54 @@ private actor TestDirectory: TailnetSecrets {
     #expect(removed && restored.binding == nil && restored.snapshot == nil)
 }
 
+@MainActor @Test func tailnetFollowsTheAppKitWindowAndSidebar() throws {
+    let suite = "dev.terrytan.Fommi.window." + UUID().uuidString
+    let store = try #require(UserDefaults(suiteName: suite))
+    defer { store.removePersistentDomain(forName: suite) }
+    let model = Workspace(storage: store)
+    model.endSetup()
+    let page = TailnetPage(model: model)
+    for destination in [SectionID.recent, .settings, .favorites] {
+        model.navigate(destination)
+        #expect(!page.visible)
+        model.navigate(.tailscale)
+        #expect(page.visible)
+        model.windowPresented = false
+        #expect(!page.visible)
+        model.windowPresented = true
+        #expect(page.visible)
+    }
+}
+
+@MainActor @Test func tailnetReturnDuringRefreshReloadsTheDirectory() async throws {
+    let suite = "dev.terrytan.Fommi.return." + UUID().uuidString
+    let store = try #require(UserDefaults(suiteName: suite))
+    defer { store.removePersistentDomain(forName: suite) }
+    let fake = TestDirectory()
+    let original = TailnetDirectory(store: store, secrets: fake, read: { try await fake.load($0) })
+    await original.bind()
+    let devices = try #require(original.snapshot?.devices)
+    let (started, signal) = AsyncStream.makeStream(of: Void.self)
+    let (resume, finish) = AsyncStream.makeStream(of: Void.self)
+    let directory = TailnetDirectory(store: store, secrets: fake, read: { credential in
+        let result = try await fake.load(credential)
+        signal.finish()
+        for await _ in resume {}
+        return result
+    })
+    let first = Task { await directory.refresh() }
+    for await _ in started {}
+    directory.clear()
+    #expect(directory.busy && directory.snapshot == nil)
+    // Re-enter before the previous page's read has returned to the main actor.
+    Task { @MainActor in finish.finish() }
+    await directory.refresh()
+    await first.value
+    #expect(await fake.reads == 3)
+    #expect(directory.snapshot?.devices == devices)
+    #expect(directory.error == nil && !directory.busy)
+}
+
 @MainActor @Test func tailnetRefreshRejectsOtherAccountsAndNeverAutoConnects() async throws {
     let suite = "dev.terrytan.Fommi.directory." + UUID().uuidString
     let storage = try #require(UserDefaults(suiteName: suite))

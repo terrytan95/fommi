@@ -4,7 +4,19 @@ struct TailnetPage: View {
     let model: Workspace
     private var directory: TailnetDirectory { model.tailnet }
     @Environment(\.colorScheme) private var scheme
+    #if os(iOS)
     @Environment(\.scenePhase) private var phase
+    #endif
+
+    var visible: Bool {
+        guard !model.demo, model.section == .tailscale else { return false }
+        #if os(macOS)
+        // NSHostingView has no SwiftUI scene to drive scenePhase.
+        return model.windowPresented
+        #else
+        return phase != .background
+        #endif
+    }
     @Environment(\.accessibilityReduceTransparency) private var solid
     @State private var clientID = ""
     @State private var secret = ""
@@ -21,7 +33,9 @@ struct TailnetPage: View {
                     Label("Tailscale", systemImage: "network")
                         .font(.system(.title, design: .rounded, weight: .bold))
                     Spacer()
-                    if directory.busy { ProgressView().controlSize(.small) }
+                    if directory.busy && (directory.snapshot != nil || directory.binding == nil) {
+                        ProgressView().controlSize(.small)
+                    }
                     if directory.binding != nil {
                         Button { run { await directory.refresh() } } label: {
                             Label(L("Refresh devices"), systemImage: "arrow.clockwise")
@@ -36,7 +50,14 @@ struct TailnetPage: View {
                 if directory.binding == nil {
                     signIn
                 } else {
-                    if let snapshot = directory.snapshot { devices(snapshot) }
+                    if let snapshot = directory.snapshot {
+                        devices(snapshot)
+                    } else if directory.busy {
+                        ProgressView(L("Loading devices…")).accessibilityIdentifier("tailnet.loading")
+                    } else {
+                        Button(L("Try again")) { run { await directory.refresh() } }
+                            .accessibilityIdentifier("tailnet.retry")
+                    }
                     Button(L("Unlink Tailscale"), role: .destructive) { confirmUnlink = true }
                         .disabled(directory.busy).accessibilityIdentifier("tailnet.unlink")
                 }
@@ -46,10 +67,9 @@ struct TailnetPage: View {
         }
         .background(Mist())
         .tint(accent)
-        .task(id: model.section == .tailscale && phase != .background) {
-            guard model.section == .tailscale, phase != .background, !model.demo else { leave(); return }
-            await operation?.value
-            if !Task.isCancelled && directory.binding != nil { run { await directory.refresh() } }
+        .task(id: visible) {
+            guard visible else { leave(); return }
+            await directory.refresh()
         }
         .onDisappear { leave() }
         .alert(L("Unlink Tailscale?"), isPresented: $confirmUnlink) {
@@ -71,6 +91,7 @@ struct TailnetPage: View {
 
     private func leave() {
         operation?.cancel()
+        clientID = ""
         secret = ""
         query = ""
         directory.clear()

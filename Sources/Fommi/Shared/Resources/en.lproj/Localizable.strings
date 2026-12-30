@@ -400,6 +400,7 @@
 "Waiting for iCloud Keychain. On the Mac, choose Settings → Pair a mobile device → Apple Account. Use the same account and network." = "Waiting for iCloud Keychain. On the Mac, choose Settings → Pair a mobile device → Apple Account. Use the same account and network.";
 "Waiting for one USB device. Choose Pair with a Mac → USB cable on it. Unlock it and review any system trust request." = "Waiting for one USB device. Choose Pair with a Mac → USB cable on it. Unlock it and review any system trust request.";
 "This computer already has eight addresses. Remove an unused address and try again." = "This computer already has eight addresses. Remove an unused address and try again.";
+"Loading devices…" = "Loading devices…";
 "Refresh devices" = "Refresh devices";
 "Unlink Tailscale" = "Unlink Tailscale";
 "Unlink Tailscale?" = "Unlink Tailscale?";

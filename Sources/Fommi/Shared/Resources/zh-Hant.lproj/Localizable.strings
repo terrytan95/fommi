@@ -400,6 +400,7 @@
 "Waiting for iCloud Keychain. On the Mac, choose Settings → Pair a mobile device → Apple Account. Use the same account and network." = "正在等待 iCloud 鑰匙圈同步。請在 Mac 上選擇「設定 → 配對手機或平板 → Apple 帳號」，並使用相同的帳號與網路。";
 "Waiting for one USB device. Choose Pair with a Mac → USB cable on it. Unlock it and review any system trust request." = "正在等待一台 USB 裝置。請解鎖手機或平板，查看系統的信任提示，然後選擇「與 Mac 配對 → USB 連接線」。";
 "This computer already has eight addresses. Remove an unused address and try again." = "這台電腦已有八個位址。請移除一個不用的位址後再試一次。";
+"Loading devices…" = "正在載入裝置…";
 "Refresh devices" = "重新整理裝置";
 "Unlink Tailscale" = "解除 Tailscale 綁定";
 "Unlink Tailscale?" = "解除 Tailscale 綁定？";

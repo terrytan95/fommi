@@ -75,6 +75,7 @@ final class TailnetDirectory {
         generation += 1
         snapshot = nil
         outcomes = [:]
+        error = nil
     }
 
     func unlink() async {
@@ -133,11 +134,18 @@ final class TailnetDirectory {
     }
 
     func refresh() async {
-        guard binding != nil, !busy else { return }
+        if busy {
+            // A replacement page can arrive before the previous operation has unwound.
+            let entry = generation
+            for await pending in Observations({ self.busy }) {
+                if !pending { break }
+            }
+            guard entry == generation, snapshot == nil, error == nil else { return }
+        }
+        guard !Task.isCancelled, binding != nil, !busy else { return }
         busy = true
         defer { busy = false }
         clear()
-        error = nil
         let page = generation
         do {
             let result = try await current()
@@ -186,7 +194,8 @@ final class TailnetDirectory {
             }
             outcomes[node.id] = nil
             let result = try await check(address, record.flatMap { pins[$0.id] })
-            guard !Task.isCancelled, model.canUseDirectory, snapshot?.devices.contains(node) == true else { return }
+            guard generation == page, !Task.isCancelled, model.canUseDirectory,
+                  snapshot?.devices.contains(node) == true else { return }
             _ = try model.tailnetMatch(node, pins: pins, peer: result.peer)
             outcomes[node.id] = .available(result)
         } catch let issue as Problem {
