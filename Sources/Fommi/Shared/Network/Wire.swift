@@ -19,6 +19,8 @@ struct Packet: Codable, Sendable {
     var profile: String?
     var ticket: Data?
     var cable: CableOffer?
+    var desktopOptions: DesktopOptions?
+    var editingText: Bool?
 
     // Compact profile keeps the offer within 8 KiB and readable by older controllers.
     static func offer(_ capabilities: PictureCapabilities) -> Packet {
@@ -56,6 +58,12 @@ struct Packet: Codable, Sendable {
               packet.validSize else { throw Problem.incompatible }
         return packet
     }
+}
+
+// Optional pull hints for the Mac host. Only an approved controller can request either.
+struct DesktopOptions: Codable, Equatable, Sendable {
+    let keyboardForText: Bool
+    let fillWindows: Bool
 }
 
 struct RemoteInput: Codable, Equatable, Sendable {

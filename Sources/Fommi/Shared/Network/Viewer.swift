@@ -19,6 +19,19 @@ extension Workspace {
         current.start()
     }
 
+    @discardableResult
+    func sendControlKeys(_ events: [RemoteInput]) -> Bool {
+        guard !demo, canvas, session.canControl, let viewer, !events.isEmpty,
+              events.allSatisfy(\.valid) else { return false }
+        session.blur()
+        session.focus()
+        defer { session.blur() }
+        for event in events {
+            guard viewer.send(event) else { return false }
+        }
+        return true
+    }
+
     func applyPicture(_ requested: Picture) {
         if demo { applyDemoPicture(requested); return }
         guard let token = session.key, session.picture.requestID == nil else { return }
@@ -164,6 +177,8 @@ final class Viewer {
                 }
                 let first = model.session.receive(image, token: token, identityVerified: confirmed,
                                                   inputAllowed: grant)
+                model.session.updateTextFocus(model.controls.keyboardForText && packet.editingText == true,
+                                              token: token)
                 if let id = pending.id {
                     model.session.resolvePicture(id, for: token, result: applied)
                     meter = FrameMeter()
@@ -201,14 +216,20 @@ final class Viewer {
         let picture = model.session.picture
         outstanding = (picture.requested, picture.requestID)
         link?.arm(for: .seconds(3), problem: .lost)
-        link?.send(Packet(type: .pull, picture: picture.requested))
+        let settings = model.controls
+        let request = model.canvas && model.session.canControl && (settings.keyboardForText || settings.fillWindows)
+            ? DesktopOptions(keyboardForText: settings.keyboardForText, fillWindows: settings.fillWindows) : nil
+        link?.send(Packet(type: .pull, picture: picture.requested, desktopOptions: request))
     }
 
-    func send(_ event: RemoteInput) {
+    // This reports local queue admission only. The peer can still reject input.
+    @discardableResult
+    func send(_ event: RemoteInput) -> Bool {
         guard let model = active, confirmed, grant == true, streaming, model.canvas,
-              model.session.focused, model.session.canControl,
-              model.session.media.current(at: .now) != nil, event.valid else { return }
-        link?.send(Packet(type: .input, input: event))
+              model.session.focused, model.session.canControl, let link,
+              model.session.media.current(at: .now) != nil, event.valid else { return false }
+        link.send(Packet(type: .input, input: event))
+        return link.closed == nil
     }
 
     func release() {

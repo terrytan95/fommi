@@ -11,8 +11,14 @@ args=(-project "$project" -scheme "$scheme" -configuration Debug -derivedDataPat
 xcodebuild "${args[@]}" -destination 'generic/platform=iOS Simulator' build-for-testing
 app=.build/mobile/DerivedData/Build/Products/Debug-iphonesimulator/Fommi.app
 key=UIApplicationSceneManifest.UIApplicationSupportsMultipleScenes
-[[ "$(plutil -extract "$key" raw -expect bool "$app/Info.plist")" == false ]] || {
-    echo "The controller must have a single workspace for its session and local library." >&2
+[[ "$(plutil -extract "$key" raw -expect bool "$app/Info.plist")" == true ]] || {
+    echo "The controller needs a separate presentation scene for an external display." >&2
+    exit 1
+}
+role=UIWindowSceneSessionRoleExternalDisplayNonInteractive
+delegate="UIApplicationSceneManifest.UISceneConfigurations.$role.0.UISceneDelegateClassName"
+[[ "$(plutil -extract "$delegate" raw -expect string "$app/Info.plist")" == Fommi.ExternalDisplayDelegate ]] || {
+    echo "External displays must use the presentation-only delegate." >&2
     exit 1
 }
 if [[ "$#" -eq 0 ]]; then

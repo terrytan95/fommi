@@ -1,2 +1,4 @@
 "NSLocalNetworkUsageDescription" = "连接到你选择的电脑。共享前请先核对两台设备的身份。";
+"NSMicrophoneUsageDescription" = "用于在本机听写草稿。只有点按「发送」后，Fommi 才会发送文字。";
+"NSSpeechRecognitionUsageDescription" = "使用设备端语音识别，将语音转为可编辑的文字。";
 "NSCameraUsageDescription" = "扫描你选择的电脑上显示的配对二维码。";

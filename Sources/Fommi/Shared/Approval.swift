@@ -29,7 +29,7 @@ struct PairingCard: View {
                 }
                 .padding().background(Color.mintLeaf.opacity(0.12), in: .rect(cornerRadius: 16))
                 if incoming {
-                    Text(L("The guest can see everything on the main display. Control also permits keyboard and pointer input until you stop sharing."))
+                    Text(L("The guest sees the main display. Control also permits typing, pointer input, text field focus detection and fitting windows to this display."))
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 } else if let address = model.endpoint {
                     Label(address, systemImage: "network").font(.callout).lineLimit(2)
@@ -87,6 +87,7 @@ struct PairingCard: View {
 struct RemoteKeyboard: View {
     let model: Workspace
     @State private var text = ""
+    @FocusState private var typing: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -97,6 +98,7 @@ struct RemoteKeyboard: View {
                     .textFieldStyle(.roundedBorder)
                     .autocorrectionDisabled()
                     .privacySensitive()
+                    .focused($typing)
                 HStack {
                     ForEach([(40, "↩", L("Return key")), (43, "⇥", L("Tab key")),
                              (42, "⌫", L("Backspace")), (41, "Esc", L("Escape key"))], id: \.0) { key in
@@ -104,8 +106,7 @@ struct RemoteKeyboard: View {
                     }
                     Spacer()
                     Button(L("Send")) {
-                        send([RemoteInput(kind: .text, text: text)])
-                        text = ""
+                        if model.sendControlKeys([RemoteInput(kind: .text, text: text)]) { text = "" }
                     }.disabled(!RemoteInput(kind: .text, text: text).valid)
                 }
                 HStack {
@@ -120,21 +121,21 @@ struct RemoteKeyboard: View {
             }
             Button(L("Done")) { model.panel = nil }
         }
-        .onAppear { model.session.blur() }
+        .onAppear {
+            model.session.blur()
+            #if os(iOS)
+            typing = true
+            #endif
+        }
+        #if os(iOS)
+        .onChange(of: model.session.editingText) { _, active in
+            if !active && model.automaticKeyboard && text.isEmpty { model.panel = nil }
+        }
+        #endif
         .onDisappear { text = ""; model.session.blur() }
     }
 
     private func sendKey(_ code: Int, modifier: Int? = nil) {
-        var events = [RemoteInput]()
-        if let modifier { events.append(.init(kind: .keyDown, code: modifier)) }
-        events += [.init(kind: .keyDown, code: code), .init(kind: .keyUp, code: code)]
-        if let modifier { events.append(.init(kind: .keyUp, code: modifier)) }
-        send(events)
-    }
-
-    private func send(_ inputs: [RemoteInput]) {
-        model.session.focus()
-        for input in inputs { model.viewer?.send(input) }
-        model.session.blur()
+        model.sendControlKeys(RemoteInput.chord(code, modifiers: modifier.map { [$0] } ?? []))
     }
 }

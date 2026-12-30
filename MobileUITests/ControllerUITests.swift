@@ -83,6 +83,13 @@ final class ControllerUITests: XCTestCase {
         connect.tap()
         _ = button("session.disconnect")
         capture("04-Canvas")
+        XCTAssertFalse(app.buttons["session.voice"].exists)
+        button("session.controls").tap()
+        _ = button("controls.direct")
+        button("controls.trackpad").tap()
+        XCTAssertTrue(button("controls.trackpad").isSelected)
+        capture("04a-Touch-Controls")
+        button("controls.done").tap()
         button("session.picture").tap()
         XCTAssertTrue(app.staticTexts["session.picture.heading"].waitForExistence(timeout: 5))
         for id in ["picture.resolution.label", "picture.rate.label"] {
@@ -106,6 +113,18 @@ final class ControllerUITests: XCTestCase {
         button("Settings").tap()
         button("settings.appearance").tap()
         button("Dark").tap()
+        button("settings.controls").tap()
+        XCTAssertTrue(button("controls.trackpad").isSelected)
+        capture("06a-Controls-Dark")
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("Pinch\n")
+        button("controls.app").tap()
+        XCTAssertTrue(button("controls.app").isSelected)
+        XCTAssertFalse(app.buttons["controls.direct"].exists)
+        capture("06b-Pinch")
+        button("controls.done").tap()
         for (choice, expected, name) in [
             ("简体中文", "默认画质设置", "07-Settings-Hans"),
             ("繁體中文", "預設畫質設定", "08-Settings-Hant"),
@@ -119,5 +138,9 @@ final class ControllerUITests: XCTestCase {
         button("settings.demo").tap()
         _ = button("empty.add")
         XCTAssertFalse(app.buttons["featured.connect.mini"].exists)
+        button("Settings").tap()
+        button("settings.controls").tap()
+        XCTAssertTrue(button("controls.direct").isSelected)
+        button("controls.done").tap()
     }
 }

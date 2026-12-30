@@ -22,10 +22,16 @@ final class TestDesktop: HostDesktop {
     var captures = 0
     var stall = false
     var approvals = 0
+    var options: [DesktopOptions] = []
+    var editing = false
     var events = [RemoteInput]()
     var held = HeldInput()
 
     func begin() { approvals += 1 }
+    func updateControls(_ value: DesktopOptions) -> Bool? {
+        options.append(value)
+        return value.keyboardForText ? editing : nil
+    }
     func capture(_ settings: Fommi.Picture) async throws -> Data {
         captures += 1
         if stall { try await Task.sleep(for: .seconds(8)) }
@@ -92,6 +98,48 @@ private final class LocalPair {
         client.viewer?.confirm(verification.id)
         try await waitFor { self.client.canvas || self.client.session.problem != nil }
         #expect(client.canvas && client.session.canControl == control)
+    }
+}
+
+@MainActor @Test func controlOptionsRequireConsentAndAnOpenCanvas() async throws {
+    for control in [false, true] {
+        let pair = try LocalPair()
+        defer { pair.finish() }
+        pair.client.controls.fillWindows = true
+        pair.client.controls.keyboardForText = true
+        pair.screen.editing = true
+        try await pair.start()
+        #expect(pair.screen.options.isEmpty)
+        try await pair.grant(control: control)
+        try await waitFor { pair.screen.captures >= 4 }
+        if !control {
+            #expect(pair.screen.options.isEmpty && !pair.client.session.editingText)
+            #expect(!pair.client.sendControlKeys(RemoteInput.chord(41)))
+            #expect(pair.screen.events.isEmpty)
+            continue
+        }
+        try await waitFor { pair.client.session.editingText }
+        #expect(pair.screen.options.last == DesktopOptions(keyboardForText: true, fillWindows: true))
+        pair.screen.editing = false
+        try await waitFor { !pair.client.session.editingText }
+        #expect(!pair.client.sendControlKeys([.init(kind: .text, text: "")] + RemoteInput.chord(41)))
+        #expect(pair.client.sendControlKeys(RemoteInput.chord(41)))
+        try await waitFor { pair.screen.events.count == 2 }
+        #expect(pair.screen.events == RemoteInput.chord(41))
+        pair.client.navigate(.all)
+        #expect(!pair.client.sendControlKeys(RemoteInput.chord(41)))
+        let before = pair.screen.captures
+        try await waitFor { pair.screen.captures > before + 2 }
+        let count = pair.screen.options.count
+        try await waitFor { pair.screen.captures > before + 4 }
+        #expect(pair.screen.options.count == count)
+        pair.client.openSession()
+        pair.screen.editing = true
+        try await waitFor { pair.client.session.editingText }
+        pair.screen.inputAllowed = false
+        pair.service.permissionChanged()
+        try await waitFor { pair.client.session.target == nil }
+        #expect(!pair.client.session.editingText && !pair.client.session.canControl)
     }
 }
 

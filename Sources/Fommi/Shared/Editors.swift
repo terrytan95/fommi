@@ -239,6 +239,9 @@ struct SessionCanvas: View {
                 if model.session.phase == .connected, let frame = model.session.media.current(at: .now) {
                     let viewport = Viewport(size: proxy.size,
                                             pixels: .init(width: frame.width, height: frame.height))
+                    #if os(iOS)
+                    MobileFrame(model: model, frame: frame, size: viewport.bounds.size)
+                    #else
                     Image(decorative: frame, scale: 1)
                         .resizable()
                         .frame(width: viewport.bounds.width, height: viewport.bounds.height)
@@ -248,6 +251,7 @@ struct SessionCanvas: View {
                                 RemoteSurface(model: model)
                             }
                         }
+                    #endif
                 } else {
                     VStack(spacing: 12) {
                         Image(systemName: "display.trianglebadge.exclamationmark").font(.largeTitle)

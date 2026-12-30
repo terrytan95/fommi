@@ -21,6 +21,7 @@ final class MacDesktop: HostDesktop {
     private var scope: Scope?
     private var filter: SCContentFilter?
     private var pointer = MacInput()
+    private var controls = WindowControls()
     private var generation = UUID()
 
     var screenAllowed: Bool {
@@ -32,6 +33,11 @@ final class MacDesktop: HostDesktop {
     func begin() {
         scope = Scope()
         generation = UUID()
+    }
+
+    func updateControls(_ options: DesktopOptions) -> Bool? {
+        guard let scope, screenAllowed, inputAllowed else { return nil }
+        return controls.apply(options, bounds: scope.bounds)
     }
 
     func capture(_ settings: Picture) async throws -> Data {
@@ -70,6 +76,7 @@ final class MacDesktop: HostDesktop {
         release()
         generation = UUID()
         filter = nil
+        controls = WindowControls()
         scope = nil
     }
 }
