@@ -60,6 +60,12 @@ func tailnetReadsInstalledClientWithoutPrintingPersonalData() async throws {
     let localCount = result.devices.filter(\.isLocal).count
     #expect(localCount == 1)
     print("Local Tailscale devices including self:", result.devices.count)
+    await #expect(throws: CancellationError.self) {
+        try await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            _ = try await TailnetClient.directory()
+        }.value
+    }
 }
 
 private actor TestDirectory: TailnetSecrets {
@@ -145,10 +151,30 @@ private actor TestDirectory: TailnetSecrets {
     #expect(attempts == 1 && dir.fresh(desktop)?.control == true)
     #expect(dir.fresh(desktop, at: .now + .seconds(31)) == nil)
     #expect(model.library.computers.isEmpty && model.pins.isEmpty && model.session.target == nil)
+    let saved = Computer(name: "Saved", addresses: ["fd7a:115c:a1e0:0:0:0:0:5"], kind: .pc)
+    model.library.computers.append(saved)
+    try await model.pairingStore.remember(certificate, for: saved.id)
+    let other = try DeviceIdentity().credentials().fingerprint
+    await dir.act(on: desktop, in: model, connect: false) { address, expected in
+        #expect(address == "100.65.0.2")
+        #expect(expected == certificate)
+        return HostAvailability(peer: other, control: true, expires: .now + .seconds(30))
+    }
+    #expect(model.pins[saved.id] == certificate)
+    #expect(dir.fresh(desktop) == nil)
+    guard case .failed(.changedPeer) = dir.outcomes[desktop.id] else {
+        Issue.record("A previously pinned IPv6 route must protect the preferred IPv4 route")
+        return
+    }
+    await dir.act(on: desktop, in: model, connect: false) { _, expected in
+        #expect(expected == certificate)
+        return HostAvailability(peer: certificate, control: true, expires: .now + .seconds(30))
+    }
+    #expect(dir.fresh(desktop) != nil)
     await fake.changeAccount()
     await dir.act(on: desktop, in: model, connect: true, check: check)
     #expect(dir.snapshot == nil && dir.error == .changed && dir.fresh(desktop) == nil)
-    #expect(model.library.computers.isEmpty && attempts == 1 && model.session.target == nil)
+    #expect(model.library.computers == [saved] && attempts == 1 && model.session.target == nil)
 }
 
 @Test func tailnetStatusPacketsCannotCarryInputOrMedia() throws {

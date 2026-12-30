@@ -176,6 +176,7 @@ final class TailnetDirectory {
             snapshot = latest
             let pins = try await model.pairingStore.pins()
             guard generation == page, !Task.isCancelled, model.canUseDirectory else { return }
+            model.pins = pins
             let record = try model.tailnetMatch(node, pins: pins, peer: connect ? previous?.peer : nil)
             if connect, let previous {
                 guard previous.expires > .now else { outcomes[node.id] = nil; return }
@@ -202,7 +203,8 @@ extension Workspace {
 
     func tailnetMatch(_ node: TailnetDevice, pins: [UUID: Fingerprint], peer: Fingerprint?) throws -> Computer? {
         let matches = library.computers.filter { record in
-            record.addresses.contains(where: node.addresses.contains) || (peer != nil && pins[record.id] == peer)
+            record.addresses.compactMap(TailnetDevice.address).contains(where: node.addresses.contains) ||
+                (peer != nil && pins[record.id] == peer)
         }
         guard matches.count <= 1 else { throw Problem.duplicatePeer }
         if let record = matches.first, let pinned = pins[record.id], let peer, pinned != peer {

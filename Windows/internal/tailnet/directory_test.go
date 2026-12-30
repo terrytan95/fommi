@@ -19,7 +19,7 @@ func TestLocalStatusAndEndpoints(t *testing.T) {
 	for _, n := range d.Nodes {
 		if n.CanCheck() {
 			calls++
-			if n.ID != "peer" || n.Address != "100.64.0.2" {
+			if n.ID != "peer" || n.Address() != "100.64.0.2" || !n.HasAddress("fd7a:115c:a1e0:0:0:0:0:2") || n.HasAddress("127.0.0.1") {
 				t.Fatal("unusable node")
 			}
 		}
@@ -27,7 +27,7 @@ func TestLocalStatusAndEndpoints(t *testing.T) {
 	if calls != 1 {
 		t.Fatal("wrong eligible count")
 	}
-	if endpoint([]string{"127.0.0.1", "::1", "100.100.100.100", "fd7a:115c:a1e0::53", "link.test", "fd7a:115c:a1e0::1%en1", "192.168.0.2"}) != "" {
+	if len(endpoints([]string{"127.0.0.1", "::1", "100.100.100.100", "fd7a:115c:a1e0::53", "link.test", "fd7a:115c:a1e0::1%en1", "192.168.0.2"})) != 0 {
 		t.Fatal("invalid endpoint")
 	}
 	for _, bad := range []string{strings.Replace(sample, "Running", "Stopped", 1), strings.Replace(sample, "\"peer\"", "\"owner\"", 1), `{}`} {

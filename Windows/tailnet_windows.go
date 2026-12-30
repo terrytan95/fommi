@@ -5,9 +5,9 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net/netip"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -81,12 +81,12 @@ func (a *application) saveBinding(b *tailnetBinding) bool {
 	return true
 }
 
-func (a *application) tailnetRecord(address string, peer *session.Fingerprint) (int, error) {
+func (a *application) tailnetRecord(node tailnet.Node, peer *session.Fingerprint) (int, error) {
 	match := -1
 	for i, c := range a.db.Computers {
 		found := c.Pin != nil && peer != nil && *c.Pin == *peer
 		for _, endpoint := range c.Addresses {
-			if endpoint == address {
+			if node.HasAddress(endpoint) {
 				found = true
 			}
 		}
@@ -105,14 +105,14 @@ func (a *application) requestFromTailnet(check tailnetCheck) {
 	if a.outgoing != nil || a.inbound != nil || a.pairing != nil || !time.Now().Before(check.expiry) {
 		return
 	}
-	idx, err := a.tailnetRecord(check.node.Address, &check.peer)
+	idx, err := a.tailnetRecord(check.node, &check.peer)
 	if err != nil {
 		a.status.Hwnd().SetWindowText(problem(err))
 		return
 	}
 	if idx < 0 {
 		idx = len(a.db.Computers)
-		a.db.Computers = append(a.db.Computers, computer{Name: check.node.Name, Addresses: []string{check.node.Address}, Picture: session.Auto()})
+		a.db.Computers = append(a.db.Computers, computer{Name: check.node.Name, Addresses: []string{check.node.Address()}, Picture: session.Auto()})
 		if a.db.save() != nil {
 			a.db.Computers = a.db.Computers[:idx]
 			a.storageError()
@@ -120,7 +120,7 @@ func (a *application) requestFromTailnet(check tailnetCheck) {
 		}
 	}
 	a.reload(idx)
-	a.connectRoute(true, check.node.Address, &check.peer)
+	a.connectRoute(true, check.node.Address(), &check.peer)
 }
 
 func (a *application) showTailnet() {
@@ -217,7 +217,7 @@ func (a *application) showTailnet() {
 			case !n.CanCheck():
 				state = tr("Fommi unconfirmed · Cannot request a session")
 			}
-			table.AddItem(n.Name, n.OS, n.Address, online, state)
+			table.AddItem(n.Name, n.OS, n.Address(), online, state)
 		}
 	}
 	load := func(b tailnetBinding, action string) {
@@ -235,7 +235,7 @@ func (a *application) showTailnet() {
 			if action == "request" && (ready == nil || chosen.ID != ready.node.ID || !time.Now().Before(ready.expiry)) {
 				return
 			}
-			idx, err := a.tailnetRecord(chosen.Address, nil)
+			idx, err := a.tailnetRecord(chosen, nil)
 			if err != nil {
 				info.Hwnd().SetWindowText(problem(err))
 				return
@@ -259,21 +259,16 @@ func (a *application) showTailnet() {
 			var probeErr error
 			if err == nil && action != "load" {
 				for i, n := range d.Nodes {
-					if n.ID == chosen.ID && n.Address == chosen.Address && n.OS == chosen.OS && n.CanCheck() {
+					if n.ID == chosen.ID && n.Name == chosen.Name && n.OS == chosen.OS && slices.Equal(n.Addresses, chosen.Addresses) && n.CanCheck() {
 						index = i
 					}
 				}
 				if index < 0 {
 					err = tailnet.ErrUnavailable
 				} else if action == "check" {
-					ip, parseErr := netip.ParseAddr(chosen.Address)
-					if parseErr != nil {
-						err = tailnet.ErrUnavailable
-					} else {
-						answer.node = chosen
-						answer.peer, answer.control, probeErr = session.Availability(ctx, ip, session.Port, pin)
-						answer.expiry = time.Now().Add(30 * time.Second)
-					}
+					answer.node = chosen
+					answer.peer, answer.control, probeErr = session.Availability(ctx, chosen.Addresses[0], session.Port, pin)
+					answer.expiry = time.Now().Add(30 * time.Second)
 				}
 			}
 			a.onUI(ctx, func() {
@@ -314,7 +309,7 @@ func (a *application) showTailnet() {
 				table.Item(index).Select(true).EnsureVisible()
 				state := tr("Fommi unconfirmed · Cannot request a session")
 				if probeErr == nil {
-					_, probeErr = a.tailnetRecord(chosen.Address, &answer.peer)
+					_, probeErr = a.tailnetRecord(chosen, &answer.peer)
 				}
 				if probeErr == nil {
 					ready = &answer

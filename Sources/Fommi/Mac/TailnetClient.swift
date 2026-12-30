@@ -24,32 +24,37 @@ enum TailnetClient {
         _ = try await NSWorkspace.shared.openApplication(at: appURL, configuration: .init())
     }
 
-    static func directory() async throws -> TailnetSnapshot {
-        try await Task.detached(priority: .userInitiated) {
-            let process = Process()
-            process.executableURL = try verifiedExecutable()
-            process.arguments = ["status", "--json"]
-            process.environment = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin", "TAILSCALE_BE_CLI": "1"]
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = FileHandle.nullDevice
-            process.standardInput = FileHandle.nullDevice
-            try process.run()
-            let stop = DispatchWorkItem { if process.isRunning { process.terminate() } }
-            DispatchQueue.global().asyncAfter(deadline: .now() + 8, execute: stop)
-            defer {
-                stop.cancel()
-                if process.isRunning { process.terminate() }
-                try? pipe.fileHandleForReading.close()
-            }
+    @concurrent static func directory() async throws -> TailnetSnapshot {
+        try Task.checkCancellation()
+        let process = Process()
+        process.executableURL = try verifiedExecutable()
+        process.arguments = ["status", "--json"]
+        process.environment = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin", "TAILSCALE_BE_CLI": "1"]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        process.standardInput = FileHandle.nullDevice
+        try Task.checkCancellation()
+        try process.run()
+        let stop = DispatchWorkItem { if process.isRunning { process.terminate() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 8, execute: stop)
+        defer {
+            stop.cancel()
+            if process.isRunning { process.terminate() }
+            try? pipe.fileHandleForReading.close()
+        }
+        return try await withTaskCancellationHandler {
             var data = Data()
             while let chunk = try pipe.fileHandleForReading.read(upToCount: 65_536), !chunk.isEmpty {
                 guard data.count + chunk.count <= 16_777_216 else { throw TailnetError.invalid }
                 data.append(chunk)
             }
             process.waitUntilExit()
+            try Task.checkCancellation()
             guard process.terminationStatus == 0 else { throw TailnetError.signedOut }
             return try TailnetSnapshot.client(data)
-        }.value
+        } onCancel: {
+            if process.isRunning { process.terminate() }
+        }
     }
 }

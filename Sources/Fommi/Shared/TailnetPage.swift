@@ -159,9 +159,11 @@ struct TailnetPage: View {
         } else {
             LazyVStack(spacing: 11) {
                 ForEach(filtered) { node in
-                    TimelineView(.periodic(from: .now, by: 2)) { _ in
-                        row(node)
-                    }
+                    if directory.fresh(node) != nil {
+                        TimelineView(.periodic(from: .now, by: 2)) { _ in
+                            row(node)
+                        }
+                    } else { row(node) }
                 }
             }
         }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -72,6 +73,22 @@ func mustStat(t *testing.T, name string) os.FileInfo {
 		t.Fatal(err)
 	}
 	return info
+}
+
+func TestTailnetMatchesAllPinnedAddresses(t *testing.T) {
+	pin, other := session.Fingerprint{1}, session.Fingerprint{2}
+	node := tailnet.Node{Addresses: []netip.Addr{netip.MustParseAddr("100.64.0.2"), netip.MustParseAddr("fd7a:115c:a1e0::2")}}
+	a := &application{db: &vault{Computers: []computer{{Addresses: []string{"fd7a:115c:a1e0:0:0:0:0:2"}, Pin: &pin}}}}
+	if i, err := a.tailnetRecord(node, nil); i != 0 || err != nil {
+		t.Fatal("missed the saved IPv6 pin")
+	}
+	if _, err := a.tailnetRecord(node, &other); err != session.ErrChanged {
+		t.Fatal("accepted changed identity on preferred IPv4 address")
+	}
+	a.db.Computers = append(a.db.Computers, computer{Addresses: []string{node.Address()}})
+	if _, err := a.tailnetRecord(node, &pin); err != session.ErrChanged {
+		t.Fatal("ambiguous addresses")
+	}
 }
 
 func TestWindowsKeyboardAndCandidates(t *testing.T) {

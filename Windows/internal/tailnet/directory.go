@@ -29,13 +29,26 @@ type Directory struct {
 	Nodes            []Node
 }
 type Node struct {
-	ID, Name, OS, Address string
-	Online, Authorized    *bool
-	Self                  bool
+	ID, Name, OS       string
+	Addresses          []netip.Addr
+	Online, Authorized *bool
+	Self               bool
+}
+
+func (n Node) Address() string {
+	if len(n.Addresses) == 0 {
+		return ""
+	}
+	return n.Addresses[0].String()
+}
+
+func (n Node) HasAddress(address string) bool {
+	ip, err := netip.ParseAddr(address)
+	return err == nil && slices.Contains(n.Addresses, ip)
 }
 
 func (n Node) CanCheck() bool {
-	return !n.Self && n.Address != "" && (n.Online == nil || *n.Online) &&
+	return !n.Self && len(n.Addresses) != 0 && (n.Online == nil || *n.Online) &&
 		(n.Authorized == nil || *n.Authorized) && n.Desktop()
 }
 
@@ -50,21 +63,20 @@ func (n Node) Desktop() bool {
 var v4 = netip.MustParsePrefix("100.64.0.0/10")
 var v6 = netip.MustParsePrefix("fd7a:115c:a1e0::/48")
 
-func endpoint(addresses []string) string {
-	fallback := ""
+func endpoints(addresses []string) []netip.Addr {
+	var result []netip.Addr
 	for _, address := range addresses {
 		ip, err := netip.ParseAddr(address)
 		if err != nil || ip.Zone() != "" {
 			continue
 		}
-		if v4.Contains(ip) && ip.String() != "100.100.100.100" {
-			return ip.String()
-		}
-		if v6.Contains(ip) && ip.String() != "fd7a:115c:a1e0::53" && fallback == "" {
-			fallback = ip.String()
+		if v4.Contains(ip) && ip.String() != "100.100.100.100" || v6.Contains(ip) && ip.String() != "fd7a:115c:a1e0::53" {
+			result = append(result, ip)
 		}
 	}
-	return fallback
+	// IPv4 sorts first. Retain IPv6 for matching existing pins, not a second connection.
+	slices.SortFunc(result, netip.Addr.Compare)
+	return slices.Compact(result)
 }
 
 func label(s string) string {
@@ -134,7 +146,7 @@ func Local(data []byte) (Directory, error) {
 		if name == "" {
 			name = strings.TrimSuffix(p.DNSName, ".")
 		}
-		d.Nodes = append(d.Nodes, Node{ID: p.ID, Name: name, OS: p.OS, Address: endpoint(p.TailscaleIPs), Online: p.Online, Self: self})
+		d.Nodes = append(d.Nodes, Node{ID: p.ID, Name: name, OS: p.OS, Addresses: endpoints(p.TailscaleIPs), Online: p.Online, Self: self})
 	}
 	add(status.Self, true)
 	for _, p := range status.Peer {
@@ -166,7 +178,7 @@ func api(data []byte, id string) (Directory, error) {
 		if v.Hostname == "" {
 			v.Hostname = strings.TrimSuffix(v.Name, ".")
 		}
-		d.Nodes = append(d.Nodes, Node{ID: v.NodeID, Name: v.Hostname, OS: v.OS, Address: endpoint(v.Addresses), Online: v.ConnectedToControl, Authorized: v.Authorized})
+		d.Nodes = append(d.Nodes, Node{ID: v.NodeID, Name: v.Hostname, OS: v.OS, Addresses: endpoints(v.Addresses), Online: v.ConnectedToControl, Authorized: v.Authorized})
 	}
 	if err := d.finish(); err != nil {
 		return Directory{}, err
