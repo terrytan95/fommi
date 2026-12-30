@@ -38,27 +38,72 @@ enum MacPermissions {
         return url
     }
 
-    @MainActor static func open(_ capability: Capability) -> Bool {
-        let suffix: String
-        switch capability {
-        case .screen: suffix = "?Privacy_ScreenCapture"
-        case .input where ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 27:
-            suffix = "?Privacy_Accessibility"
-        default: suffix = ""
+    enum Feedback {
+        case settings, manual, verify
+
+        var message: String {
+            switch self {
+            case .settings:
+                L("In System Settings, select Fommi or use + to add it. Return here and click Check again.")
+            case .manual:
+                L("Open System Settings manually and follow the path above.")
+            case .verify:
+                L("Access is still unverified. If no prompt appears, open System Settings and select Fommi.")
+            }
         }
-        let settings = "x-apple.systempreferences:com.apple.preference.security"
-        if let link = URL(string: settings + suffix), NSWorkspace.shared.open(link) { return true }
-        guard let system = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.systempreferences")
-        else { return false }
-        return NSWorkspace.shared.open(system)
+    }
+
+    @MainActor static func prompt(_ capability: Capability) -> Bool {
+        switch capability {
+        case .input: CGRequestPostEventAccess()
+        case .screen: CGRequestScreenCaptureAccess()
+        case .monitor, .localNetwork: false
+        }
+    }
+
+    static func settingsURL(_ capability: Capability) -> URL? {
+        let pane: String
+        switch capability {
+        // The URL identifier is independent of the pane's displayed name.
+        case .input: pane = "Privacy_Accessibility"
+        case .screen: pane = "Privacy_ScreenCapture"
+        case .monitor, .localNetwork: return nil
+        }
+        return URL(string: "x-apple.systempreferences:com.apple.preference.security?" + pane)
+    }
+
+    @MainActor static func open(_ capability: Capability) -> Feedback {
+        if let url = settingsURL(capability), NSWorkspace.shared.open(url) { return .settings }
+        if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.systempreferences") {
+            NSWorkspace.shared.open(app)
+        }
+        return .manual
+    }
+
+    @MainActor static func afterPrompt(_ capability: Capability) -> Feedback {
+        // Leave a system dialog or another app in front. Screen capture has its own consent flow.
+        guard capability == .input, NSApp?.isActive == true, NSApp.modalWindow == nil else { return .verify }
+        return open(capability)
     }
 }
 
 extension Workspace {
-    func recheck(_ capability: Capability? = nil) {
+    func requestAccess(_ capability: Capability,
+                       prompt: @MainActor (Capability) -> Bool = { MacPermissions.prompt($0) },
+                       check: (Capability) -> Access = MacPermissions.preflight,
+                       fallback: @MainActor (Capability) -> MacPermissions.Feedback = { MacPermissions.afterPrompt($0) }
+    ) -> MacPermissions.Feedback? {
+        guard !demo, library.roles.permissions.contains(capability) else { return nil }
+        let accepted = prompt(capability)
+        recheck(capability, using: check)
+        guard host.permissions[capability] != .available else { return nil }
+        return accepted ? .verify : fallback(capability)
+    }
+
+    func recheck(_ capability: Capability? = nil, using check: (Capability) -> Access = MacPermissions.preflight) {
         guard !demo else { return }
         for item in capability.map({ [$0] }) ?? library.roles.permissions {
-            host.permissions[item] = MacPermissions.preflight(item)
+            host.permissions[item] = check(item)
         }
         service?.permissionChanged()
     }

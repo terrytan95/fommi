@@ -79,3 +79,29 @@ import Testing
     #expect(FommiApp.popoverBehavior(original, preview: false) == retained.union(.canJoinAllSpaces))
     #expect(FommiApp.popoverBehavior([], preview: false) == .canJoinAllSpaces)
 }
+
+@MainActor @Test func quickListAndPeekUseActiveWindowGlass() throws {
+    let model = Workspace(demoAt: .now)
+    let app = FommiApp()
+    func background(in view: NSView) -> NSVisualEffectView? {
+        if let glass = view as? NSVisualEffectView, glass.material == .popover { return glass }
+        for child in view.subviews {
+            if let glass = background(in: child) { return glass }
+        }
+        return nil
+    }
+    for connected in [false, true] {
+        if connected { model.connect(model.library.favorites[0]) }
+        #expect(model.session.established == connected)
+        let root = NSHostingView(rootView: QuickPanel(model: model, app: app))
+        root.frame = NSRect(x: 0, y: 0, width: 348, height: 580)
+        root.layoutSubtreeIfNeeded()
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+            #expect(background(in: root) == nil)
+            continue
+        }
+        let glass = try #require(background(in: root))
+        #expect(glass.blendingMode == .behindWindow)
+        #expect(glass.state == .active)
+    }
+}

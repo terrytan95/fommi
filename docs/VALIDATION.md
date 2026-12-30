@@ -2,6 +2,12 @@
 
 These local results apply to the attended-session branch. [Hardware checklist](DEVICE-CHECKS.md) · [Eight combinations](ROADMAP.md). The earlier sections below document the original interface build.
 
+## Mac permission feedback and menu material
+
+The original request action discarded the system response and could leave the same unverified label on screen. A regression test replayed this outcome without making a system request. It also checks that a positive response alone cannot approve access, that an unavailable settings destination offers instructions and that Demo and controller-only workspaces perform no permission requests.
+
+The previous quick list had an opaque gradient. Native view checks now find an active behind-window popover material in both the quick list and the session preview. With Reduce Transparency enabled the fallback is opaque. The checks do not change the system setting. A real prompt, the actual settings destination and a change in permission scope need verification by the device owner.
+
 ## Build 3
 
 [The first Mac CI build](https://github.com/terrytan95/fommi/actions/runs/52658804568) hit the same Swift 6.3.3 IR generation crash as the earlier picture setter. Pass an explicit closure when binding the login toggle to an actor-isolated method. The 6.4.2 local build did not expose this compiler defect.

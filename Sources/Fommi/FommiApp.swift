@@ -204,6 +204,7 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
         // A Demo preview belongs to its window. A status click belongs to the menu bar.
         let popover = NSPopover()
         popover.behavior = .transient
+        popover.hasFullSizeContent = true
         popover.delegate = self
         self.popover = popover
         previewFromWindow = view === window.contentView
