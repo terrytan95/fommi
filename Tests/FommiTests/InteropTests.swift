@@ -161,6 +161,7 @@ func swiftAndWindowsEngineInteroperateWithSixDigits() async throws {
         try await waitFor { model.incoming != nil || !viewer.isRunning }
         let request = try #require(model.incoming)
         #expect(request.requestingTrust && desktop.approvals == 0)
+        #expect(request.deviceName == "Studio PC")
         service.reply(request.id, allowControl: true, trust: true)
     }
     try await waitFor { !viewer.isRunning && model.host.guests.isEmpty }

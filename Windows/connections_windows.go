@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -106,6 +107,24 @@ func (a *application) connectTarget(idx int, record computer, retry bool, addres
 	a.outgoing = attempt
 	a.status.Hwnd().SetWindowText(tr("Connecting…"))
 	a.refresh()
+	if trust {
+		controller.DeviceName, _ = os.Hostname()
+		controller.WaitingForTrust = func(peer session.Comparison, name string) {
+			a.onUI(ctx, func() {
+				if a.outgoing != attempt {
+					return
+				}
+				if name != "" {
+					a.status.Hwnd().SetWindowText(tr("Waiting for the host…") + "  ·  " + name)
+					return
+				}
+				// A 0.0.15 host still asks the owner to compare both fingerprints.
+				a.status.Hwnd().SetWindowText(tr("Controller") + "  ·  " + peer.Controller.String())
+				a.detail.Hwnd().SetWindowText(tr("Host") + "  ·  " + peer.Host.String())
+				attempt.showingPins = true
+			})
+		}
+	}
 	if code != "" {
 		controller.CheckCodePeer = func(pin session.Fingerprint) error {
 			err := error(session.ErrIdentity)
@@ -114,11 +133,6 @@ func (a *application) connectTarget(idx int, record computer, retry bool, addres
 					return
 				}
 				idx, record, err = matchCodePeer(a.db.Computers, address, pin)
-				if err == nil && trust {
-					a.status.Hwnd().SetWindowText(tr("Controller") + "  ·  " + identity.Fingerprint().String())
-					a.detail.Hwnd().SetWindowText(tr("Host") + "  ·  " + pin.String())
-					attempt.showingPins = true
-				}
 				if err == nil && !controller.SetPicture(record.Picture) {
 					err = session.ErrPicture
 				}
@@ -366,7 +380,7 @@ func (a *application) handleGuest(socket net.Conn) {
 			case out := <-answer:
 				return out
 			}
-		}, access, func(request context.Context, peer session.Comparison, action session.TrustAction) bool {
+		}, access, func(request context.Context, peer session.Comparison, action session.TrustAction, deviceName string) bool {
 			allowed := false
 			return a.onUI(request, func() {
 				valid := func() bool {
@@ -378,7 +392,11 @@ func (a *application) handleGuest(socket net.Conn) {
 				known := slices.Contains(a.db.Trusted, peer)
 				switch action {
 				case session.AskTrust:
-					if !a.ask(tr("Trust this device?"), tr("This device can see and control the screen without asking again while sharing is on. Revoke access in Trusted devices.")+"\n\n"+comparisonText(peer)) || !valid() {
+					details := deviceName
+					if details == "" {
+						details = comparisonText(peer)
+					}
+					if !a.ask(tr("Trust this device?"), details+"\n\n"+tr("This device can see and control the screen without asking again while sharing is on. Revoke access in Trusted devices.")) || !valid() {
 						return
 					}
 					allowed = true

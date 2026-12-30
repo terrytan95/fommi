@@ -378,7 +378,10 @@ func TestTrustRequiresCodeApprovalAndExactIdentities(t *testing.T) {
 					return Decline
 				}, func(_ context.Context, _ Comparison, enroll bool) (string, func() bool) {
 					return "003456", func() bool { return byCode && enroll }
-				}, func(_ context.Context, peer Comparison, action TrustAction) bool {
+				}, func(_ context.Context, peer Comparison, action TrustAction, name string) bool {
+					if (action == AskTrust && name != "Studio 电脑") || (action != AskTrust && name != "") {
+						t.Error("unexpected device label")
+					}
 					switch action {
 					case CheckTrust:
 						if byCode || screen.begin {
@@ -409,7 +412,7 @@ func TestTrustRequiresCodeApprovalAndExactIdentities(t *testing.T) {
 				}, screen)
 			}()
 			frames := 0
-			c := Controller{RequestTrust: byCode, Approve: func(context.Context, Comparison, string) bool {
+			c := Controller{RequestTrust: byCode, DeviceName: "Studio 电脑", Approve: func(context.Context, Comparison, string) bool {
 				if pass || byCode {
 					t.Error("unexpected local comparison")
 				}
@@ -436,5 +439,21 @@ func TestTrustRequiresCodeApprovalAndExactIdentities(t *testing.T) {
 				t.Fatal("saved after refusal")
 			}
 		})
+	}
+}
+
+func TestTrustDeviceNameScope(t *testing.T) {
+	for _, name := range []string{"", " ", "a\nb", "a\u202eb", "a\u2028b", "a\x00b", string(bytes.Repeat([]byte("家"), 33))} {
+		if validDeviceName(name) {
+			t.Error("accepted unsafe device label")
+		}
+	}
+	if !(packet{Type: "codeProof", Ticket: []byte{1}, DeviceName: "Studio PC"}).validSize() {
+		t.Error("rejected valid label")
+	}
+	for _, p := range []packet{{Type: "codeReply", Ticket: []byte{1}, AcceptsDeviceName: true}, {Type: "hello", DeviceName: "PC"}, {Type: "grant", DeviceName: "PC"}} {
+		if p.validSize() {
+			t.Error("accepted name outside trust negotiation")
+		}
 	}
 }

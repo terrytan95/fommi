@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"slices"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 )
@@ -149,15 +150,17 @@ func (i Input) Valid() bool {
 }
 
 type packet struct {
-	Trust   bool      `json:"trust,omitempty"`
-	Ticket  []byte    `json:"ticket,omitempty"`
-	Profile string    `json:"profile,omitempty"`
-	Type    string    `json:"type"`
-	Choices []Picture `json:"choices,omitempty"`
-	Picture *Picture  `json:"picture,omitempty"`
-	Control *bool     `json:"control,omitempty"`
-	Input   *Input    `json:"input,omitempty"`
-	Size    int       `json:"size,omitempty"`
+	AcceptsDeviceName bool      `json:"acceptsDeviceName,omitempty"`
+	DeviceName        string    `json:"deviceName,omitempty"`
+	Trust             bool      `json:"trust,omitempty"`
+	Ticket            []byte    `json:"ticket,omitempty"`
+	Profile           string    `json:"profile,omitempty"`
+	Type              string    `json:"type"`
+	Choices           []Picture `json:"choices,omitempty"`
+	Picture           *Picture  `json:"picture,omitempty"`
+	Control           *bool     `json:"control,omitempty"`
+	Input             *Input    `json:"input,omitempty"`
+	Size              int       `json:"size,omitempty"`
 }
 
 func (h packet) pictureOffer() ([]Picture, error) {
@@ -185,7 +188,26 @@ func (h packet) pictureOffer() ([]Picture, error) {
 	return h.Choices, nil
 }
 
+// The name is untrusted display text, never part of a saved identity.
+func validDeviceName(name string) bool {
+	if len(name) == 0 || len(name) > 96 || !utf8.ValidString(name) || strings.TrimSpace(name) != name {
+		return false
+	}
+	for _, r := range name {
+		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
+			return false
+		}
+	}
+	return true
+}
+
 func (h packet) validSize() bool {
+	if h.AcceptsDeviceName && (h.Type != "codeReply" || !h.Trust) {
+		return false
+	}
+	if h.DeviceName != "" && (h.Type != "codeProof" || !validDeviceName(h.DeviceName)) {
+		return false
+	}
 	if h.Trust && h.Type != "hello" && h.Type != "offer" && h.Type != "codeStart" && h.Type != "codeReply" {
 		return false
 	}

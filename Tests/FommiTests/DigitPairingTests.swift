@@ -208,6 +208,8 @@ import Testing
         try await waitFor { host.incoming != nil && client.trustChallenge != nil }
         let request = try #require(host.incoming)
         #expect(request.requestingTrust && request.controller == client.trustChallenge?.controller)
+        #expect(request.deviceName == PairDigits.localDeviceName)
+        #expect(request.deviceName == client.trustChallenge?.deviceName)
         #expect(host.controlCode == nil && desktop.approvals == 0 && desktop.captures == 0)
         service.reply(UUID(), allowControl: true, trust: true)
         #expect(store.devices.isEmpty)
@@ -266,4 +268,21 @@ import Testing
     store.failWrites = false
     host.revokeTrust(nil)
     #expect(store.devices.isEmpty)
+}
+
+@Test func trustedDeviceNamesStayInTheirProtocolScope() throws {
+    let proof = Data([0x01])
+    let name = "Studio 的 Mac mini"
+    let valid = Packet(type: .codeProof, ticket: proof, deviceName: name)
+    let encoded = try valid.encode()
+    #expect(try Packet.parse(Data(encoded.dropFirst(4))).deviceName == name)
+    for value in ["", " ", "A\nB", "a\u{202E}b", "a\u{2028}b", "a\0b", String(repeating: "家", count: 33)] {
+        #expect(!PairDigits.validName(value))
+        let packet = Packet(type: .codeProof, ticket: proof, deviceName: value)
+        #expect(throws: Problem.incompatible) { _ = try packet.encode() }
+    }
+    for packet in [Packet(type: .codeReply, ticket: proof, acceptsDeviceName: true),
+                   Packet(type: .hello, deviceName: name), Packet(type: .grant, deviceName: name)] {
+        #expect(throws: Problem.incompatible) { _ = try packet.encode() }
+    }
 }

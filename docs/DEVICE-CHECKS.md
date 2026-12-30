@@ -56,7 +56,7 @@ Use a dedicated desktop and test data. Keep real codes, device names and address
 ## Trusted devices
 
 1. Use two disposable identities with Fommi 0.0.15 or newer. Check that **This session only** is selected on each new code sheet. Choose **Long-term trust**, enter a valid code and decline on the host. Confirm no picture, input or new trust record. Repeat against a 0.0.14 host and check the upgrade guidance.
-2. Repeat on matching builds. Compare fingerprints and approve on the host. Restart both apps, unlock the host and explicitly allow sharing. Connect from the saved computer list without retyping a code. Check that another device still needs approval.
+2. Repeat on matching 0.0.16 builds. Confirm the requesting device name appears without a fingerprint checkbox, then approve on the host. Repeat with a 0.0.15 peer and check the legacy fingerprint prompt on both devices. Restart both apps, unlock the host and explicitly allow sharing. Connect from the saved computer list without retyping a code. Check that another device still needs approval.
 3. Revoke the active controller, verify that sharing with it ends and confirm that reconnecting now needs approval. Repeat with **Revoke all**. Check lock, missing input access and sharing off separately. Verify local persistence after relaunch on each OS.
 
 ## Mobile control preferences

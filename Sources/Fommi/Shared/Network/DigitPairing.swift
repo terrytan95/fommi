@@ -2,6 +2,8 @@ import Foundation
 import Network
 #if os(macOS)
 import FommiCode
+#elseif os(iOS)
+import UIKit
 #endif
 
 extension NWEndpoint {
@@ -17,6 +19,30 @@ extension NWEndpoint {
 
 enum PairDigits {
     static let service = "_fommi-code._tcp"
+
+    // A peer-supplied name is a single display label, never a trust key.
+    static func validName(_ name: String) -> Bool {
+        !name.isEmpty && name.utf8.count <= 96 &&
+            name == name.trimmingCharacters(in: .whitespacesAndNewlines) &&
+            name.unicodeScalars.allSatisfy { scalar in
+                switch scalar.properties.generalCategory {
+                case .control, .format, .lineSeparator, .paragraphSeparator: false
+                default: true
+                }
+            }
+    }
+
+    @MainActor static var localDeviceName: String {
+        #if os(macOS)
+        let name = HostName.local ?? PairingInvite.computerName
+        let fallback = "Mac"
+        #else
+        let name = UIDevice.current.name
+        let fallback = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        #endif
+        let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return validName(label) ? label : fallback
+    }
 
     // A Bonjour connection may otherwise select an unpersistable link-local IPv6
     // address even when the same host also advertises a private IPv4 address.
@@ -194,7 +220,8 @@ extension Workspace {
             let proof = try await exchange.finish(challenge)
             try Task.checkCancellation()
             guard panel == .computer(nil), !proof.isEmpty else { throw Problem.cancelled }
-            channel.send(Packet(type: .codeProof, ticket: proof))
+            let deviceName = trust && reply.acceptsDeviceName == true ? PairDigits.localDeviceName : nil
+            channel.send(Packet(type: .codeProof, ticket: proof, deviceName: deviceName))
             let offer = try await channel.read()
             guard let choices = offer.pictureOffer, VideoDecoder.preferred.supports(offer.video ?? .jpeg),
                   choices.supports(library.computer(id)?.picture ?? library.defaults) else {
@@ -202,7 +229,7 @@ extension Workspace {
             }
             if trust {
                 try Task.checkCancellation()
-                trustChallenge = comparison
+                trustChallenge = Comparison(host: host, controller: client, deviceName: deviceName)
                 channel.arm(for: .seconds(65))
             }
             let grant = try await channel.read()
