@@ -419,6 +419,9 @@ private final class LocalPair {
     client.send(.init(type: .pull, picture: Picture()))
     let frame = try await client.read()
     _ = try await client.readImage(frame)
+    let applied = try #require(frame.picture)
+    #expect(offer.video == nil && frame.parameters == nil)
+    #expect(offer.choices?.contains(applied) == true)
     client.send(.init(type: .input, input: RemoteInput(kind: .keyDown, code: 4)))
     try await waitFor { pair.host.host.guests.isEmpty }
     #expect(pair.screen.events.isEmpty && pair.screen.held.keys.isEmpty)

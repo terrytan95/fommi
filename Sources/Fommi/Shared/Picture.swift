@@ -55,7 +55,7 @@ struct PictureCapabilities: Equatable {
     }
 
     // These are bounding boxes and pacing limits, not promises about delivered FPS.
-    // Keep the original five wire choices intact for older controllers.
+    // Auto replies must stay within the original five choices for older controllers.
     static let basicModes = [
         Picture(resolution: .fullHD, rate: .thirty), Picture(resolution: .fullHD, rate: .fifteen),
         Picture(resolution: .hd, rate: .thirty), Picture(resolution: .hd, rate: .fifteen),
@@ -64,14 +64,21 @@ struct PictureCapabilities: Equatable {
     static let legacy = Self(pairs: Set(basicModes))
     private static let preferred: [Picture] = {
         let sizes = [Picture.Resolution.fullHD] + Picture.Resolution.allCases.filter { $0 != .auto && $0 != .fullHD }
-        let rates = [Picture.Rate.thirty] + Picture.Rate.allCases.filter { $0 != .auto && $0 != .thirty && $0 != .sixty }
-        return sizes.map { Picture(resolution: $0, rate: .sixty) } + basicModes + sizes.flatMap { size in
+        let rates = [Picture.Rate.thirty] + Picture.Rate.allCases.filter { $0 != .auto && $0 != .thirty }
+        return basicModes + sizes.flatMap { size in
             rates.map { Picture(resolution: size, rate: $0) }.filter { !legacy.pairs.contains($0) }
         }
     }()
     static let jpeg = Self(pairs: Set(preferred))
     static let unknown = Self(pairs: [])
     static let demo = jpeg
+
+    // Ask explicitly so a host does not need to guess which catalog the viewer understood.
+    func controllerRequest(_ target: Picture) -> Picture {
+        guard target.rate == .auto else { return target }
+        let sixty = Picture(resolution: target.resolution, rate: .sixty)
+        return supports(sixty) ? sixty : target
+    }
 
     func select(_ target: Picture) -> Picture? {
         if target.rate != .auto && target.resolution != .auto { return pairs.contains(target) ? target : nil }
@@ -157,11 +164,7 @@ struct MobilePictureTarget {
     private var fast = 0
 
     func request(_ preference: Picture, choices: PictureCapabilities, viewport: CGSize?, aspect: CGFloat) -> Picture {
-        var result = preference
-        if result.rate == .auto {
-            let sixty = Picture(resolution: result.resolution, rate: .sixty)
-            if choices.supports(sixty) { result = sixty }
-        }
+        let result = choices.controllerRequest(preference)
         guard preference.resolution == .auto, let viewport,
               viewport.width > 0, viewport.height > 0, aspect > 0 else { return result }
         let longEdge = max(viewport.width, viewport.height)

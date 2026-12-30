@@ -263,7 +263,8 @@ final class Workspace {
             }
             _ = session.receive(frame, token: key, identityVerified: true, inputAllowed: false)
         }
-        session.resolvePicture(request, for: key, result: PictureCapabilities.demo.select(value))
+        let choices = PictureCapabilities.demo
+        session.resolvePicture(request, for: key, result: choices.select(choices.controllerRequest(value)))
     }
 
     func confirmSwitch(to id: UUID) {

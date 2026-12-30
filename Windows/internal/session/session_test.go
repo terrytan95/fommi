@@ -110,6 +110,9 @@ func TestAttended(t *testing.T) {
 					t.Error("wrong dimensions")
 				}
 				if frames == 1 {
+					if frame.Applied != (Picture{"fullHD", 60}) || c.picture() != Auto() {
+						t.Error("controller did not preserve Auto while requesting 60 fps")
+					}
 					if c.Input(Input{Kind: "text", Text: "你好"}) != (mode == "control") {
 						t.Error("wrong input policy")
 					}
@@ -207,6 +210,17 @@ func TestInterruptedFrameKeepsNetworkError(t *testing.T) {
 	}
 }
 
+func TestLegacyAutoRequestUsesOriginalOffer(t *testing.T) {
+	for _, size := range []string{"auto", "hd", "fullHD", "qhd"} {
+		request := Picture{size, 0}
+		got, ok := request.choose(modes)
+		want, offered := request.choose(basicModes)
+		if !ok || !offered || got != want {
+			t.Fatalf("legacy request %v received %v, want %v", request, got, want)
+		}
+	}
+}
+
 func TestExtendedPictures(t *testing.T) {
 	if len(Sizes) < 20 || len(modes) != len(Sizes)*len(Rates) {
 		t.Fatal("picture catalog is incomplete")
@@ -235,7 +249,7 @@ func TestExtendedPictures(t *testing.T) {
 		{Picture{"hd", 0}, modes, Picture{"hd", 60}},
 		{Picture{"auto", 15}, modes, Picture{"fullHD", 15}},
 	} {
-		if got, ok := c.target.choose(c.available); !ok || got != c.want {
+		if got, ok := c.target.controllerRequest(c.available).choose(c.available); !ok || got != c.want {
 			t.Fatalf("selected %v instead of %v", got, c.want)
 		}
 	}
