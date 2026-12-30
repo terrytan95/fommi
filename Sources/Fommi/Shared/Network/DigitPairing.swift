@@ -116,14 +116,14 @@ struct CodeGrant {
 extension Workspace {
     // An advertisement only locates a candidate. Validate the code on this very TLS
     // connection, including both certificate identities, before saving or streaming.
-    func joinWithCode(_ digits: String, address: String, nearby: NWEndpoint? = nil,
+    func joinWithCode(_ digits: String, address: String, nearby: NWEndpoint? = nil, trust: Bool = false,
                       port: UInt16 = Packet.port) async throws {
         guard PairDigits.valid(digits) else { throw Problem.invalidCode }
         guard !demo, !pairingByCode, session.target == nil, panel == .computer(nil) else { throw Problem.busy }
         guard !storageError else { throw Problem.secureStore }
         guard library.roles.controller else { throw Problem.chooseController }
         pairingByCode = true
-        defer { pairingByCode = false }
+        defer { pairingByCode = false; trustChallenge = nil }
         let device = try await pairingStore.identity()
         let known = try await pairingStore.pins()
         let client = try device.credentials().fingerprint
@@ -187,9 +187,10 @@ extension Workspace {
             let start = try await exchange.begin(digits, peers: comparison)
             try Task.checkCancellation()
             guard panel == .computer(nil) else { throw Problem.cancelled }
-            channel.send(Packet(type: .codeStart, ticket: start, video: VideoDecoder.preferred))
+            channel.send(Packet(type: .codeStart, ticket: start, trust: trust ? true : nil, video: VideoDecoder.preferred))
             let reply = try await channel.read()
             guard reply.type == .codeReply, let challenge = reply.ticket else { throw Problem.invalidCode }
+            guard (reply.trust == true) == trust else { throw Problem.incompatible }
             let proof = try await exchange.finish(challenge)
             try Task.checkCancellation()
             guard panel == .computer(nil), !proof.isEmpty else { throw Problem.cancelled }
@@ -198,6 +199,11 @@ extension Workspace {
             guard let choices = offer.pictureOffer, VideoDecoder.preferred.supports(offer.video ?? .jpeg),
                   choices.supports(library.computer(id)?.picture ?? library.defaults) else {
                 throw offer.type == .denied ? Problem.invalidCode : Problem.pictureUnsupported
+            }
+            if trust {
+                try Task.checkCancellation()
+                trustChallenge = comparison
+                channel.arm(for: .seconds(65))
             }
             let grant = try await channel.read()
             guard grant.type == .grant, grant.control == true else { throw Problem.refused }

@@ -235,7 +235,7 @@ private struct Welcome: View {
                     DeviceArt(kind: .laptop, width: 110)
                 }.padding(.vertical, 12).accessibilityHidden(true)
                 Text(L("This device is a controller only.")).font(.headline)
-                Text(L("Pair with your Mac, scan a QR code or enter an address. A six-digit code authorizes one control session."))
+                Text(L("Pair with your Mac, scan a QR code or enter an address or pairing code."))
                     .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 Button(L("Continue")) { model.endSetup() }
                     .buttonStyle(PrimaryButton(wide: true)).accessibilityIdentifier("welcome.continue")

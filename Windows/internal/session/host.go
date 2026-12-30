@@ -32,6 +32,21 @@ func Serve(ctx context.Context, socket net.Conn, id Identity,
 
 func ServeWithCode(ctx context.Context, socket net.Conn, id Identity,
 	approve func(context.Context, Comparison) Grant, access CodeAccess, desktop Desktop) error {
+	return ServeWithTrust(ctx, socket, id, approve, access, nil, desktop)
+}
+
+type TrustAction uint8
+
+const (
+	CheckTrust TrustAction = iota
+	AskTrust
+	SaveTrust
+)
+
+type TrustPolicy func(ctx context.Context, peer Comparison, action TrustAction) bool
+
+func ServeWithTrust(ctx context.Context, socket net.Conn, id Identity,
+	approve func(context.Context, Comparison) Grant, access CodeAccess, trust TrustPolicy, desktop Desktop) error {
 	defer socket.Close()
 	config, err := id.config(true, nil)
 	if err != nil {
@@ -78,6 +93,9 @@ func ServeWithCode(ctx context.Context, socket net.Conn, id Identity,
 	}
 	byCode := h.Type == "codeStart"
 	if byCode {
+		if h.Trust && trust == nil {
+			return ErrDenied
+		}
 		if err := verifyCode(ctx, conn, comparison, h, access); err != nil {
 			send(conn, packet{Type: "denied"}, nil)
 			return ErrDenied
@@ -86,16 +104,21 @@ func ServeWithCode(ctx context.Context, socket net.Conn, id Identity,
 		return ErrProtocol
 	}
 	until := time.Now().Add(time.Minute)
-	if byCode {
+	if byCode && !h.Trust {
 		until = time.Now().Add(5 * time.Second)
 	}
+	returning := !byCode && h.Trust && trust != nil && trust(ctx, comparison, CheckTrust)
 	conn.SetDeadline(until)
-	if err = send(conn, packet{Type: "offer", Choices: basicModes, Profile: "jpeg-2"}, nil); err != nil {
+	if err = send(conn, packet{Type: "offer", Choices: basicModes, Profile: "jpeg-2", Trust: returning}, nil); err != nil {
 		return err
 	}
 	request, stop := context.WithDeadline(ctx, until)
 	grant := Control
-	if !byCode {
+	if byCode && h.Trust {
+		if !trust(request, comparison, AskTrust) {
+			grant = Decline
+		}
+	} else if !byCode && !returning {
 		grant = approve(request, comparison)
 	}
 	approved := request.Err() == nil && (grant == ViewOnly || grant == Control)
@@ -161,6 +184,12 @@ func ServeWithCode(ctx context.Context, socket net.Conn, id Identity,
 					return err
 				}
 				continue
+			}
+			// A controller can leave while the owner is reading the prompt.
+			// Require a live first request on the same stream before saving.
+			if last.IsZero() && byCode && h.Trust && !trust(ctx, comparison, SaveTrust) {
+				send(conn, packet{Type: "denied"}, nil)
+				return ErrDenied
 			}
 			if pause := time.Until(last.Add(time.Second / time.Duration(setting.Rate))); pause > 0 {
 				select {

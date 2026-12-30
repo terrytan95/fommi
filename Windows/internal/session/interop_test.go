@@ -32,6 +32,7 @@ func TestApplePeer(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	trust := os.Getenv("FOMMI_TEST_TRUST") == "1"
 	switch role {
 	case "invite":
 		listener, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -75,11 +76,11 @@ func TestApplePeer(t *testing.T) {
 		}
 		var access CodeAccess
 		if role == "codeHost" {
-			access = func(_ context.Context, c Comparison) (string, func() bool) {
+			access = func(_ context.Context, c Comparison, _ bool) (string, func() bool) {
 				return "001204", func() bool { return c.Controller == expected }
 			}
 		}
-		err = ServeWithCode(ctx, raw, id, func(_ context.Context, c Comparison) Grant {
+		err = ServeWithTrust(ctx, raw, id, func(_ context.Context, c Comparison) Grant {
 			if role == "codeHost" {
 				t.Error("code triggered a manual prompt")
 			}
@@ -87,7 +88,9 @@ func TestApplePeer(t *testing.T) {
 				return Decline
 			}
 			return Control
-		}, access, screen)
+		}, access, func(_ context.Context, peer Comparison, action TrustAction) bool {
+			return trust && action != CheckTrust && peer.Controller == expected
+		}, screen)
 		if !screen.closed || !screen.captured {
 			t.Fatalf("server %v", err)
 		}
@@ -103,7 +106,7 @@ func TestApplePeer(t *testing.T) {
 			t.Fatal("availability from Swift host", err)
 		}
 		frames := 0
-		c := &Controller{Approve: func(_ context.Context, c Comparison, _ string) bool { return c.Host == expected }}
+		c := &Controller{RequestTrust: trust, Approve: func(_ context.Context, c Comparison, _ string) bool { return c.Host == expected }}
 		c.SetPicture(Picture{"hd", 15})
 		c.Display = func(f Frame) {
 			frames++

@@ -69,12 +69,12 @@ actor DeviceKeychain: PairingStore {
     private let identityKey = "tls-identity-v1"
     private let pinsKey = "controller-pins-v1"
 
-    private func query(_ key: String) -> [CFString: Any] {
+    private nonisolated func query(_ key: String) -> [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: "dev.terrytan.Fommi.pairing",
          kSecAttrAccount: key, kSecAttrSynchronizable: false]
     }
 
-    private func load<T: Decodable>(_ key: String) throws -> T? {
+    fileprivate nonisolated func load<T: Decodable>(_ key: String) throws -> T? {
         var request = query(key)
         request[kSecReturnData] = true
         request[kSecMatchLimit] = kSecMatchLimitOne
@@ -86,7 +86,7 @@ actor DeviceKeychain: PairingStore {
         return value
     }
 
-    private func save<T: Encodable>(_ value: T, key: String, replace: Bool) throws {
+    fileprivate nonisolated func save<T: Encodable>(_ value: T, key: String, replace: Bool) throws {
         var attributes = query(key)
         let data = try JSONEncoder().encode(value)
         attributes[kSecValueData] = data
@@ -140,3 +140,29 @@ actor DeviceKeychain: PairingStore {
         try save(current, key: pinsKey, replace: true)
     }
 }
+
+#if os(macOS)
+struct TrustedDevice: Codable, Equatable {
+    let host: Fingerprint
+    let controller: Fingerprint
+}
+
+// Inbound authority is separate from controller pins. Serialize changes with admission and revocation.
+@MainActor protocol HostTrustStore {
+    func readTrust() throws -> [TrustedDevice]
+    func writeTrust(_ devices: [TrustedDevice]) throws
+}
+
+@MainActor struct KeychainTrustStore: HostTrustStore {
+    func readTrust() throws -> [TrustedDevice] {
+        let devices: [TrustedDevice] = try DeviceKeychain.shared.load("host-trust-v1") ?? []
+        guard devices.allSatisfy({ $0.host.bytes.count == 32 && $0.controller.bytes.count == 32 &&
+                                   $0.host != $0.controller }) else { throw Problem.secureStore }
+        return devices
+    }
+
+    func writeTrust(_ devices: [TrustedDevice]) throws {
+        try DeviceKeychain.shared.save(devices, key: "host-trust-v1", replace: true)
+    }
+}
+#endif

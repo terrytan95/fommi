@@ -81,10 +81,12 @@ struct CodeEntry: View {
     @State private var manual = false
     @State private var address = ""
     @State private var code = ""
+    @State private var trust = false
     @State private var issue: String?
     private struct Attempt: Equatable {
         let address: String
         let service: NWEndpoint?
+        let trust: Bool
     }
     @State private var attempt: Attempt?
     @FocusState private var focused: Bool
@@ -108,8 +110,13 @@ struct CodeEntry: View {
         return discovery.hosts.count == 1 ? discovery.hosts.first : nil
     }
 
+    private var explanation: String {
+        trust ? L("Approve once on the computer to reconnect without asking while sharing is on.") :
+            L("Enter the six-digit code shown on your computer to control it for one session.")
+    }
+
     var body: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 14) {
             #if os(macOS)
             HStack(spacing: 22) {
                 PairTickets().frame(width: 194)
@@ -146,7 +153,7 @@ struct CodeEntry: View {
                 Text(L("Pair a computer"))
                     .font(.system(compact ? .title2 : .largeTitle, design: .rounded, weight: .bold))
                     .accessibilityAddTraits(.isHeader)
-                Text(L("Enter the six-digit code shown on your computer to control it for one session."))
+                Text(explanation)
                     .font(.body).foregroundStyle(.primary.opacity(0.66))
                     .multilineTextAlignment(.center).frame(maxWidth: 348)
                     .fixedSize(horizontal: false, vertical: true)
@@ -193,7 +200,7 @@ struct CodeEntry: View {
             #if os(macOS)
             Text(L("Add computer")).font(.system(.title, design: .rounded, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
-            Text(L("Enter the six digits on the host to start remote control."))
+            Text(explanation)
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             target
             digitInput
@@ -237,6 +244,20 @@ struct CodeEntry: View {
             }
             .padding(.top, compact ? 0 : 6)
             #endif
+            if let challenge = model.trustChallenge {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L("Compare both fingerprints and approve on the computer.")).font(.callout.bold())
+                    Text(L("Host") + "  " + challenge.host.display)
+                    Text(L("Controller") + "  " + challenge.controller.display)
+                }
+                .font(.footnote.monospaced()).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("code.approval")
+            } else {
+                Picker(L("Connection type"), selection: $trust) {
+                    Text(L("This session only")).tag(false)
+                    Text(L("Long-term trust")).tag(true)
+                }.pickerStyle(.segmented).labelsHidden().accessibilityIdentifier("code.mode")
+            }
             if let issue {
                 Text(issue).font(.callout).foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("code.issue")
@@ -347,7 +368,10 @@ struct CodeEntry: View {
         Button {
             focused = false
             issue = nil
-            attempt = Attempt(address: destination ?? "", service: service)
+            #if os(iOS)
+            editingAddress = false
+            #endif
+            attempt = Attempt(address: destination ?? "", service: service, trust: trust)
         } label: {
             Group {
                 if attempt != nil { ProgressView().controlSize(.small) }
@@ -422,10 +446,14 @@ struct CodeEntry: View {
 
     private func join(_ request: Attempt) async {
         do {
-            try await model.joinWithCode(code, address: request.address, nearby: request.service)
+            try await model.joinWithCode(code, address: request.address, nearby: request.service, trust: request.trust)
         } catch {
             guard attempt == request, !Task.isCancelled else { return }
-            issue = (error as? Problem ?? .invalidCode).message
+            if request.trust, error as? Problem == .incompatible {
+                issue = L("Update Fommi on the computer or choose This session only.")
+            } else {
+                issue = (error as? Problem ?? .invalidCode).message
+            }
             code = ""
             attempt = nil
             focused = true

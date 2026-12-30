@@ -149,7 +149,7 @@ func (a *application) showTailnet() {
 	label("Client secret", 272, 89, 107)
 	secret := ui.NewEdit(w, ui.OptsEdit().CtrlStyle(co.ES_PASSWORD|co.ES_AUTOHSCROLL).Position(ui.Dpi(384, 85)).Width(ui.DpiX(261)))
 	link := button("Link device directory", 658, 84, 194)
-	status := label("Select a device to check Fommi. Each session requires approval.", 16, 122, 838)
+	status := label("Select a device to check Fommi. Trusted devices can reconnect without approval.", 16, 122, 838)
 	table := ui.NewListView(w, ui.OptsListView().Position(ui.Dpi(16, 151)).Size(ui.Dpi(836, 256)).
 		CtrlStyle(co.LVS_REPORT|co.LVS_SINGLESEL|co.LVS_NOSORTHEADER|co.LVS_SHOWSELALWAYS).
 		CtrlExStyle(co.LVS_EX_FULLROWSELECT|co.LVS_EX_DOUBLEBUFFER).
@@ -360,7 +360,7 @@ func (a *application) showTailnet() {
 			return
 		}
 		reset()
-		status.Hwnd().SetWindowText(tr("Select a device to check Fommi. Each session requires approval."))
+		status.Hwnd().SetWindowText(tr("Select a device to check Fommi. Trusted devices can reconnect without approval."))
 		info.Hwnd().SetWindowText("")
 		update()
 	})

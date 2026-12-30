@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -133,7 +134,7 @@ func (a *application) build() {
 		}
 		control := ui.NewStatic(w, options)
 		a.translations = append(a.translations, func() {
-			if control == a.status && a.outgoing != nil || control == a.hostStatus && a.inbound != nil || control == a.detail && a.pairing != nil {
+			if control == a.status && a.outgoing != nil || control == a.hostStatus && a.inbound != nil || control == a.detail && (a.pairing != nil || a.outgoing != nil && a.outgoing.showingPins) {
 				return
 			}
 			control.Hwnd().SetWindowText(tr(text))
@@ -185,7 +186,8 @@ func (a *application) build() {
 	a.share = button("Allow requests", 18, 653, 151, a.toggleHost)
 	a.review = button("Review request", 180, 653, 146, a.reviewIncoming)
 	a.stop = button("Stop guest", 337, 653, 120, a.stopGuest)
-	a.hostStatus = label("Sharing off · TCP 49271", 475, 657, 555)
+	a.hostStatus = label("Sharing off · TCP 49271", 475, 657, 380)
+	button("Trusted devices", 865, 653, 162, a.manageTrust)
 	a.login = ui.NewCheckBox(w, ui.OptsCheckBox().Text(tr("Open at sign-in")).Position(ui.Dpi(18, 698)).Size(ui.Dpi(175, 26)).Layout(ui.LAY_HOLD_MOVE))
 	a.login.On().BnClicked(func() { enabled := a.login.IsChecked(); a.loginPreference(&enabled) })
 	a.pair = button("Pair mobile", 205, 694, 155, a.togglePairing)
@@ -421,6 +423,8 @@ func problem(err error) string {
 		return tr("Session ended.")
 	case errors.Is(err, errAddressLimit):
 		return tr("This computer already has eight addresses. Remove one before pairing.")
+	case errors.Is(err, session.ErrTrustUnsupported):
+		return tr("Update Fommi on the computer or choose This session only.")
 	case errors.Is(err, paircode.ErrCode):
 		return tr("Invalid or expired pairing code.")
 	case errors.Is(err, session.ErrChanged):
@@ -492,4 +496,56 @@ func (a *application) changeLanguage() {
 		a.detail.Hwnd().SetWindowText(tr("Scan in Fommi within 2 min. No screen access."))
 	}
 	a.refresh()
+}
+
+func (a *application) manageTrust() {
+	w := ui.NewModal(a.window, ui.OptsModal().Title(tr("Trusted devices")).Size(ui.Dpi(520, 220)))
+	ui.NewStatic(w, ui.OptsStatic().Text(tr("These devices can control this computer without asking while sharing is on.")).Position(ui.Dpi(20, 18)).Size(ui.Dpi(475, 50)))
+	list := ui.NewComboBox(w, ui.OptsComboBox().Position(ui.Dpi(20, 72)).Width(ui.DpiX(475)))
+	remove := ui.NewButton(w, ui.OptsButton().Text(tr("Revoke")).Position(ui.Dpi(20, 143)).Width(ui.DpiX(140)))
+	all := ui.NewButton(w, ui.OptsButton().Text(tr("Revoke all")).Position(ui.Dpi(170, 143)).Width(ui.DpiX(145)))
+	done := ui.NewButton(w, ui.OptsButton().Text(tr("Done")).Position(ui.Dpi(360, 143)).Width(ui.DpiX(135)))
+	var shown []session.Comparison
+	refresh := func() {
+		shown = slices.Clone(a.db.Trusted)
+		list.DeleteAllItems()
+		for _, peer := range shown {
+			list.AddItem(peer.Controller.String())
+		}
+		if len(shown) == 0 {
+			list.AddItem(tr("No trusted devices"))
+		}
+		list.SelectIndex(0)
+		remove.Hwnd().EnableWindow(len(shown) > 0)
+		all.Hwnd().EnableWindow(len(shown) > 0)
+	}
+	revoke := func(every bool) {
+		i := list.SelectedIndex()
+		if i < 0 || i >= len(shown) {
+			return
+		}
+		answer, err := w.Hwnd().MessageBox(tr("Revoke access and end the affected session?"), "Fommi", co.MB_YESNO|co.MB_DEFBUTTON2|co.MB_ICONQUESTION)
+		if err != nil || answer != co.ID_YES {
+			return
+		}
+		next := slices.DeleteFunc(slices.Clone(a.db.Trusted), func(peer session.Comparison) bool {
+			if !every && peer != shown[i] {
+				return false
+			}
+			if a.inbound != nil && a.inbound.compare == peer {
+				a.stopGuest()
+			}
+			return true
+		})
+		if a.db.replaceTrust(next) != nil {
+			a.stopListening()
+			w.Hwnd().MessageBox(tr("Could not save trust settings."), "Fommi", co.MB_OK|co.MB_ICONERROR)
+		}
+		refresh()
+	}
+	remove.On().BnClicked(func() { revoke(false) })
+	all.On().BnClicked(func() { revoke(true) })
+	done.On().BnClicked(func() { w.Hwnd().PostMessage(co.WM_CLOSE, 0, 0) })
+	w.On().WmCreate(func(ui.WmCreate) int { refresh(); return 0 })
+	w.ShowModal()
 }

@@ -19,6 +19,7 @@ struct Packet: Codable, Sendable {
     var size: Int?
     var profile: String?
     var ticket: Data?
+    var trust: Bool?
     var cable: CableOffer?
     var desktopOptions: DesktopOptions?
     var editingText: Bool?
@@ -68,6 +69,7 @@ struct Packet: Codable, Sendable {
     }
 
     private var validSize: Bool {
+        if let trust, !trust || ![Kind.codeStart, .codeReply, .hello, .offer].contains(type) { return false }
         if type == .codeStart || type == .codeReply || type == .codeProof {
             return (1...1024).contains(ticket?.count ?? 0) && (type == .codeStart || video == nil)
                 && size == nil && input == nil && picture == nil && choices == nil && profile == nil

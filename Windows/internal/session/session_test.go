@@ -87,7 +87,7 @@ func TestCodePeerConflictSpendsNoAttempt(t *testing.T) {
 		done <- ServeWithCode(ctx, raw, host, func(context.Context, Comparison) Grant {
 			t.Error("unexpected manual fallback")
 			return Decline
-		}, func(context.Context, Comparison) (string, func() bool) {
+		}, func(context.Context, Comparison, bool) (string, func() bool) {
 			attempted = true
 			return "", nil
 		}, screen)
@@ -324,5 +324,117 @@ func TestLargeFrameBudget(t *testing.T) {
 	config, err := jpeg.DecodeConfig(bytes.NewReader(encoded))
 	if err != nil || config.Width != 3840 || config.Height != 2160 {
 		t.Fatal("dimensions changed")
+	}
+}
+
+func TestTrustRequiresCodeApprovalAndExactIdentities(t *testing.T) {
+	host, err := NewIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := NewIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stranger, err := NewIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := host.Fingerprint()
+	var saved Comparison
+	for _, step := range []string{"deny", "cancel", "approve", "stranger", "return", "revoke"} {
+		t.Run(step, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			listener, err := net.Listen("tcp4", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer listener.Close()
+			if step == "revoke" {
+				saved = Comparison{}
+			}
+			client := owner
+			if step == "stranger" {
+				client = stranger
+			}
+			viewer, leave := context.WithCancel(ctx)
+			defer leave()
+			left := make(chan struct{})
+			byCode := step == "deny" || step == "approve" || step == "cancel"
+			pass := step == "approve" || step == "return"
+			screen := &fixture{}
+			done := make(chan error, 1)
+			go func() {
+				raw, err := listener.Accept()
+				if err != nil {
+					done <- err
+					return
+				}
+				done <- ServeWithTrust(ctx, raw, host, func(context.Context, Comparison) Grant {
+					if byCode || pass {
+						t.Error("unexpected manual fallback")
+					}
+					return Decline
+				}, func(_ context.Context, _ Comparison, enroll bool) (string, func() bool) {
+					return "003456", func() bool { return byCode && enroll }
+				}, func(_ context.Context, peer Comparison, action TrustAction) bool {
+					switch action {
+					case CheckTrust:
+						if byCode || screen.begin {
+							t.Error("unexpected lookup")
+						}
+						return saved == peer
+					case AskTrust:
+						if !byCode || screen.begin {
+							t.Error("unexpected prompt")
+						}
+						if step == "cancel" {
+							leave()
+							select {
+							case <-left:
+							case <-ctx.Done():
+								t.Error("controller did not close")
+							}
+						}
+						return step != "deny"
+					case SaveTrust:
+						if step != "approve" || screen.captured {
+							t.Error("unexpected write")
+						}
+						saved = peer
+						return true
+					}
+					return false
+				}, screen)
+			}()
+			frames := 0
+			c := Controller{RequestTrust: byCode, Approve: func(context.Context, Comparison, string) bool {
+				if pass || byCode {
+					t.Error("unexpected local comparison")
+				}
+				return false
+			}, Display: func(f Frame) {
+				frames++
+				if !f.Control {
+					t.Error("no control")
+				}
+				cancel()
+			}}
+			port := fmt.Sprint(listener.Addr().(*net.TCPAddr).Port)
+			if byCode {
+				err = c.ConnectWithCode(viewer, "127.0.0.1", port, client, &pin, "003456")
+			} else {
+				err = c.Connect(ctx, []string{"127.0.0.1"}, port, client, &pin)
+			}
+			close(left)
+			result := <-done
+			if (frames > 0) != pass || (step != "cancel" && screen.begin != pass) || screen.captured != pass {
+				t.Fatalf("wrong access: %v / %v", err, result)
+			}
+			if (step == "deny" || step == "cancel") && saved != (Comparison{}) {
+				t.Fatal("saved after refusal")
+			}
+		})
 	}
 }

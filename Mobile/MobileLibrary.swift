@@ -180,7 +180,7 @@ struct MobileLibrary: View {
             } else if model.library.computers.isEmpty {
                 DeviceArt(kind: .laptop, width: 135)
                 Text(L("Add your first computer")).font(.title2.bold())
-                Text(L("Add a LAN or Tailscale address, or use a six-digit code for one control session."))
+                Text(L("Add a LAN or Tailscale address, or enter a six-digit pairing code."))
                     .foregroundStyle(.secondary)
                 if !model.demo {
                     Button { model.panel = .pairingCode } label: {

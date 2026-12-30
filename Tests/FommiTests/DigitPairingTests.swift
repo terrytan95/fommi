@@ -163,3 +163,107 @@ import Testing
     try await waitFor { client.session.target == nil }
     #expect(client.session.problem == .refused)
 }
+
+@MainActor final class TestTrust: HostTrustStore {
+    var devices: [TrustedDevice] = []
+    var failWrites = false
+    func readTrust() throws -> [TrustedDevice] { devices }
+    func writeTrust(_ devices: [TrustedDevice]) throws {
+        if failWrites { throw Problem.secureStore }
+        self.devices = devices
+    }
+}
+
+@MainActor @Test func trustCodeNeedsLocalConsentAndRevocationStopsControl() async throws {
+    let suite = "Fommi.test.trust." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let client = Workspace(storage: defaults)
+    let host = Workspace(storage: try #require(UserDefaults(suiteName: suite + ".host")))
+    let store = TestTrust()
+    let desktop = TestDesktop()
+    host.trustStore = store
+    host.pairingStore = try TemporaryVault()
+    client.pairingStore = try TemporaryVault()
+    defer {
+        client.shutdown()
+        host.shutdown()
+        defaults.removePersistentDomain(forName: suite)
+        defaults.removePersistentDomain(forName: suite + ".host")
+    }
+    client.endSetup()
+    host.endSetup()
+    host.library.roles.host = true
+    let service = HostService(model: host, desktop: desktop, loopbackOnly: true)
+    host.service = service
+    service.start()
+    try await waitFor { service.port != nil }
+    let port = try #require(service.port)
+    for mode in ["decline", "ordinaryApproval", "writeFailure", "approve"] {
+        host.panel = .controlCode
+        service.openCode()
+        let digits = try #require(host.controlCode?.digits)
+        client.panel = .computer(nil)
+        let task = Task { try await client.joinWithCode(digits, address: "127.0.0.1", trust: true, port: port) }
+        defer { task.cancel() }
+        try await waitFor { host.incoming != nil && client.trustChallenge != nil }
+        let request = try #require(host.incoming)
+        #expect(request.requestingTrust && request.controller == client.trustChallenge?.controller)
+        #expect(host.controlCode == nil && desktop.approvals == 0 && desktop.captures == 0)
+        service.reply(UUID(), allowControl: true, trust: true)
+        #expect(store.devices.isEmpty)
+        store.failWrites = mode == "writeFailure"
+        service.reply(request.id, allowControl: mode == "decline" ? nil : true, trust: mode != "ordinaryApproval")
+        if mode == "approve" {
+            try await task.value
+        } else {
+            await #expect(throws: Problem.refused) { try await task.value }
+            #expect(store.devices.isEmpty && desktop.approvals == 0 && client.pins.isEmpty)
+        }
+    }
+    try await waitFor { client.canvas && client.session.canControl }
+    let saved = try #require(store.devices.first)
+    let record = try #require(client.library.computers.first)
+    #expect(client.pins[record.id] == saved.host)
+    client.disconnect()
+    try await waitFor { host.host.guests.isEmpty }
+    service.shutdown()
+    host.trustedDevices = []
+    let restarted = HostService(model: host, desktop: desktop, loopbackOnly: true)
+    host.service = restarted
+    restarted.start()
+    try await waitFor { restarted.port != nil }
+    let next = try #require(restarted.port)
+    func reconnect() throws {
+        let key = try #require(client.session.begin(record.id, preferences: Picture()))
+        client.startViewer(record, token: key, port: next)
+    }
+    let other = try DeviceIdentity().credentials().fingerprint
+    for invalid in [TrustedDevice(host: other, controller: saved.controller),
+                    TrustedDevice(host: saved.host, controller: other)] {
+        store.devices = [invalid]
+        try reconnect()
+        try await waitFor { client.canvas || (host.incoming != nil && client.pairing != nil) }
+        try #require(!client.canvas && desktop.approvals == 1, "Both trust fingerprints must match")
+        restarted.reply(try #require(host.incoming?.id), allowControl: nil)
+        try await waitFor { client.session.target == nil }
+    }
+    store.devices = [saved]
+    try reconnect()
+    try await waitFor { client.canvas && client.session.canControl }
+    #expect(host.incoming == nil && client.pairing == nil && desktop.approvals == 2)
+    host.revokeTrust(saved)
+    try await waitFor { client.session.target == nil && host.host.guests.isEmpty }
+    #expect(store.devices.isEmpty && client.pins[record.id] == saved.host)
+    try reconnect()
+    try await waitFor { host.incoming != nil && client.pairing != nil }
+    #expect(!client.canvas && desktop.approvals == 2)
+    restarted.reply(try #require(host.incoming?.id), allowControl: nil)
+    try await waitFor { client.session.target == nil }
+    store.devices = [saved]
+    store.failWrites = true
+    host.revokeTrust(saved)
+    #expect(host.hostIssue == .secureStore && !host.host.accepting && store.devices == [saved])
+    store.failWrites = false
+    host.revokeTrust(nil)
+    #expect(store.devices.isEmpty)
+}

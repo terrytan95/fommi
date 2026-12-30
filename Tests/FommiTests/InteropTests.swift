@@ -5,7 +5,7 @@ import Vision
 
 @MainActor
 private func launchPartner(_ identity: DeviceIdentity, port: UInt16? = nil, invitation: Bool = false,
-                           testCode: String? = nil) throws -> (Process, Pipe) {
+                           testCode: String? = nil, trust: Bool = false) throws -> (Process, Pipe) {
     let peer = Process()
     let pipe = Pipe()
     let executable = try #require(ProcessInfo.processInfo.environment["FOMMI_TEST_GO"])
@@ -17,6 +17,7 @@ private func launchPartner(_ identity: DeviceIdentity, port: UInt16? = nil, invi
     let input = Pipe()
     if testCode != nil {
         peer.environment?["FOMMI_TEST_ROLE"] = port == nil ? "codeHost" : "codeClient"
+        if trust { peer.environment?["FOMMI_TEST_TRUST"] = "1" }
         peer.standardInput = input
     }
     peer.standardOutput = pipe
@@ -114,6 +115,10 @@ func swiftAndWindowsEngineInteroperate() async throws {
 
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["FOMMI_TEST_GO"] != nil))
 func swiftAndWindowsEngineInteroperateWithSixDigits() async throws {
+    for trust in [false, true] { try await interoperateWithCode(trust: trust) }
+}
+
+@MainActor private func interoperateWithCode(trust: Bool) async throws {
     let suite = "Fommi.test.interop." + UUID().uuidString
     let model = Workspace(storage: try #require(UserDefaults(suiteName: suite)))
     defer {
@@ -124,14 +129,15 @@ func swiftAndWindowsEngineInteroperateWithSixDigits() async throws {
     let identity = try await model.pairingStore.identity()
     model.endSetup()
     model.panel = .computer(nil)
-    let (server, pipe) = try launchPartner(identity, testCode: "")
+    model.trustStore = TestTrust()
+    let (server, pipe) = try launchPartner(identity, testCode: "", trust: trust)
     defer { if server.isRunning { server.terminate() } }
     let line = try await pipe.fileHandleForReading.bytes.lines.first { @Sendable _ in true }
     let port = try #require(UInt16(line ?? ""))
     _ = try await HostAvailability.check("100.64.0.1", expected: nil) { _, id in
         try Link(address: "127.0.0.1", port: port, device: id)
     }
-    try await model.joinWithCode("001204", address: "127.0.0.1", port: port)
+    try await model.joinWithCode("001204", address: "127.0.0.1", trust: trust, port: port)
     try await waitFor { model.canvas && model.session.canControl }
     #expect(model.pairing == nil && model.pins.count == 1)
     model.session.focus()
@@ -149,9 +155,16 @@ func swiftAndWindowsEngineInteroperateWithSixDigits() async throws {
     model.panel = .controlCode
     service.openCode()
     let digits = try #require(model.controlCode?.digits)
-    let (viewer, _) = try launchPartner(identity, port: service.port, testCode: digits)
+    let (viewer, _) = try launchPartner(identity, port: service.port, testCode: digits, trust: trust)
     defer { if viewer.isRunning { viewer.terminate() } }
+    if trust {
+        try await waitFor { model.incoming != nil || !viewer.isRunning }
+        let request = try #require(model.incoming)
+        #expect(request.requestingTrust && desktop.approvals == 0)
+        service.reply(request.id, allowControl: true, trust: true)
+    }
     try await waitFor { !viewer.isRunning && model.host.guests.isEmpty }
+    #expect(model.trustedDevices.count == (trust ? 1 : 0))
     #expect(viewer.terminationStatus == 0 && desktop.approvals == 1 && desktop.captures >= 4)
     #expect(model.incoming == nil && model.controlCode == nil)
     #expect(desktop.events.contains { $0.text == "你好" })

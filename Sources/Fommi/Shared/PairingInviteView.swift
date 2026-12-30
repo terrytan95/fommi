@@ -68,7 +68,7 @@ struct PairingInviteView: View {
             option(.qr, "qrcode", L("QR code"),
                    L("In Fommi on iPhone or iPad, tap Scan QR code."), "pairing.qr")
             #endif
-            Text(L("Pairing saves the computer. Each screen sharing session still requires approval."))
+            Text(L("Pairing saves the computer. Only trusted devices can reconnect without approval."))
                 .font(.callout).foregroundStyle(.primary.opacity(0.76)).padding(.top, 4)
         }
     }

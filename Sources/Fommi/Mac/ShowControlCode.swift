@@ -25,7 +25,7 @@ struct ShowControlCode: View {
                 Text(L("Only share this code with someone you trust. Close this window to revoke it."))
                     .font(.callout)
             } else {
-                Text(L("Anyone with this code can view and control this Mac once. No second approval is required."))
+                Text(L("Anyone with this code can control this Mac once. Long-term trust requires your separate approval."))
                 if !model.library.roles.host || !model.host.accepting || !model.host.missing.isEmpty {
                     Text(L("Enable sharing, screen capture and remote input in Settings first."))
                         .foregroundStyle(.secondary)
