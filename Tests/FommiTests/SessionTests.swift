@@ -120,6 +120,7 @@ private func frame() throws -> CGImage {
     defer { defaults.removePersistentDomain(forName: suite) }
     let normal = Workspace(storage: defaults)
     #expect(normal.library.computers.isEmpty && normal.setup == .welcome)
+    #expect(normal.appearance == .system && normal.appearance.scheme == nil)
     normal.endSetup()
     var a = Computer(name: "A", addresses: ["one.local"], kind: .pc)
     let b = Computer(name: "B", addresses: a.addresses, kind: .mini)
@@ -130,7 +131,9 @@ private func frame() throws -> CGImage {
     normal.library.toggleFavorite(b.id)
     normal.library.moveFavorite(a.id, by: 1)
     normal.connect(a.id)
-    #expect(normal.session.problem == .engineMissing && normal.library.recent.isEmpty)
+    #expect(normal.session.phase == .connecting && normal.library.recent.isEmpty)
+    normal.disconnect(.cancelled)
+    #expect(normal.session.key == nil && normal.library.recent.isEmpty)
     #expect(normal.library.computer(b.id)?.picture == nil)
     normal.library.update(a.id) { $0.lastUsed = .distantPast }
     normal.library.update(a.id) { $0.lastUsed = .now }
@@ -138,14 +141,21 @@ private func frame() throws -> CGImage {
     normal.host.permissions[.input] = .available
     normal.paths[a.id] = .available(.lan, checkedAt: .now)
     let saved = try #require(defaults.data(forKey: Workspace.storageKey))
-    let preview = Workspace(demoAt: .now)
+    normal.appearance = .dark
+    let preview = Workspace(demoAt: .now, appearance: normal.appearance)
+    #expect(preview.appearance.scheme == .dark)
     preview.connect(preview.library.pinned[0].id)
+    let frame = try #require(preview.session.media.frame)
+    let key = try #require(preview.session.key)
+    preview.appearance = .light
+    #expect(preview.appearance.scheme == .light)
+    #expect(preview.session.key == key && preview.session.media.frame === frame)
     preview.library.clearRecents()
     preview.shutdown()
     #expect(defaults.data(forKey: Workspace.storageKey) == saved)
     let loaded = Workspace(storage: defaults)
     #expect(loaded.setup == nil && loaded.paths.isEmpty && loaded.host.permissions.isEmpty)
-    #expect(loaded.library == normal.library)
+    #expect(loaded.library == normal.library && loaded.appearance == .dark)
     loaded.library.clearRecents()
     #expect(loaded.library.recent.isEmpty && loaded.library.favorites == [b.id, a.id])
     #expect(loaded.library.computer(a.id)?.picture == a.picture)
@@ -153,4 +163,51 @@ private func frame() throws -> CGImage {
     let corrupt = Workspace(storage: defaults)
     corrupt.endSetup()
     #expect(corrupt.storageError && defaults.data(forKey: Workspace.storageKey) == Data([0xff]))
+}
+
+@MainActor @Test func thumbnailExpiresAndUpdatesAtMostFiveTimesPerSecond() throws {
+    let session = Session(demo: false)
+    let key = try #require(session.begin(UUID(), preferences: .init()))
+    let old = try frame(), newer = try frame()
+    let past = ContinuousClock.now - .seconds(4)
+    session.showPreview(true)
+    _ = session.receive(old, token: key, identityVerified: true, inputAllowed: false, at: past)
+    #expect(!session.live && session.preview == nil)
+    let start = ContinuousClock.now - .seconds(1)
+    _ = session.receive(old, token: key, identityVerified: true, inputAllowed: false, at: start)
+    _ = session.receive(newer, token: key, identityVerified: true, inputAllowed: false, at: start + .milliseconds(199))
+    #expect(session.preview === old && session.media.frame === newer)
+    _ = session.receive(newer, token: key, identityVerified: true, inputAllowed: false, at: start + .milliseconds(200))
+    #expect(session.preview === newer)
+    session.showPreview(false)
+    #expect(session.preview == nil)
+}
+
+@Test func normalizedInputHitsEveryCornerAndRejectsLocalControls() {
+    let fitted = Viewport(size: CGSize(width: 960, height: 800), pixels: CGSize(width: 1920, height: 1080)).bounds
+    for (pt, expected) in [
+        (CGPoint(x: 0, y: 130), CGPoint(x: 0, y: 0)),
+        (CGPoint(x: 959, y: 130), CGPoint(x: 1, y: 0)),
+        (CGPoint(x: 959, y: 669), CGPoint(x: 1, y: 1)),
+        (CGPoint(x: 0, y: 669), CGPoint(x: 0, y: 1))
+    ] { #expect(Viewport.normalized(pt, in: fitted) == expected) }
+    #expect(Viewport.normalized(CGPoint(x: 920, y: 121), in: fitted) == nil)
+    #expect(Viewport.normalized(CGPoint(x: 960, y: 340), in: fitted) == nil)
+    #expect(Viewport.normalized(.zero, in: .zero) == nil)
+    for code in Array(4...82) + Array(224...231) {
+        #expect(MacKey.virtual(code).flatMap(MacKey.usage) == code)
+    }
+}
+
+@Test func frameDecoderRejectsInvalidMediaAndBoundsPixelsBeforeDisplay() async throws {
+    let image = try #require(CGContext(data: nil, width: 1281, height: 430, bitsPerComponent: 8,
+                                bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
+    let data = try await FrameCodec.encode(image)
+    let valid = try await FrameCodec.decode(data, resolution: .fullHD)
+    #expect(valid.width == 1281 && valid.height == 430)
+    await #expect(throws: Problem.incompatible) { _ = try await FrameCodec.decode(data, resolution: .hd) }
+    await #expect(throws: Problem.incompatible) { _ = try await FrameCodec.decode(Data([0x01]), resolution: .qhd) }
+    #expect(Picture.Resolution.hd.fitted(CGSize(width: 1600, height: 1200)) == CGSize(width: 960, height: 720))
+    #expect(Picture.Resolution.qhd.fitted(CGSize(width: 800, height: 600)) == CGSize(width: 800, height: 600))
 }

@@ -8,11 +8,8 @@ struct DemoDesktop: View {
         let content = DemoDesktop(computer: computer)
             .frame(width: 1600, height: 900).environment(\.colorScheme, .light)
         let renderer = ImageRenderer(content: content)
-        switch resolution {
-        case .hd: renderer.scale = 0.8
-        case .auto, .fullHD: renderer.scale = 1.2
-        case .qhd: renderer.scale = 1.6
-        }
+        let box = (resolution == .auto ? Picture.Resolution.fullHD : resolution).box
+        renderer.scale = min(box.width / 1600, box.height / 900)
         return renderer.cgImage
     }
 
@@ -46,7 +43,7 @@ struct DemoDesktop: View {
                     Divider()
                     VStack(alignment: .leading, spacing: 24) {
                         Text(L("A little room to focus.")).font(.system(size: 37, weight: .medium))
-                        Text(computer.name).lineLimit(1)
+                        Text(computer.displayName).lineLimit(1)
                         Label(L("Local illustration · No remote input"), systemImage: "lock")
                             .font(.system(size: 23)).foregroundStyle(.secondary)
                     }.font(.system(size: 30)).padding(38)

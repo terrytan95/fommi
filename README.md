@@ -1,33 +1,55 @@
 # Fommi
 
-Fommi is a native desktop controller interface for Mac. You can save computers and picture preferences locally. **Pairing, network discovery, screen sharing and remote input are unavailable.** Sample sessions run only in a labeled, in-memory Demo.
+Fommi 0.3 is an **attended screen sharing development build**. A Mac or Windows computer can control another computer and share its own main display at the same time. iPhone and iPad are controllers. Sharing starts off. Each connection requires a fresh local decision.
 
-[Private board](https://github.com/users/terrytan95/projects/3/views/1) · [Issues](https://github.com/terrytan95/fommi/issues) · [Roadmap](docs/ROADMAP.md) · [Validation and screenshots](docs/VALIDATION.md)
+[Private board](https://github.com/users/terrytan95/projects/3/views/1) · [Issues](https://github.com/terrytan95/fommi/issues) · [Platform matrix](docs/ROADMAP.md) · [Test results](docs/VALIDATION.md)
 
-![Recent computers in Demo](docs/validation/mac/M08.png)
+Swift and Go peers have exchanged generated pictures in both directions on one Mac. **Physical capture, real input delivery, eight device combinations and external network paths await acceptance.** Use dedicated test accounts with empty desktops. Do not expose the listening port to the internet.
 
-## iPhone and iPad
+## Run
 
-Open [FommiMobile.xcodeproj](FommiMobile.xcodeproj) in Xcode with an iOS 26 SDK. Choose the shared **FommiMobile** scheme, select an iPhone or iPad simulator and Run. [Mobile controller and verification](docs/MOBILE.md).
-
-## Build and run the Mac app
-
-Use macOS 26 or later, Swift 6.2 or later, and an SDK with native Liquid Glass. The package has no external dependencies. Open `Package.swift` in Xcode for development. Use the packaged app for Finder and permission checks.
+- **Mac** requires macOS 26+, Swift 6.2+ and a compatible SDK. Run the commands below. Open `Package.swift` for development. SwiftPM fetches Apple Swift Certificates, Swift Crypto and Swift ASN.1 at locked revisions.
+- **[iPhone and iPad](docs/MOBILE.md)** use the shared **FommiMobile** scheme in `FommiMobile.xcodeproj`. Use an iOS 26 SDK. Real devices need development signing.
+- **[Windows](docs/WINDOWS.md)** uses a native Win32 window. With Go 1.26+ and Bash, run `./scripts/build-windows.sh`. The unsigned x64 and ARM64 executables and notices appear under `.build/windows`.
 
 ```sh
 ./scripts/build-mac.sh
-./scripts/test.sh
 open .build/app/Fommi.app
 ```
 
-The script creates an ad hoc debug build. It never replaces an installation in Applications. Rebuilds may invalidate previous macOS grants. Check the path and use a stable, signed test build before testing persistent access.
+For a smaller local build, run `./scripts/build-mac.sh --optimized`. Both configurations replace only the generated bundle at the same path and use ad hoc signing. It leaves Applications and system permissions alone. Rebuilds can affect macOS recognition of permissions and Keychain entries. See [Mac permission checks](docs/PERMISSIONS.md).
 
-## Review the five surfaces
+## Pairing, appearance and picture settings
 
-1. On first launch choose **Continue** or **Set up later**. Only the host role adds local screen and input steps. To revisit O01, open **Settings → Run setup**.
-2. M08 starts empty. Add a computer with one or more host names or IP addresses. Select it in **All computers**. Use the star to pin it, the row menu to edit or reorder it, and Return to try the primary action. The normal Connect command explains the missing engine.
-3. Press ⇧⌘D or choose **Fommi → Open Demo**. You can also launch a stopped app with `open .build/app/Fommi.app --args --demo`. Demo changes disappear on exit. The top-right menu preview button opens the same native panel as the status item, anchored to the main window for review.
-4. Inspect B01, then select **Mac mini → Connect**. M09 and B09 share one sample frame. **Computers** returns to the library without ending the session. **Open session** restores it. **Picture** docks next to the viewport. Use the sidebar button for the computer drawer.
-5. Use the Demo options menu for waiting, pause, reconnect, revocation, failure and simultaneous inbound control. Disconnect ends only the outgoing session. Stop control ends only the selected incoming session. Closing the window leaves the app running. Use **Window → Open Fommi** or the status item to reopen it.
+- On Mac open **Settings → Pair a mobile device**. On Windows choose **Pair mobile**. In Fommi on iPhone or iPad select **Scan QR code**. The code expires after two minutes or one use. Scan only your own computer. Camera and local network access require your permission. Pairing saves the verified device under **All computers**. Sharing remains off.
+- Open **Edit computer** to set a nickname. Clear it to display the original name. A rescan of the same identity keeps favorites, history and picture settings.
+- **Language** supports the system language, English, 简体中文 and 繁體中文. Pick it in Fommi Settings on Apple devices or beside the pairing button on Windows. On Apple devices the system controls the language of OS permission prompts.
+- In Apple settings choose **Follow System**, **Light** or **Dark**. Demo changes disappear on exit. The light mark is 01 and the dark mark is 09. The running Mac Dock icon follows Fommi. The mobile Home Screen uses the system icon setting. Windows follows system app appearance.
+- Choose **Open Fommi at login** on Mac or **Open at sign-in** on Windows to start after signing in. Startup is optional. Unlock the computer using the operating system before requesting access.
+- **Picture** offers 28 fixed sizes up to 3840 × 2160 and 17 independent frame-rate ceilings up to 165 fps, plus Auto for each. The host fits the source within the selected size. Read **Measured frame rate** for observed performance.
 
-Use [architecture and decisions](docs/ARCHITECTURE.md) for the implementation boundaries, [permissions](docs/PERMISSIONS.md) for operating-system behavior, and [UI scope](docs/UI-SPEC.md) for the selected references.
+## Connect two authorized devices
+
+1. In Mac Settings select the host role and check screen access for the running app. Input is optional. Turn on **Allow new connections**. On Windows use **Allow requests**. Keep the host open.
+2. On the controller add a computer with one to eight host names or IP addresses. Omit URLs and ports. Enter a LAN address, an external Tailscale address or the LAN address behind an approved subnet router. Fommi uses TCP 49271.
+3. Click **Connect**. On the host review the incoming request. Compare **both fingerprint rows** through a trusted independent channel. Decline on any difference. The host chooses **View only** or **Allow control**.
+4. Wait for the first picture. Click or tap inside it to focus input. Press Esc on Mac or Windows to release. Use **Keyboard** or **Send text** for committed text, including Chinese. Review transmission limits and measured FPS in **Picture**.
+5. **Disconnect** ends the outgoing session. **Stop control** or **Stop guest** ends an incoming one. Disabling new requests retains an approved guest. Closing the Mac window keeps sessions open. Quit ends all work.
+
+[Architecture](docs/ARCHITECTURE.md) · [Device checks](docs/DEVICE-CHECKS.md) · [Release checklist](docs/RELEASE.md)
+
+## Local checks
+
+```sh
+./scripts/interop.sh --all
+(cd Windows && go test -race ./internal/session)
+python3 -B scripts/test_path_check.py
+```
+
+Use `./scripts/test.sh` for only Swift or `./scripts/interop.sh` for just cross-language verification. Test peers bind only to loopback and use temporary identities and generated images. They never capture real desktops or post OS input.
+
+## Review the five designs
+
+Normal first launch opens O01. The real library starts empty. For a temporary library choose **Fommi → Open Demo** (⇧⌘D) or start a stopped app with `open .build/app/Fommi.app --args --demo`. Stop live sessions and listening first.
+
+In Demo inspect M08 and use the menu preview button for B01. Connect to the sample Mac mini for M09. Open the preview again for B09. Both surfaces share one session. Demo uses local artwork with no network or remote input. Exit Demo to discard the sample library. See [the selected references](docs/UI-SPEC.md).

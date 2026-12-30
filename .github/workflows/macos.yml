@@ -4,6 +4,10 @@ on:
   pull_request:
     paths:
       - 'Package.swift'
+      - 'Package.resolved'
+      - 'Windows/internal/session/**'
+      - 'Windows/go.*'
+      - 'scripts/*path_check.py'
       - 'Sources/**'
       - 'Tests/**'
       - 'macOS/**'
@@ -23,6 +27,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: Windows/go.sum
       - name: Check toolchain
         run: |
           xcodebuild -version
@@ -30,5 +38,10 @@ jobs:
           swift package describe
       - name: Build and verify the app
         run: ./scripts/build-mac.sh
-      - name: Test models and native rendering
-        run: ./scripts/test.sh
+      - name: Test the transport and the route checker
+        run: |
+          set -euo pipefail
+          (cd Windows && go test -race -count=1 ./internal/session)
+          python3 -B scripts/test_path_check.py
+      - name: Test Swift models, native rendering and both peer directions
+        run: ./scripts/interop.sh --all

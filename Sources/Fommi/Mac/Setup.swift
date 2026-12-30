@@ -16,7 +16,7 @@ struct SetupCard: View {
                         Mascot(size: 88)
                         heading(L("Welcome to Fommi"), L("Keep your computers together and pick up where you left off."))
                         DeviceArt(kind: .laptop, width: 138)
-                        Text(L("This version saves local preferences. Remote control is still in development."))
+                        Text(L("Connect by address and verify both devices before sharing."))
                             .foregroundStyle(.secondary)
                         advance(L("Continue"))
                     case .roles:
@@ -48,7 +48,7 @@ struct SetupCard: View {
                     case .ready:
                         Mascot(size: 77)
                         heading(L("Local setup complete"), L("You can add computers and save preferences."))
-                        Label(L("Sharing off · Host service unavailable"), systemImage: "lock.shield").font(.headline)
+                        Label(L("Sharing is off until you allow new connections."), systemImage: "lock.shield").font(.headline)
                         if model.library.roles.host && !model.host.missing.isEmpty {
                             Text(L("Some permissions still need attention. Review them in Settings."))
                         }
@@ -107,12 +107,13 @@ struct RolePicker: View {
         VStack(alignment: .leading, spacing: 14) {
             Toggle(isOn: $model.library.roles.controller) {
                 Label(L("Control other computers"), systemImage: "display.2")
-            }
+            }.disabled(model.session.target != nil)
             Divider()
             Toggle(isOn: $model.library.roles.host) {
                 Label(L("Allow this Mac to be controlled"), systemImage: "laptopcomputer")
-            }.onChange(of: model.library.roles.host) { _, enabled in
-                if !enabled { model.host.accepting = false }
+            }.disabled(!model.host.guests.isEmpty)
+            .onChange(of: model.library.roles.host) { _, enabled in
+                if !enabled { model.stopSharing() }
             }
             Text(L("This saves your role preference. It does not grant access or start sharing."))
                 .font(.callout).foregroundStyle(.secondary)
@@ -136,7 +137,7 @@ struct PermissionCard: View {
             Text(capability.title).font(.system(size: 35, weight: .bold, design: .rounded))
                 .accessibilityAddTraits(.isHeader)
             Text(capability == .screen
-                 ? L("Screen access lets a future host share the display you choose.")
+                 ? L("Screen access lets you share the main display after approving a request.")
                  : L("Remote input lets a trusted device use the keyboard and mouse on this Mac."))
                 .font(.title3).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .frame(maxWidth: 515).fixedSize(horizontal: false, vertical: true)
@@ -160,6 +161,13 @@ struct PermissionCard: View {
                 Button(L("Open System Settings")) {
                     navigationFailed = !MacPermissions.open(capability)
                 }.buttonStyle(PrimaryButton())
+                if result != .available {
+                    Button(L("Request access")) {
+                        if capability == .screen { _ = CGRequestScreenCaptureAccess() }
+                        if capability == .input { _ = CGRequestPostEventAccess() }
+                        model.recheck(capability)
+                    }.buttonStyle(.glass).controlSize(.large)
+                }
                 Button(L("Check again")) { model.recheck(capability) }.buttonStyle(.glass).controlSize(.large)
             }.disabled(model.demo)
             if navigationFailed {
@@ -217,17 +225,29 @@ struct MacSettings: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 19) {
                 Text(L("Settings")).font(.system(size: 32, weight: .bold, design: .rounded))
+                AppearancePicker(selection: $model.appearance)
+                LanguagePicker(selection: $model.language).controlSize(.large)
+                if !model.demo {
+                    LoginItem()
+                    Button { model.panel = .pairingCode } label: {
+                        Label(L("Pair a mobile device"), systemImage: "qrcode")
+                    }
+                    .controlSize(.large)
+                    .disabled(model.needsQuitConfirmation || model.incoming != nil)
+                }
+                Divider()
                 RolePicker(model: model)
                 HStack {
                     Text(L("This Mac")).font(.title2.bold())
                     Spacer()
                     Text(model.sharingStatus).foregroundStyle(.secondary)
                 }
-                Toggle(L("Allow new connections"), isOn: $model.host.accepting)
-                    .toggleStyle(.switch).disabled(!model.demo)
-                Text(model.demo ? L("Turning this off keeps existing demo sessions open.") :
-                        L("Host service unavailable in this build."))
-                    .foregroundStyle(.secondary)
+                SharingControls(model: model)
+                if !model.demo && model.host.accepting {
+                    Text(L("Use this Mac’s host name or IP address. Fommi listens on TCP port 49271."))
+                        .foregroundStyle(.secondary)
+                    if let name = HostName.local { Text(name).textSelection(.enabled).monospaced() }
+                }
                 if model.library.roles.host {
                     ForEach(model.library.roles.permissions, id: \.self) { item in
                         HStack {
@@ -247,9 +267,10 @@ struct MacSettings: View {
                         model.library.finishedSetup = false
                         model.setup = .welcome
                     }
-                        .disabled(model.session.target != nil)
+                        .disabled(model.needsQuitConfirmation || model.host.accepting || model.startingHost)
                     Spacer()
                     Button(model.demo ? L("Exit Demo") : L("Open Demo")) { app.toggleDemo() }
+                        .disabled(!model.canToggleDemo || model.startingHost)
                 }.controlSize(.large)
                 Text(L("Demo uses a separate, temporary library. Its sample desktops cannot control a computer."))
                     .foregroundStyle(.secondary)

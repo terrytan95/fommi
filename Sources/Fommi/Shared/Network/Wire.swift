@@ -1,0 +1,113 @@
+import Foundation
+
+// One length-prefixed JSON header, then exactly the declared number of JPEG bytes.
+// Only a controller waiting for a picture may read a binary body.
+struct Packet: Codable, Sendable {
+    enum Kind: String, Codable {
+        case hello, offer, grant, pull, frame, input, unsupported, end, denied, captureFailed, busy
+        case pair, paired
+    }
+    static let port: UInt16 = 49271
+    static let maxHeader = 8192
+    static let maxImage = 4 * 1024 * 1024
+    let type: Kind
+    var choices: [Picture]?
+    var picture: Picture?
+    var control: Bool?
+    var input: RemoteInput?
+    var size: Int?
+    var profile: String?
+    var ticket: Data?
+
+    // Compact profile keeps the offer within 8 KiB and readable by older controllers.
+    static func offer(_ capabilities: PictureCapabilities) -> Packet {
+        if capabilities == .jpeg {
+            return Packet(type: .offer, choices: PictureCapabilities.basicModes, profile: "jpeg-2")
+        }
+        return Packet(type: .offer, choices: Array(capabilities.pairs))
+    }
+
+    var pictureOffer: PictureCapabilities? {
+        guard type == .offer, let choices, !choices.isEmpty else { return nil }
+        let pairs = Set(choices)
+        guard pairs.count == choices.count, pairs.isSubset(of: PictureCapabilities.jpeg.pairs) else { return nil }
+        if profile == "jpeg-2" { return pairs == PictureCapabilities.legacy.pairs ? .jpeg : nil }
+        return PictureCapabilities(pairs: pairs)
+    }
+
+    func encode(body: Data? = nil) throws -> Data {
+        guard size == body?.count, validSize else { throw Problem.incompatible }
+        let json = try JSONEncoder().encode(self)
+        guard json.count <= Self.maxHeader else { throw Problem.incompatible }
+        var count = UInt32(json.count).bigEndian
+        var data = withUnsafeBytes(of: &count) { Data($0) }
+        data.append(json)
+        if let body { data.append(body) }
+        return data
+    }
+
+    private var validSize: Bool {
+        type == .frame ? (1...Self.maxImage).contains(size ?? 0) : size == nil
+    }
+
+    static func parse(_ data: Data) throws -> Self {
+        guard data.count <= maxHeader, let packet = try? JSONDecoder().decode(Self.self, from: data),
+              packet.validSize else { throw Problem.incompatible }
+        return packet
+    }
+}
+
+struct RemoteInput: Codable, Equatable, Sendable {
+    enum Kind: String, Codable { case move, down, up, wheel, keyDown, keyUp, text, release }
+    let kind: Kind
+    var x: Double?
+    var y: Double?
+    var code: Int?
+    var text: String?
+
+    var valid: Bool {
+        switch kind {
+        case .move, .down, .up:
+            guard let x, let y, (0...1).contains(x), (0...1).contains(y) else { return false }
+            return kind == .move || code == 0 || code == 1
+        case .wheel: return (-1200...1200).contains(code ?? 0) && (code ?? 0) != 0
+        case .keyDown, .keyUp:
+            // USB HID keyboard usages, including left and right modifiers.
+            return (4...82).contains(code ?? 0) || (224...231).contains(code ?? 0)
+        case .text:
+            guard let text, (1...512).contains(text.utf8.count) else { return false }
+            return !text.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+        case .release: return true
+        }
+    }
+}
+
+// The host, not the remote controller, owns this state. No press survives its session.
+struct HeldInput {
+    private(set) var keys = Set<Int>()
+    private(set) var buttons = Set<Int>()
+    private(set) var x = 0.0
+    private(set) var y = 0.0
+
+    mutating func accept(_ event: RemoteInput) -> Bool {
+        guard event.valid else { return false }
+        switch event.kind {
+        case .down, .up, .move:
+            x = event.x!
+            y = event.y!
+            if event.kind == .down { return buttons.insert(event.code!).inserted }
+            if event.kind == .up { return buttons.remove(event.code!) != nil }
+        case .keyDown: keys.insert(event.code!)
+        case .keyUp: return keys.remove(event.code!) != nil
+        case .release: return false
+        default: break
+        }
+        return true
+    }
+
+    mutating func releases() -> [RemoteInput] {
+        defer { self = HeldInput() }
+        return buttons.sorted().map { RemoteInput(kind: .up, x: x, y: y, code: $0) }
+            + keys.sorted().map { RemoteInput(kind: .keyUp, code: $0) }
+    }
+}

@@ -1,16 +1,17 @@
-# Delivery stages
+# Delivery and acceptance
 
-| Stage | Deliverable | Evidence required |
+| Work item | Implementation status | Acceptance status |
 | --- | --- | --- |
-| [P0](https://github.com/terrytan95/fommi/issues/1) | Private repository, linked private board, selected references and a buildable package | Check visibility and links separately. Build an app on a Mac. |
-| [P1](https://github.com/terrytan95/fommi/issues/2) | Mac library, session canvas, quick list, peek and setup | Inspect five native surfaces. Verify the local state and label fixtures. |
-| [P2](https://github.com/terrytan95/fommi/issues/3) | Pair two authorized Macs and stream over LAN | Test identity, capture, decode, input release on both ends, recovery, negotiated resolution and measured FPS. |
-| [P3](https://github.com/terrytan95/fommi/issues/4) | External Tailscale, subnet routers and mobile control | Test real phones and tablets over all paths, including a host without a Tailscale client. Mobile UI can start after P1. |
-| [P4](https://github.com/terrytan95/fommi/issues/5) | Windows controller and host, compatibility and release preparation | Test every combination, document remaining gaps and review signing separately. |
+| [P0](https://github.com/terrytan95/fommi/issues/1) | Private repository, linked private project, references and build scripts | Existing baseline on main. |
+| [P1](https://github.com/terrytan95/fommi/issues/2) | Mac library, session canvas, popover and setup | Native checks plus isolated Demo. OS-specific permission behavior remains manual. |
+| [P2](https://github.com/terrytan95/fommi/issues/3) | Attended TLS, identity comparison, recording preflight, capture, input, JPEG, negotiated caps and recovery | Loopback with generated images passed. Two authorized Macs and actual input remain required. |
+| [Mobile](https://github.com/terrytan95/fommi/issues/7) | Universal SwiftUI app with a shared controller, gestures and keyboard | [0.3 simulator checks](https://github.com/terrytan95/fommi/actions/runs/52661040597) passed on both families. Each revision needs its own checks. Physical camera and input remain open. |
+| [P3](https://github.com/terrytan95/fommi/issues/4) | Manual LAN, external Tailscale and routed candidates, selected endpoint display and route diagnostics | Actual paths, a routed host without Tailscale, iPhone and iPad remain unverified. |
+| [P4](https://github.com/terrytan95/fommi/issues/5) | Native Windows controller and host, x64 and ARM64 packaging, release checks | [Windows CI](https://github.com/terrytan95/fommi/actions/runs/52661040566), binary checks and Go–Swift protocol tests passed on the first 0.3 QR fix. Interactive desktop checks and all physical combinations remain open. |
 
-## Network and platform scope
+## Physical matrix
 
-One device can have LAN, direct Tailscale and routed LAN addresses. Use the existing [Tailscale subnet router](https://tailscale.com/kb/1019/subnets). Route approval, grants and login belong to Tailscale. Do not assume multicast discovery crosses subnets. Use explicit addresses where needed. Verify the final host, its permission to run the host component and encrypted transport to that host on every path. No custom gateway, tailnet keys or policy changes.
+Every cell needs two separate devices. For each applicable combination test LAN, an external Tailscale peer address and a LAN host behind an already approved subnet router. Record outcome independently for every path. Never use loopback, CI, a sample screen or local permission results as device acceptance.
 
 | Controller → host | macOS | Windows |
 | --- | --- | --- |
@@ -19,4 +20,4 @@ One device can have LAN, direct Tailscale and routed LAN addresses. Use the exis
 | Mac | Unverified | Unverified |
 | Windows | Unverified | Unverified |
 
-No entry is complete until tested between separate devices. A preview, a loopback and a local permission check each answer a different question.
+Follow the [device test procedure](DEVICE-CHECKS.md) and the [release gates](RELEASE.md). No account, network policy, distribution signing or publishing changes are included.

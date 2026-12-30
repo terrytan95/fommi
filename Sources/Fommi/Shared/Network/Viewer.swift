@@ -1,0 +1,242 @@
+import Foundation
+import Network
+
+struct Comparison: Identifiable {
+    let id = UUID()
+    let host: Fingerprint
+    let controller: Fingerprint
+}
+
+extension Workspace {
+    func startViewer(_ computer: Computer, token: StreamKey, port: UInt16 = Packet.port,
+                     retryAvailable: Bool = true) {
+        guard !demo, session.key == token, session.target == computer.id else { return }
+        let current = Viewer(workspace: self, record: computer, token: token,
+                             port: port, retryAvailable: retryAvailable)
+        viewer = current
+        paths[computer.id] = .checking
+        session.onBlur = { [weak current] in current?.release() }
+        current.start()
+    }
+
+    func applyPicture(_ requested: Picture) {
+        if demo { applyDemoPicture(requested); return }
+        guard let token = session.key, session.picture.requestID == nil else { return }
+        _ = session.changePicture(requested, for: token)
+    }
+
+    func refreshPins() async {
+        guard !demo, !library.computers.isEmpty else { return }
+        do { pins = try await pairingStore.pins() }
+        catch { if session.target == nil { session.finish(nil, reason: .secureStore) } }
+    }
+
+    func forgetPairing(_ id: UUID) async {
+        guard !demo, session.target != id else { return }
+        do {
+            try await pairingStore.forget(id)
+            pins[id] = nil
+            paths[id] = nil
+        } catch { if session.target == nil { session.finish(nil, reason: .secureStore) } }
+    }
+}
+
+// One controller attempt owns one socket at a time. TLS is established before any
+// metadata exchange. No input, history or canvas exists before a validated first frame.
+@MainActor
+final class Viewer {
+    private weak var workspace: Workspace?
+    private let record: Computer
+    private let token: StreamKey
+    private let port: UInt16
+    private let retryAvailable: Bool
+    private var link: Link?
+    private var task: Task<Void, Never>?
+    private var confirmed = false
+    private var grant: Bool?
+    private var streaming = false
+    private var choices = PictureCapabilities.unknown
+    private var outstanding: (requested: Picture, id: UUID?)?
+    private var meter = FrameMeter()
+    private var firstPull: ContinuousClock.Instant?
+
+    init(workspace: Workspace, record: Computer, token: StreamKey, port: UInt16, retryAvailable: Bool) {
+        self.workspace = workspace
+        self.record = record
+        self.token = token
+        self.port = port
+        self.retryAvailable = retryAvailable
+    }
+
+    private var active: Workspace? {
+        guard let workspace, workspace.viewer === self, workspace.session.key == token,
+              task?.isCancelled != true else { return nil }
+        return workspace
+    }
+
+    func start() {
+        task = Task { [weak self] in
+            guard let self, let model = active else { return }
+            do {
+                let local = try await model.pairingStore.identity()
+                let pins = try await model.pairingStore.pins()
+                guard active != nil else { return }
+                model.pins = pins
+                let client = try local.credentials().fingerprint
+                let (channel, peer) = try await dial(local: local, pinned: pins[record.id])
+                guard active != nil else { channel.close(); return }
+                guard peer != client else { throw Problem.sameDevice }
+                guard !pins.contains(where: { $0.key != record.id && $0.value == peer })
+                else { throw Problem.duplicatePeer }
+                try await exchange(channel, comparison: Comparison(host: peer, controller: client))
+            } catch {
+                failed(link?.closed ?? (error as? Problem ?? .identity))
+            }
+        }
+    }
+
+    private func dial(local: DeviceIdentity, pinned: Fingerprint?) async throws -> (Link, Fingerprint) {
+        var failure = Problem.unreachable
+        for address in record.addresses {
+            guard let model = active else { throw Problem.cancelled }
+            let candidate = try Link(address: address, port: port, device: local)
+            link = candidate
+            do {
+                let peer = try await candidate.start()
+                if let pinned, pinned != peer { throw Problem.changedPeer }
+                guard active != nil else { throw Problem.cancelled }
+                model.endpoint = candidate.selectedAddress ?? address
+                return (candidate, peer)
+            } catch {
+                let problem = error as? Problem ?? .unreachable
+                candidate.close(problem)
+                link = nil
+                if failure != .changedPeer && problem != .unreachable { failure = problem }
+            }
+        }
+        throw failure
+    }
+
+    private func exchange(_ channel: Link, comparison: Comparison) async throws {
+        channel.send(Packet(type: .hello))
+        let offer = try await channel.read()
+        if offer.type == .busy { throw Problem.busy }
+        if offer.type == .captureFailed { throw Problem.capture }
+        guard let model = active, let caps = offer.pictureOffer else { throw Problem.incompatible }
+        choices = caps
+        guard choices.supports(model.session.picture.requested) else { throw Problem.pictureUnsupported }
+        model.session.waitForApproval(token)
+        channel.arm(for: .seconds(65))
+        model.pairing = comparison
+        model.panel = .pairing
+        while active != nil {
+            let packet = try await channel.read()
+            guard active != nil else { return }
+            switch packet.type {
+            case .denied: throw Problem.refused
+            case .end: throw Problem.ended
+            case .captureFailed: throw Problem.capture
+            case .grant:
+                guard grant == nil, let control = packet.control else { throw Problem.incompatible }
+                grant = control
+                beginIfApproved()
+            case .unsupported:
+                guard streaming, let id = outstanding?.id, model.session.picture.applied != nil
+                else { throw Problem.pictureUnsupported }
+                model.session.resolvePicture(id, for: token, result: nil)
+                requestFrame()
+            case .frame:
+                guard streaming, let grant, let pending = outstanding, let applied = packet.picture,
+                      choices.pairs.contains(applied), PictureCapabilities(pairs: [applied]).supports(pending.requested)
+                else { throw Problem.incompatible }
+                let encoded = try await channel.readImage(packet)
+                let image = try await FrameCodec.decode(encoded, resolution: applied.resolution)
+                guard active != nil, channel.closed == nil else { return }
+                if let start = firstPull {
+                    let duration = (ContinuousClock.now - start).components
+                    model.firstFrameMS = Int(duration.seconds * 1000 + duration.attoseconds / 1_000_000_000_000_000)
+                    firstPull = nil
+                }
+                if model.pins[record.id] == nil {
+                    try await model.pairingStore.remember(comparison.host, for: record.id)
+                    guard active != nil, channel.closed == nil else { return }
+                    model.pins[record.id] = comparison.host
+                }
+                let first = model.session.receive(image, token: token, identityVerified: confirmed,
+                                                  inputAllowed: grant)
+                if let id = pending.id {
+                    model.session.resolvePicture(id, for: token, result: applied)
+                    meter = FrameMeter()
+                }
+                if let fps = meter.receive(at: .now) { model.session.measure(fps, token: token) }
+                if first {
+                    model.library.update(record.id) { $0.lastUsed = Date() }
+                    model.openSession()
+                }
+                requestFrame()
+            default: throw Problem.incompatible
+            }
+        }
+    }
+
+    func confirm(_ id: UUID) {
+        guard let model = active, model.pairing?.id == id else { return }
+        confirmed = true
+        model.pairing = nil
+        model.panel = nil
+        beginIfApproved()
+    }
+
+    private func beginIfApproved() {
+        guard confirmed, grant != nil, !streaming, let model = active else { return }
+        guard model.session.negotiate(choices, token: token) else { failed(.pictureUnsupported); return }
+        streaming = true
+        firstPull = .now
+        link?.onClose = { [weak self] problem in self?.failed(problem) }
+        requestFrame()
+    }
+
+    private func requestFrame() {
+        guard let model = active else { return }
+        let picture = model.session.picture
+        outstanding = (picture.requested, picture.requestID)
+        link?.arm(for: .seconds(3), problem: .lost)
+        link?.send(Packet(type: .pull, picture: picture.requested))
+    }
+
+    func send(_ event: RemoteInput) {
+        guard let model = active, confirmed, grant == true, streaming, model.canvas,
+              model.session.focused, model.session.canControl,
+              model.session.media.current(at: .now) != nil, event.valid else { return }
+        link?.send(Packet(type: .input, input: event))
+    }
+
+    func release() {
+        if streaming && grant == true { link?.send(Packet(type: .input, input: .init(kind: .release))) }
+    }
+
+    private func failed(_ problem: Problem) {
+        guard let model = active else { return }
+        if problem == .lost, retryAvailable, model.session.established, model.pins[record.id] != nil {
+            model.session.invalidate(token, reason: .reconnecting)
+            stop()
+            model.endpoint = nil
+            model.firstFrameMS = nil
+            if let next = model.session.key {
+                model.startViewer(record, token: next, port: port, retryAvailable: false)
+            }
+        } else { model.disconnect(problem) }
+    }
+
+    func stop() {
+        task?.cancel()
+        task = nil
+        link?.onClose = nil
+        if streaming || confirmed {
+            release()
+            link?.arm(for: .seconds(1))
+            link?.send(Packet(type: .end), thenClose: true)
+        } else { link?.close() }
+        link = nil
+    }
+}

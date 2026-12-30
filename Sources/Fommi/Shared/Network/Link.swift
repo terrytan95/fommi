@@ -1,0 +1,198 @@
+import Foundation
+import Network
+import Security
+
+enum FommiTLS {
+    static let application = "fommi/1"
+    static let io = DispatchQueue(label: "dev.terrytan.Fommi.network", qos: .userInitiated)
+
+    static func parameters(_ device: DeviceIdentity) throws -> NWParameters {
+        let credentials = try device.credentials()
+        guard let identity = sec_identity_create(credentials.identity) else { throw Problem.identity }
+        let tls = NWProtocolTLS.Options()
+        let options = tls.securityProtocolOptions
+        sec_protocol_options_set_min_tls_protocol_version(options, .TLSv13)
+        sec_protocol_options_add_tls_application_protocol(options, application)
+        sec_protocol_options_set_tls_resumption_enabled(options, false)
+        sec_protocol_options_set_tls_tickets_enabled(options, false)
+        sec_protocol_options_set_peer_authentication_required(options, true)
+        sec_protocol_options_set_local_identity(options, identity)
+        sec_protocol_options_set_challenge_block(options, { _, complete in
+            complete(identity)
+        }, io)
+        // Both endpoints use a self-signed device certificate. This check only admits a
+        // candidate to the pairing UI. A pin or explicit comparison is still mandatory.
+        sec_protocol_options_set_verify_block(options, { _, trust, complete in
+            let reference = sec_trust_copy_ref(trust).takeRetainedValue()
+            guard let chain = SecTrustCopyCertificateChain(reference) as? [SecCertificate],
+                  chain.count == 1, let leaf = chain.first, (try? Fingerprint(certificate: leaf)) != nil
+            else { complete(false); return }
+            complete(true)
+        }, io)
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true
+        tcp.connectionTimeout = 6
+        return NWParameters(tls: tls, tcp: tcp)
+    }
+
+    static func peer(_ connection: NWConnection) throws -> Fingerprint {
+        guard let tls = connection.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata,
+              let name = sec_protocol_metadata_copy_negotiated_protocol(tls.securityProtocolMetadata)
+        else { throw Problem.incompatible }
+        defer { free(UnsafeMutableRawPointer(mutating: name)) }
+        guard String(cString: name) == application else { throw Problem.incompatible }
+        var certificate: SecCertificate?
+        let found = sec_protocol_metadata_access_peer_certificate_chain(tls.securityProtocolMetadata) { entry in
+            certificate = sec_certificate_copy_ref(entry).takeRetainedValue()
+        }
+        guard found, let certificate else { throw Problem.identity }
+        return try Fingerprint(certificate: certificate)
+    }
+}
+
+@MainActor
+final class Link {
+    private let connection: NWConnection
+    private var ready: CheckedContinuation<Fingerprint, Error>?
+    private var timer: Task<Void, Never>?
+    private var deadline = ContinuousClock.now
+    private var expiry = Problem.timeout
+    private var queued = 0
+    private(set) var closed: Problem?
+    var onClose: ((Problem) -> Void)?
+
+    var selectedAddress: String? {
+        guard case let .hostPort(host, _) = connection.currentPath?.remoteEndpoint else { return nil }
+        switch host {
+        case .ipv4(let ip): return IPv4Address(ip.rawValue)?.debugDescription
+        case .ipv6(let ip): return IPv6Address(ip.rawValue)?.debugDescription
+        default: return nil
+        }
+    }
+
+    init(_ connection: NWConnection) { self.connection = connection }
+
+    convenience init(address: String, port: UInt16 = Packet.port, device: DeviceIdentity) throws {
+        guard let port = NWEndpoint.Port(rawValue: port) else { throw Problem.unreachable }
+        let parameters = try FommiTLS.parameters(device)
+        self.init(NWConnection(host: .init(address), port: port, using: parameters))
+    }
+
+    func start() async throws -> Fingerprint {
+        if let closed { throw closed }
+        arm(for: .seconds(7), problem: .unreachable)
+        connection.stateUpdateHandler = { [weak self] state in
+            Task { @MainActor in self?.stateChanged(state) }
+        }
+        return try await withCheckedThrowingContinuation { continuation in
+            ready = continuation
+            connection.start(queue: FommiTLS.io)
+        }
+    }
+
+    private func stateChanged(_ state: NWConnection.State) {
+        guard closed == nil else { return }
+        switch state {
+        case .ready:
+            do {
+                let fingerprint = try FommiTLS.peer(connection)
+                let continuation = ready
+                ready = nil
+                arm(for: .seconds(10))
+                continuation?.resume(returning: fingerprint)
+            } catch { close(error as? Problem ?? .identity) }
+        case .failed(let error), .waiting(let error):
+            if connection.currentPath?.unsatisfiedReason == .localNetworkDenied { close(.localNetwork) }
+            else { close(ready == nil ? .lost : Self.classify(error)) }
+        case .cancelled: close(.lost)
+        default: break
+        }
+    }
+
+    static func classify(_ error: NWError) -> Problem {
+        switch error {
+        case .tls: .identity
+        case .dns: .nameResolution
+        case .posix(.ECONNREFUSED): .portClosed
+        case .posix(.ENETDOWN), .posix(.ENETUNREACH), .posix(.EHOSTUNREACH): .noRoute
+        default: .unreachable
+        }
+    }
+
+    // A single sleeper per socket. Incoming input and TCP activity never extend a media lease.
+    func arm(for duration: Duration, problem: Problem = .timeout) {
+        guard closed == nil else { return }
+        let next = ContinuousClock.now + duration
+        if next < deadline { timer?.cancel(); timer = nil }
+        deadline = next
+        expiry = problem
+        guard timer == nil else { return }
+        timer = Task { [weak self] in
+            while let until = self?.deadline {
+                do { try await Task.sleep(until: until, clock: .continuous) } catch { return }
+                guard let self, !Task.isCancelled else { return }
+                if self.deadline <= .now { self.close(self.expiry); return }
+            }
+        }
+    }
+
+    // The existing sleeper checks the new deadline when it wakes.
+    func extendApprovalForFirstPull() { deadline += .seconds(10) }
+
+    func close(_ reason: Problem = .ended) {
+        guard closed == nil else { return }
+        closed = reason
+        timer?.cancel()
+        connection.stateUpdateHandler = nil
+        connection.cancel()
+        ready?.resume(throwing: reason)
+        ready = nil
+        let callback = onClose
+        onClose = nil
+        callback?(reason)
+    }
+
+    func send(_ header: Packet, body: Data? = nil, thenClose: Bool = false) {
+        guard closed == nil else { return }
+        guard queued < 96, let data = try? header.encode(body: body) else { close(.lost); return }
+        queued += 1
+        connection.send(content: data, completion: .contentProcessed { [weak self] error in
+            Task { @MainActor in
+                guard let self else { return }
+                self.queued -= 1
+                if error != nil { self.close(.lost) }
+                else if thenClose { self.close() }
+            }
+        })
+    }
+
+    func read() async throws -> Packet {
+        let count = try await exact(4).reduce(0) { ($0 << 8) | Int($1) }
+        guard (1...Packet.maxHeader).contains(count) else { throw Problem.incompatible }
+        return try Packet.parse(await exact(count))
+    }
+
+    func readImage(_ packet: Packet) async throws -> Data {
+        guard packet.type == .frame, let count = packet.size,
+              (1...Packet.maxImage).contains(count) else { throw Problem.incompatible }
+        return try await exact(count)
+    }
+
+    private func exact(_ count: Int) async throws -> Data {
+        var result = Data()
+        while result.count < count {
+            if let closed { throw closed }
+            let remaining = count - result.count
+            let chunk: Data? = await withCheckedContinuation { continuation in
+                connection.receive(minimumIncompleteLength: min(remaining, 64 * 1024),
+                                   maximumLength: remaining) { data, _, _, _ in
+                    continuation.resume(returning: data)
+                }
+            }
+            guard let chunk, !chunk.isEmpty else { throw closed ?? .lost }
+            result.append(chunk)
+        }
+        if let closed { throw closed }
+        return result
+    }
+}

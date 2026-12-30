@@ -23,6 +23,13 @@ struct Viewport: Equatable {
                         width: width, height: height)
     }
 
+    // The input surface occupies just the fitted image, without the canvas bars.
+    static func normalized(_ point: CGPoint, in bounds: CGRect) -> CGPoint? {
+        guard !bounds.isEmpty, bounds.contains(point) else { return nil }
+        return CGPoint(x: min(1, (point.x - bounds.minX) / max(1, bounds.width - 1)),
+                       y: min(1, (point.y - bounds.minY) / max(1, bounds.height - 1)))
+    }
+
     func pixel(at point: CGPoint) -> CGPoint? {
         guard !bounds.isEmpty, bounds.contains(point) else { return nil }
         return CGPoint(x: floor((point.x - bounds.minX) * pixels.width / bounds.width),
@@ -34,15 +41,18 @@ enum Phase: Equatable {
     case idle, connecting, waiting, connected, paused, revoked, reconnecting, disconnecting, failed
 }
 
-enum Problem: Equatable {
-    case engineMissing, chooseController, pairFirst, unreachable, ended, cancelled, lost, rendering
+enum Problem: Error, Equatable {
+    case chooseController, pairFirst, unreachable, ended, cancelled, lost, rendering
+    case identity, secureStore, changedPeer, duplicatePeer, refused, incompatible, capture
+    case timeout, busy, localNetwork, cannotListen, pictureUnsupported, sameDevice
+    case nameResolution, portClosed, noRoute, invalidCode, noLocalAddress, fullAddressList
 }
 
 // Only the transport may produce decoded frames in a real session. Fixtures have no live signal.
 struct MediaBuffer {
     let demo: Bool
     private(set) var frame: CGImage?
-    private var evidence: ContinuousClock.Instant?
+    private(set) var evidence: ContinuousClock.Instant?
 
     init(demo: Bool) { self.demo = demo }
 
@@ -78,8 +88,20 @@ final class Session {
     private(set) var held = Set<Int>()
     private(set) var focused = false
 
+    @ObservationIgnored var onBlur: (() -> Void)?
+    private var thumbnail: CGImage?
+    private var lastPreview: ContinuousClock.Instant?
+    private var previewEvidence: ContinuousClock.Instant?
+
     var pending: UUID? { established ? nil : target }
-    var preview: CGImage? { previewVisible && phase == .connected ? media.current(at: .now) : nil }
+    var preview: CGImage? {
+        guard previewVisible, phase == .connected, let thumbnail else { return nil }
+        if let previewEvidence {
+            let now = ContinuousClock.now
+            guard previewEvidence <= now, now - previewEvidence < .seconds(3) else { return nil }
+        }
+        return thumbnail
+    }
     var live: Bool { !media.demo && preview != nil }
 
     init(demo: Bool) { media = MediaBuffer(demo: demo) }
@@ -107,24 +129,46 @@ final class Session {
         established = true
         phase = .connected
         media.receive(image, at: now)
+        if previewVisible, media.demo || lastPreview.map({ now - $0 >= .milliseconds(200) }) ?? true {
+            thumbnail = image
+            lastPreview = now
+            previewEvidence = media.evidence
+        }
         canControl = inputAllowed && !media.demo
         if !canControl { blur() }
         return first
     }
 
     func confirmMedia(_ token: StreamKey, at now: ContinuousClock.Instant) {
-        if token == key && phase == .connected { media.confirmCurrent(at: now) }
+        if token == key && phase == .connected {
+            media.confirmCurrent(at: now)
+            if thumbnail != nil { previewEvidence = media.evidence }
+        }
     }
 
     func invalidate(_ token: StreamKey, reason: Phase) {
         guard token == key, established, [.reconnecting, .paused, .revoked].contains(reason) else { return }
         blur()
         canControl = false
+        thumbnail = nil
+        lastPreview = nil
+        previewEvidence = nil
         media.clear()
         picture.cancel()
         picture.measure(fps: nil)
         key = StreamKey(attempt: token.attempt)
         phase = reason
+    }
+
+    func negotiate(_ capabilities: PictureCapabilities, token: StreamKey) -> Bool {
+        guard key == token, !media.demo, phase != .connected,
+              capabilities.supports(picture.requested) else { return false }
+        picture = PictureState(target: picture.requested, capabilities: capabilities)
+        return picture.request(picture.requested) != nil
+    }
+
+    func measure(_ fps: Double, token: StreamKey) {
+        if key == token, phase == .connected { picture.measure(fps: fps) }
     }
 
     func changePicture(_ value: Picture, for token: StreamKey) -> UUID? {
@@ -139,6 +183,9 @@ final class Session {
 
     func showPreview(_ visible: Bool) {
         previewVisible = visible
+        thumbnail = visible && phase == .connected ? media.current(at: .now) : nil
+        lastPreview = thumbnail == nil ? nil : .now
+        previewEvidence = thumbnail == nil ? nil : media.evidence
         if visible { blur() }
     }
 
@@ -152,7 +199,11 @@ final class Session {
     }
 
     func release(_ code: Int) { held.remove(code) }
-    func blur() { focused = false; held.removeAll() }
+    func blur() {
+        if focused || !held.isEmpty { onBlur?() }
+        focused = false
+        held.removeAll()
+    }
 
     func finish(_ token: StreamKey?, reason: Problem? = nil) {
         guard token == key else { return }
@@ -162,6 +213,9 @@ final class Session {
         key = nil
         established = false
         target = nil
+        thumbnail = nil
+        lastPreview = nil
+        previewEvidence = nil
         media.clear()
         picture = PictureState(target: Picture(), capabilities: .unknown)
         problem = reason

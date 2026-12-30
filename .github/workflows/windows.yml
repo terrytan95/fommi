@@ -1,0 +1,39 @@
+name: Windows
+
+on:
+  pull_request:
+    paths:
+      - 'Windows/**'
+      - 'Mobile/Assets.xcassets/AppIcon.appiconset/**'
+      - 'scripts/build-windows.sh'
+      - '.github/workflows/windows.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: Windows/go.sum
+      - name: Check Windows adapters and isolated local storage
+        working-directory: Windows
+        env:
+          FOMMI_TEST_WINDOW: '1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          go version
+          go mod verify
+          go vet ./...
+          go test -count=1 -timeout=60s -v ./...
+      - name: Build x64 and ARM64 and inspect executable resources
+        shell: bash
+        run: ./scripts/build-windows.sh

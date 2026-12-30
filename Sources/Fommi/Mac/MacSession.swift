@@ -39,8 +39,8 @@ struct MacSession: View {
                         VStack(spacing: 6) {
                             ForEach(model.library.computers) { computer in
                                 Button { model.connect(computer.id) } label: {
-                                    Label(computer.name, systemImage: computer.kind.symbol)
-                                        .lineLimit(1).help(computer.name).padding(10)
+                                    Label(computer.displayName, systemImage: computer.kind.symbol)
+                                        .lineLimit(1).help(computer.displayName).padding(10)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                         .background(Color.mintLeaf.opacity(model.session.target == computer.id ? 0.23 : 0),
                                                     in: .rect(cornerRadius: 10))

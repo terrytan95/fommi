@@ -5,6 +5,7 @@ struct MobileLibrary: View {
     let section: SectionID
     let toggleDemo: () -> Void
     @State private var searching = false
+    @State private var scanning = false
     @FocusState private var searchFocus: Bool
     @Environment(\.accessibilityReduceTransparency) private var solid
 
@@ -51,12 +52,21 @@ struct MobileLibrary: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
+        .fullScreenCover(isPresented: $scanning) {
+            PairingScanner(model: model).preferredColorScheme(model.appearance.scheme)
+        }
         .background(Mist())
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
+            ToolbarItemGroup(placement: .topBarLeading) {
                 Button { model.panel = .picture(nil) } label: {
                     Label(L("Default picture settings"), systemImage: "slider.horizontal.3")
                 }.accessibilityIdentifier("library.picture")
+                if !model.demo && !model.library.computers.isEmpty {
+                    Button { scanning = true } label: {
+                        Label(L("Scan QR code"), systemImage: "qrcode.viewfinder")
+                    }.accessibilityIdentifier("library.scan")
+                        .disabled(model.storageError || model.session.target != nil)
+                }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
@@ -95,7 +105,7 @@ struct MobileLibrary: View {
         }
         if let target = model.library.computer(model.session.pending) {
             VStack(alignment: .leading, spacing: 10) {
-                Text(target.name).font(.headline).lineLimit(2)
+                Text(target.displayName).font(.headline).lineLimit(2)
                 Text(model.session.phase.title)
                 HStack {
                     if model.demo { Button(L("Show first frame")) { model.deliverDemoFrame() } }
@@ -116,7 +126,7 @@ struct MobileLibrary: View {
                             Spacer()
                             DeviceMenu(model: model, computer: computer)
                         }
-                        Text(computer.name).font(.title3.bold()).lineLimit(1)
+                        Text(computer.displayName).font(.title3.bold()).lineLimit(1)
                         ConnectionLabel(model: model, computer: computer, dot: true).font(.subheadline)
                         Button(model.connectLabel(computer.id)) { model.performPrimary(computer.id) }
                             .buttonStyle(PrimaryButton(wide: true))
@@ -140,7 +150,7 @@ struct MobileLibrary: View {
                 HStack(spacing: 11) {
                     DeviceArt(kind: computer.kind, width: 53)
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(computer.name).font(.headline).lineLimit(2)
+                        Text(computer.displayName).font(.headline).lineLimit(2)
                         ConnectionLabel(model: model, computer: computer, dot: true).font(.subheadline)
                         if model.session.target != computer.id, computer.lastUsed != nil {
                             Text(model.lastUsed(computer)).font(.caption).foregroundStyle(.secondary)
@@ -163,8 +173,14 @@ struct MobileLibrary: View {
             } else if model.library.computers.isEmpty {
                 DeviceArt(kind: .laptop, width: 135)
                 Text(L("Add your first computer")).font(.title2.bold())
-                Text(L("Save a name, addresses and picture preferences. Pairing and discovery are unavailable in this build."))
+                Text(L("Add a LAN, Tailscale or routed address. The host must approve each session."))
                     .foregroundStyle(.secondary)
+                if !model.demo {
+                    Button { scanning = true } label: {
+                        Label(L("Scan QR code"), systemImage: "qrcode.viewfinder")
+                    }.buttonStyle(PrimaryButton()).accessibilityIdentifier("empty.scan")
+                        .disabled(model.storageError || model.session.target != nil)
+                }
                 Button(L("Add computer")) { model.panel = .computer(nil) }
                     .buttonStyle(PrimaryButton()).accessibilityIdentifier("empty.add")
                 if !model.demo {

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import Fommi
@@ -11,11 +12,14 @@ import Testing
         return try #require(list as? [String: String])
     }
     let english = try strings("en"), chinese = try strings("zh-Hans")
-    #expect(english.keys == chinese.keys)
-    for (key, translated) in chinese {
-        let placeholders = /%(?:\.\d+)?[df@]/
-        #expect(!translated.isEmpty)
-        #expect(key.matches(of: placeholders).map(\.output) == translated.matches(of: placeholders).map(\.output))
+    let traditional = try strings("zh-Hant")
+    #expect(english.keys == chinese.keys && chinese.keys == traditional.keys)
+    for strings in [chinese, traditional] {
+        for (key, translated) in strings {
+            let placeholders = /%(?:\.\d+)?[df@]/
+            #expect(!translated.isEmpty)
+            #expect(key.matches(of: placeholders).map(\.output) == translated.matches(of: placeholders).map(\.output))
+        }
     }
     let mobile = root.deletingLastPathComponent().deletingLastPathComponent().appending(path: "Mobile")
     for folder in [root, mobile] {
@@ -25,6 +29,32 @@ import Testing
             for key in source.matches(of: /\bL\("([^"]+)"\)/) {
                 #expect(english[String(key.1)] != nil, "Missing translation for \(key.1)")
             }
+        }
+    }
+}
+
+@MainActor @Test func appIconAppearances() throws {
+    let root = URL(filePath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    let icons = root.appending(path: "Mobile/Assets.xcassets/AppIcon.appiconset")
+    let catalog = try JSONSerialization.jsonObject(with: Data(contentsOf: icons.appending(path: "Contents.json")))
+    let images = try #require((catalog as? [String: Any])?["images"] as? [[String: Any]])
+    for dark in [false, true] {
+        let entry = try #require(images.first { image in
+            if !dark { return image["appearances"] == nil }
+            return (image["appearances"] as? [[String: String]])?.contains(
+                ["appearance": "luminosity", "value": "dark"]) == true
+        })
+        let name = try #require(entry["filename"] as? String)
+        let data = try Data(contentsOf: icons.appending(path: name))
+        let png = try #require(NSBitmapImageRep(data: data))
+        #expect(png.pixelsWide == 1024 && png.pixelsHigh == 1024 && !png.hasAlpha)
+        let icon = try #require(NSImage(contentsOf: root.appending(path: dark ? "macOS/Fommi-Dark.icns" : "macOS/Fommi.icns")))
+        let large = try #require(icon.representations.first { $0.pixelsWide == 1024 } as? NSBitmapImageRep)
+        // 01 has a bright mint field. 09 has a deep teal field.
+        for rep in [png, large] {
+            let field = try #require(rep.colorAt(x: 744, y: 760)?.usingColorSpace(.sRGB))
+            #expect((field.greenComponent < 0.5) == dark)
         }
     }
 }
@@ -50,4 +80,27 @@ import Testing
     model.library.roles.host = false
     #expect(!model.steps.contains(.permission(.screen)))
     #expect(!model.steps.contains(.permission(.input)))
+}
+
+@MainActor @Test func languageSelectionUsesRealResourcesAndKeepsDemoTemporary() throws {
+    let suite = "dev.terrytan.Fommi.tests." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let model = Workspace(storage: defaults)
+    #expect(model.language == .system)
+    #expect(AppLanguage.english.text("Settings") == "Settings")
+    #expect(AppLanguage.simplified.text("Settings") == "设置")
+    #expect(AppLanguage.traditional.text("Settings") == "設定")
+    #expect(AppLanguage.traditional.text("Resolution") == "解析度")
+    #expect(AppLanguage.traditional.text("Scan QR code") == "掃描 QR 碼")
+    model.language = .traditional
+    let demo = Workspace(demoAt: .now, language: model.language)
+    demo.connect(demo.library.favorites[0])
+    let key = try #require(demo.session.key)
+    demo.language = .english
+    #expect(demo.session.key == key && demo.session.established)
+    #expect(Workspace(storage: defaults).language == .traditional)
+    #expect(defaults.data(forKey: Workspace.storageKey) == nil)
+    model.language = .system
+    #expect(Workspace(storage: defaults).language == .system)
 }

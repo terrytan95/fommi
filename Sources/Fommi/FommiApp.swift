@@ -5,11 +5,15 @@ import SwiftUI
 final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate {
     private var window: NSWindow!
     private var item: NSStatusItem!
-    private let popover = NSPopover()
+    private var popover: NSPopover?
     private var previewFromWindow = false
     private lazy var standard = Workspace()
     private var model: Workspace!
     private var demoItem: NSMenuItem!
+    private var appearanceObserver: NSKeyValueObservation?
+    private var indicatorGeneration = UUID()
+    private lazy var darkIcon = Bundle.main.url(forResource: "Fommi-Dark", withExtension: "icns")
+        .flatMap(NSImage.init(contentsOf:))
 
     static func main() {
         let app = NSApplication.shared
@@ -22,6 +26,13 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
     func applicationDidFinishLaunching(_ notification: Notification) {
         let startDemo = CommandLine.arguments.contains("--demo")
         model = startDemo ? Workspace(demoAt: .now) : standard
+        // The Dock still needs system appearance changes while the main window is closed.
+        appearanceObserver = NSApp.observe(\.effectiveAppearance, options: [.initial, .new]) { [weak self] _, _ in
+            Task { @MainActor in
+                let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                NSApp.applicationIconImage = dark ? self?.darkIcon : nil
+            }
+        }
         NSWindow.allowsAutomaticWindowTabbing = false
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1060, height: 730),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
@@ -36,7 +47,7 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
         window.center()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
-            let renderer = ImageRenderer(content: Mascot(size: 18, style: .template))
+            let renderer = ImageRenderer(content: MenuBarMark())
             renderer.scale = 2
             let icon = renderer.nsImage ?? NSImage(systemSymbolName: "cursorarrow", accessibilityDescription: "Fommi")
             icon?.size = NSSize(width: 18, height: 18)
@@ -46,21 +57,60 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
             button.action = #selector(togglePopover)
             button.setAccessibilityLabel("Fommi")
         }
-        popover.behavior = .transient
-        popover.delegate = self
-        installMenu()
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(self, selector: #selector(dismissPopover(_:)),
+                           name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        for event in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
+                      NSWorkspace.sessionDidResignActiveNotification] {
+            center.addObserver(self, selector: #selector(suspendSessions), name: event, object: nil)
+        }
+        // This extra lock signal can only revoke a session, never authenticate a user.
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(suspendSessions),
+            name: Notification.Name("com.apple.screenIsLocked"), object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(releaseInput),
+                                               name: NSMenu.didBeginTrackingNotification, object: nil)
         mount()
         window.makeKeyAndOrderFront(nil)
     }
 
-    private func mount() {
+    func applyAppearance(_ mode: AppearanceMode) {
+        switch mode {
+        case .system: NSApp.appearance = nil
+        case .light: NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
+
+    func updateLanguage() {
+        Translations.shared.language = model.language
+        installMenu()
         window.title = model.demo ? "Fommi · " + L("Demo") : "Fommi"
-        item.button?.toolTip = window.title
         demoItem.title = model.demo ? L("Exit Demo") : L("Open Demo")
+        indicatorGeneration = UUID()
+        updateIndicator()
+    }
+
+    private func mount() {
+        updateLanguage()
         let view = NSHostingView(rootView: MacRoot(model: model, app: self))
         view.sizingOptions = []
         window.contentView = view
         model.recheck()
+    }
+
+    private func updateIndicator() {
+        let generation = indicatorGeneration
+        withObservationTracking {
+            let prompt = model.incoming != nil
+            let count = model.host.guests.count
+            item.button?.title = prompt ? " !" : count > 0 ? " • \(count)" : ""
+            item.button?.toolTip = prompt ? L("Screen sharing request") : count > 0 ? model.sharingStatus : window.title
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.indicatorGeneration == generation else { return }
+                self.updateIndicator()
+            }
+        }
     }
 
     private func installMenu() {
@@ -101,8 +151,8 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
             model.shutdown()
             model = standard
         } else {
-            guard !model.needsQuitConfirmation else { return }
-            model = Workspace(demoAt: .now)
+            guard model.canToggleDemo, !model.startingHost else { return }
+            model = Workspace(demoAt: .now, appearance: model.appearance, language: model.language)
         }
         dismissPopover()
         mount()
@@ -124,7 +174,7 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
     }
 
     func showWindow() {
-        let fromStatusItem = popover.isShown && !previewFromWindow
+        let fromStatusItem = popover?.isShown == true && !previewFromWindow
         dismissPopover()
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
@@ -132,38 +182,68 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
     }
 
     @objc func togglePopover() {
-        if popover.isShown { dismissPopover(); return }
         guard let button = item.button else { return }
         presentPanel(in: button, anchor: button.bounds, edge: .minY)
     }
 
     func previewMenu() {
-        if popover.isShown { dismissPopover(); return }
         guard model.demo, let view = window.contentView else { return }
         let y = view.isFlipped ? 40.0 : view.bounds.height - 40
         presentPanel(in: view, anchor: NSRect(x: view.bounds.width - 192, y: y, width: 1, height: 1),
                      edge: view.isFlipped ? .maxY : .minY)
     }
 
+    nonisolated static func popoverBehavior(_ original: NSWindow.CollectionBehavior,
+                                             preview: Bool) -> NSWindow.CollectionBehavior {
+        // An inactive app's popover can inherit the main window's Space.
+        preview ? original : original.subtracting(.moveToActiveSpace).union(.canJoinAllSpaces)
+    }
+
     private func presentPanel(in view: NSView, anchor: NSRect, edge: NSRectEdge) {
+        if popover?.isShown == true { dismissPopover(); return }
+        // A Demo preview belongs to its window. A status click belongs to the menu bar.
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.delegate = self
+        self.popover = popover
         previewFromWindow = view === window.contentView
-        let host = NSHostingController(rootView: QuickPanel(model: model, app: self))
+        let host = NSHostingController(rootView: QuickPanel(model: model, app: self)
+            .environment(\.locale, model.language.locale))
         host.sizingOptions = [.preferredContentSize]
         popover.contentViewController = host
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         popover.show(relativeTo: anchor, of: view, preferredEdge: edge)
+        guard popover.isShown else { self.popover = nil; return }
+        if let panel = host.view.window {
+            panel.collectionBehavior = Self.popoverBehavior(panel.collectionBehavior, preview: previewFromWindow)
+        }
     }
 
-    func dismissPopover() {
-        if popover.isShown { popover.performClose(nil) }
-    }
+    @objc private func dismissPopover(_ notification: Notification? = nil) { popover?.performClose(nil) }
 
     func popoverWillShow(_ notification: Notification) { model.session.showPreview(true) }
     func popoverWillClose(_ notification: Notification) { model.session.showPreview(false) }
-    func popoverDidClose(_ notification: Notification) { popover.contentViewController = nil }
+    func popoverDidClose(_ notification: Notification) {
+        if notification.object as? NSPopover === popover { popover = nil }
+    }
+
+    @objc private func suspendSessions() {
+        guard !model.demo else { return }
+        hideCode()
+        model.stopSharing()
+        if model.session.target != nil { model.disconnect() }
+    }
+
+    @objc private func releaseInput() { model.session.blur() }
 
     func windowDidResignKey(_ notification: Notification) { model.session.blur() }
-    func windowWillClose(_ notification: Notification) { model.session.blur() }
+    private func hideCode() {
+        if model?.panel == .pairingCode { model.panel = nil }
+    }
+
+    func windowWillClose(_ notification: Notification) { hideCode(); model.session.blur() }
+    func windowWillMiniaturize(_ notification: Notification) { hideCode() }
+    func applicationWillHide(_ notification: Notification) { hideCode() }
     func applicationDidResignActive(_ notification: Notification) { model?.session.blur() }
     func applicationDidBecomeActive(_ notification: Notification) { model?.recheck() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -187,5 +267,32 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
         if model.needsQuitConfirmation && !confirmEnd(exitingDemo: false) { return .terminateCancel }
         model.shutdown()
         return .terminateNow
+    }
+}
+
+private struct MenuBarMark: View {
+    var body: some View {
+        Canvas { context, _ in
+            let arrow = Path { path in
+                path.move(to: .init(x: 1, y: 3))
+                path.addQuadCurve(to: .init(x: 4, y: 1.4), control: .init(x: 0.6, y: -0.4))
+                path.addLine(to: .init(x: 16, y: 8))
+                path.addQuadCurve(to: .init(x: 15.4, y: 10.9), control: .init(x: 19, y: 10))
+                path.addLine(to: .init(x: 9.9, y: 11.8))
+                path.addLine(to: .init(x: 5.1, y: 16.2))
+                path.addQuadCurve(to: .init(x: 2.6, y: 15.2), control: .init(x: 2.9, y: 18))
+                path.closeSubpath()
+            }
+            context.fill(arrow, with: .color(.black))
+            context.blendMode = .destinationOut
+            for x: CGFloat in [5, 10] {
+                context.fill(Path(ellipseIn: CGRect(x: x - 1, y: 6, width: 2, height: 2.5)), with: .color(.black))
+            }
+            let smile = Path { path in
+                path.move(to: .init(x: 6.1, y: 9.5))
+                path.addQuadCurve(to: .init(x: 8.9, y: 9.5), control: .init(x: 7.5, y: 11.3))
+            }
+            context.stroke(smile, with: .color(.black), style: .init(lineWidth: 1, lineCap: .round))
+        }.frame(width: 18, height: 18)
     }
 }

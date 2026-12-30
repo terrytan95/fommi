@@ -1,0 +1,161 @@
+package session
+
+import (
+	"context"
+	"crypto/tls"
+	"io"
+	"net"
+	"time"
+)
+
+// Grant is per connection and never stored. A remembered certificate never
+// authorizes a display or input by itself.
+type Grant int
+
+const (
+	Decline Grant = iota
+	ViewOnly
+	Control
+)
+
+type Desktop interface {
+	Begin() error
+	Capture(Picture) ([]byte, error)
+	Input(Input) error
+	Close()
+}
+
+func Serve(ctx context.Context, socket net.Conn, id Identity,
+	approve func(context.Context, Comparison) Grant, desktop Desktop) error {
+	defer socket.Close()
+	config, err := id.config(true, nil)
+	if err != nil {
+		return err
+	}
+	conn := tls.Server(socket, config)
+	// A local stop is terminal, unlike a dropped connection. First unblock
+	// I/O, release held input through desktop.Close, then signal the peer.
+	interrupted := make(chan struct{})
+	interrupt := context.AfterFunc(ctx, func() { socket.SetDeadline(time.Now()); close(interrupted) })
+	granted := false
+	defer func() {
+		if !interrupt() {
+			<-interrupted
+		}
+		if granted && ctx.Err() != nil {
+			conn.SetDeadline(time.Now().Add(300 * time.Millisecond))
+			if send(conn, packet{Type: "end"}, nil) == nil {
+				conn.CloseWrite()
+				// Drain an in-flight pull so TCP doesn't reset before the terminal packet arrives.
+				io.CopyN(io.Discard, conn, 32<<10)
+			}
+		}
+	}()
+	conn.SetDeadline(time.Now().Add(7 * time.Second))
+	if err = conn.HandshakeContext(ctx); err != nil {
+		return err
+	}
+	comparison, err := comparison(conn, id, true)
+	if err != nil {
+		return err
+	}
+	h, err := read(conn)
+	if err != nil || h.Type != "hello" {
+		return ErrProtocol
+	}
+	until := time.Now().Add(time.Minute)
+	conn.SetDeadline(until)
+	if err = send(conn, packet{Type: "offer", Choices: basicModes, Profile: "jpeg-2"}, nil); err != nil {
+		return err
+	}
+	request, stop := context.WithDeadline(ctx, until)
+	grant := approve(request, comparison)
+	approved := request.Err() == nil && (grant == ViewOnly || grant == Control)
+	stop()
+	if !approved {
+		send(conn, packet{Type: "denied"}, nil)
+		return ErrDenied
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err = desktop.Begin(); err != nil {
+		send(conn, packet{Type: "captureFailed"}, nil)
+		return ErrCapture
+	}
+	defer desktop.Close()
+	control := grant == Control
+	// Keep both peers' approval time and bound the first pull to ten extra seconds.
+	if err = conn.SetDeadline(until.Add(10 * time.Second)); err != nil {
+		return err
+	}
+	if err = ctx.Err(); err != nil {
+		return err
+	}
+	if err = send(conn, packet{Type: "grant", Control: &control}, nil); err != nil {
+		return err
+	}
+	granted = true
+	var last time.Time
+	var count int
+	started := time.Now()
+	for {
+		p, err := read(conn)
+		if err != nil {
+			return err
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		switch p.Type {
+		case "end":
+			return nil
+		case "input":
+			if time.Since(started) >= time.Second {
+				count = 0
+				started = time.Now()
+			}
+			count++
+			if !control || last.IsZero() || p.Input == nil || count > 1000 {
+				return ErrDenied
+			}
+			if err = desktop.Input(*p.Input); err != nil {
+				send(conn, packet{Type: "denied"}, nil)
+				return ErrDenied
+			}
+		case "pull":
+			if p.Picture == nil {
+				return ErrProtocol
+			}
+			setting, ok := p.Picture.choose(modes)
+			if !ok {
+				if err = send(conn, packet{Type: "unsupported"}, nil); err != nil {
+					return err
+				}
+				continue
+			}
+			if pause := time.Until(last.Add(time.Second / time.Duration(setting.Rate))); pause > 0 {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(pause):
+				}
+			}
+			last = time.Now()
+			conn.SetDeadline(last.Add(3 * time.Second))
+			image, err := desktop.Capture(setting)
+			if err != nil || len(image) < 1 || len(image) > MaxImage {
+				send(conn, packet{Type: "captureFailed"}, nil)
+				return ErrCapture
+			}
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if err = send(conn, packet{Type: "frame", Picture: &setting, Size: len(image)}, image); err != nil {
+				return err
+			}
+		default:
+			return ErrProtocol
+		}
+	}
+}

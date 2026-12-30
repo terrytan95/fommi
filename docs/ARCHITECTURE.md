@@ -1,21 +1,55 @@
-# Architecture and decisions
+# Attended sessions
 
-## 001 · Native Mac shell
+## Native shells
 
-SwiftUI renders the five states. AppKit owns one retained NSWindow, one NSStatusItem and one transient NSPopover. We chose a popover for explicit show and close callbacks and a stable host while its content changes. The [native material APIs](https://developer.apple.com/documentation/swiftui/view/glasseffect(_:in:)) set the initial deployment target to macOS 26. SwiftPM and a small bundle script permit local builds without full Xcode.
+SwiftUI and AppKit implement the five selected surfaces. The main window and status item live for the life of the app. Each opening creates a fresh popover. The status panel follows the menu bar and dismisses on a Space change. The in-window Demo preview stays with the window. One main-actor Workspace owns the device library and one outgoing Session. The iPhone and iPad target compiles the same Shared directory. A Mac HostService independently owns one listener, one request or guest and the capture scope. The Windows build uses a native Win32 window, Go goroutines and a UI-thread dispatcher. No component installs a service or enables unattended access.
 
-## 002 · Shared state and persistence
+Normal launch creates no sample peers or history. The Demo initializer has no persistent store, network connection or permission service. Demo artwork never acquires Live or input capability. Test peers live in test targets and run with a generated source and a recording input sink.
 
-`Workspace` is the main-actor command surface. `Library` encodes only roles, setup progress, defaults and device metadata under a versioned UserDefaults key. A damaged record disables writes. No grants, active sessions, network evidence, pixels or credentials are saved. Demo has its own workspace with no persistence provider. The normal workspace cannot start a simulated session.
+## Device identity and authorization
 
-`Session` couples an attempt UUID with a revocable sharing-scope UUID. A cancelled attempt, old scope or unconfirmed identity cannot publish a new frame. A successful initial frame is the history boundary. Navigation, popover visibility and host guests have separate lifetimes. Leaving input focus clears the local held-state model. No event taps or event injection are installed. The future host must independently release keys and buttons on expiry, including loss of transport.
+The Swift client and host use Network.framework and Security. Swift Certificates builds X.509 certificates using CryptoKit P-256 signing keys. Windows uses Go crypto/tls and crypto/x509. TLS 1.3 with mutual certificate presentation and the `fommi/1` ALPN identifier terminates at the final host. Tickets and resumption are disabled. No custom cipher, key exchange, shared password, added OS trust root or tailnet secret is used.
 
-`PictureState` separates requested constraints, pending operation ID, confirmed settings, effective configuration, capabilities and measurement. Old replies are ignored. Unsupported pairs and failed responses retain the last confirmed choice. `Viewport` maps only the fitted image rectangle. Demo renders local artwork at the selected dimensions and shares one CGImage between the main view and the visible popover. There is no periodic capture or secondary stream.
+Each self-signed leaf must pass time, algorithm, curve and self-signature checks. TLS proves possession of the leaf key. An unknown leaf can enter manual comparison or be checked against a scanned invitation. The two people compare the first 128 bits of each certificate's SHA-256 fingerprint in the same order over an independent trusted channel. A mismatch must be declined. For manual setup the controller pins all 256 bits to the chosen record after a valid first frame. Future mismatches block that candidate. A second record cannot silently acquire the same pin. Removing a pin requires explicit confirmation while disconnected.
 
-## 003 · Gates before real media
+The host keeps no reusable inbound grant. It requires a fresh local decision for one main display, with optional control, on every connection and retry. Input needs both the local OS capability and the current control grant. The host independently enforces this, even when the client ignores its UI restrictions. Changing the main display invalidates the Mac grant. Closing the listener rejects pending requests and leaves an approved guest intact. Stopping the guest ends that scope. A previous guest cannot resume on its own.
 
-`MediaBuffer` models a three-second media-health evidence window. An explicit capture-health event can keep unchanged pixels valid. Network liveness alone cannot do so. Revocation, reconnect, scope rotation and disconnect clear pixels. With no media engine, expiry is tested using a controlled clock. Before attaching a live feed, schedule expiry on the UI, verify preview throttling while visible, stop subscriptions on close, and measure the proposed 5 fps ceiling. A stale frame must disappear even if no further event arrives.
+A person who confirms fingerprints without checking them can authorize the wrong computer. A compromised endpoint or an approved guest can see personal information on the shared screen. Use an isolated test desktop and only an authorized network. The listener can bind on multiple interfaces. Keep it off untrusted networks.
 
-P2 must select an established authenticated, encrypted transport after testing on two authorized Macs. Validate final peer identity, explicit pairing and session consent, even beyond a subnet router. Keep credentials in system secure storage. Evaluate ScreenCaptureKit, hardware encoding and a mature media stack with reproducible measurements before committing to a dependency. LAN, external Tailscale and routed LAN are candidates for one endpoint. The product does not own tailnet keys, routes, discovery across subnets or policy.
+## Pairing invitations
 
-The first release target, single outgoing session and English plus Simplified Chinese localization are implementation defaults. See the [eight-path matrix](ROADMAP.md).
+Desktop pairing runs a separate, two-minute TLS listener on TCP 49272. Its QR code contains the computer name, type, up to four private or tailnet address literals, a full certificate digest, a random 32-byte single-use ticket and an expiry. Keep the code private. Mobile rejects URLs, DNS names, arbitrary ports and public addresses. The host must prove its identity before receiving the ticket. The socket only exchanges pair and paired messages. Closing the invitation stops the listener.
+
+The controller saves the full pin and a record in **All computers** after confirmation. A rescan of the same identity prioritizes the verified route and preserves existing routes and preferences. Unverified records sharing an address stay distinct. Pairing grants no session, permission or history entry.
+
+## Storage
+
+Apple device identity and controller bindings use separate Keychain records. Apple preferences keep the existing versioned library of UUIDs, names, optional local nicknames, candidate addresses, roles, history and picture choices. Corrupt preference data is preserved and writes are disabled. Windows keeps the identity and saved computers in a current-user DPAPI-protected record with a single-writer lock and atomic replacement. It does not sync with Apple platforms. Session grants, live routes, decoded pixels, typed text, held input and frame measurements stay in memory.
+
+## Wire protocol
+
+TCP port 49271 carries one ordered TLS stream. Headers are UTF-8 JSON preceded by a four-byte unsigned big-endian byte length in 1…8192. Only a frame may have a body. Its declared byte length is in 1…4194304. Decoders bound the JPEG dimensions by the approved setting before allocating the decoded image.
+
+| Direction | Message | Effect |
+| --- | --- | --- |
+| Controller → host | hello | Starts a request after TLS and any known-pin check. |
+| Host → controller | offer | Lists supported resolution and rate pairs. Shows the comparison UI. |
+| Host → controller | grant | Records one local view or control decision. The controller must also confirm. |
+| Controller → host | pull | Requests one picture with independent resolution and rate constraints. |
+| Host → controller | frame | Reports the applied pair and sends one JPEG. Only a valid decoded frame opens the canvas. |
+| Host → controller | unsupported | Rolls back a pending change or fails an unsupported initial choice. |
+| Controller → host | input | Sends a bounded pointer, wheel, USB keyboard usage, Unicode commit or release. |
+| Either | end | Ends the attempt without automatically reconnecting. |
+| Host → controller | denied or captureFailed | Ends the scope and clears media. |
+
+The controller requests another frame after decode. The host caps issuance, and the controller never builds a replay queue of pictures. The jpeg-2 offer advertises the full catalog through a versioned field alongside five original pairs for old readers. This keeps the header below 8 KiB. Peers without the field use only advertised pairs. There are 28 sizes and 17 caps from 10 through 165 fps. A frame that exceeds 4 MiB is retried at lower JPEG quality with the same dimensions. A frame still outside the limit fails closed. An unconstrained pair prefers 1080p with a 30 fps ceiling. Both engines fit the actual source without stretching or upscaling. The UI reports decoded dimensions and an observed rate over at least one second. Display mode remains unchanged.
+
+## Media and input
+
+ScreenCaptureKit captures one fresh main-display image per accepted request. Windows uses GDI on the current interactive desktop. Both use independently decodable JPEGs. This choice provides a common decoder, bounded in-flight work and direct evidence for static desktops. It costs more bandwidth than inter-frame codecs. Hardware video encoders, HDR, virtual displays, multiple displays, audio, file transfer and clipboard sync have no advertised support.
+
+The Apple preview reuses the decoded CGImage. While visible it publishes at most once per 200 ms and expires after three seconds without current media. It owns no socket or capture source. Cancellations and new stream scopes discard old callbacks. A lost active session permits one fresh connection attempt with new consent. Queued input never crosses that boundary.
+
+AppKit routes events only through the focused fitted view. iPhone and iPad use tap, drag, long press, two-finger scrolling, optional keyboard presses and explicit text commits. Windows uses a focusable picture window. Mac hosts use CGEvent and Windows hosts use SendInput in a normal user session. Release events are generated on local focus loss and independently at the host on shutdown or expiry. Shortcuts reserved by the OS can stay local. Use explicit text entry for input methods.
+
+[Mac permissions](PERMISSIONS.md) · [Route and hardware tests](DEVICE-CHECKS.md) · [Platform gates](ROADMAP.md)

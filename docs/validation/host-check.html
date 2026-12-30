@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Fommi · 被控端实测</title>
+<style>
+:root{color-scheme:light dark;--ink:#142f2c;--paper:#f3f8f5;--panel:#fff;--muted:#506964;--line:#cfe0db;--accent:#07684f}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{display:grid;min-height:100dvh;place-items:center;padding:64px 4vw;background-image:radial-gradient(var(--line) 1px,transparent 1px);background-size:20px 20px}
+article{width:min(820px,100%);padding:clamp(16px,3vw,36px);background:var(--panel);border:1px solid var(--line);border-radius:28px;box-shadow:0 18px 48px #154a4510}
+header,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding-bottom:20px;border-bottom:1px solid var(--line)}
+h1{font-size:clamp(18px,3vw,26px);margin:0;letter-spacing:-.04em}
+button,input{font:inherit;color:inherit;border:1px solid var(--line);border-radius:12px;padding:10px 16px;background:var(--panel)}
+button{font-weight:600;cursor:pointer;min-height:44px}
+button:hover{border-color:var(--accent)}button:focus-visible,input:focus-visible{outline:3px solid #5198ff;outline-offset:3px}
+.mark{position:fixed;height:62px;width:62px;padding:0;border:2px solid var(--accent);border-radius:0;background:var(--panel);font:700 20px ui-monospace,monospace;z-index:2}
+.mark[data-hit=true],.primary{background:var(--accent);color:var(--panel)}
+.mark:nth-child(1){top:0;left:0;border-bottom-right-radius:24px}.mark:nth-child(2){top:0;right:0;border-bottom-left-radius:24px}
+.mark:nth-child(3){bottom:0;right:0;border-top-left-radius:24px}.mark:nth-child(4){bottom:0;left:0;border-top-right-radius:24px}
+figure{margin:24px 0;padding:20px;background:var(--paper);border-radius:20px}
+output{font-variant-numeric:tabular-nums;font-weight:600}
+#counter{display:block;font:700 clamp(42px,9vw,80px)/1.2 ui-monospace,monospace;letter-spacing:-.07em}
+small,footer{color:var(--muted);font-size:14px}
+.track{height:12px;border-radius:12px;background:var(--line);margin-top:18px;overflow:hidden}
+#motion{display:block;width:10%;height:100%;background:#27bd93;border-radius:12px}
+#readings{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:22px 0}
+#readings>*{min-width:0}#readings output{display:block;overflow-wrap:anywhere}
+input{width:100%;margin:8px 0 20px}footer{border-top:1px solid var(--line);padding-top:18px}
+@media(prefers-color-scheme:dark){:root{--ink:#eafbf7;--paper:#122826;--panel:#1a3531;--muted:#b1cec6;--line:#375650;--accent:#8fefc8}}
+@media(min-width:651px){main{padding:20px 76px}}
+@media(max-width:650px){#readings{grid-template-columns:repeat(2,1fr)}main{padding:72px 12px}.mark{width:50px;height:50px}}
+@media(max-height:680px){main{padding:18px 76px}article{padding:15px}header,footer{padding:6px 0}figure{margin:10px 0;padding:12px}#counter{font-size:42px}#readings{margin:10px 0}input{margin:4px 0 8px}}
+@media(max-height:680px) and (max-width:650px){main{padding:64px 12px}}
+</style>
+<nav aria-label="四角定位">
+  <button class="mark" aria-label="左上角">01</button><button class="mark" aria-label="右上角">02</button>
+  <button class="mark" aria-label="右下角">03</button><button class="mark" aria-label="左下角">04</button>
+</nav>
+<main>
+<article>
+  <header><h1>Fommi · 被控端实测</h1><div class="row"><button id="reset">重置</button><button id="full">全屏</button></div></header>
+  <figure>
+    <div class="row"><div><small>本页刷新计数</small><span id="counter">000000</span></div><button class="primary" id="toggle">静止画面</button></div>
+    <div class="track" aria-hidden="true"><i id="motion"></i></div>
+  </figure>
+  <small>从控制端点击四角，按住再松开 Shift，使用右键和滚轮。传输帧率请查看 Fommi 的画质面板。</small>
+  <div id="readings">
+    <div><small>已点中的角</small><output id="corners">0 / 4</output></div>
+    <div><small>按住的修饰键</small><output id="mods">无</output></div>
+    <div><small>按住的指针键</small><output id="pointer">无</output></div>
+    <div><small>右键 · 滚轮次数</small><output id="events">0 · 0</output></div>
+  </div>
+  <label for="entry">输入测试</label>
+  <input id="entry" type="text" autocomplete="off" spellcheck="false" placeholder="请输入测试文字，例如你好 Fommi。请勿输入密码。">
+  <footer><span id="screen"></span><span>本页离线运行，重置可清空测试内容。</span></footer>
+</article>
+</main>
+<script>
+const find = id => document.getElementById(id)
+const targets = Array.from(document.querySelectorAll('.mark'))
+let tick = 0, right = 0, wheel = 0, playback = false, next = 0
+function paint() {
+  find('counter').textContent = String(tick % 1000000).padStart(6,'0')
+  find('motion').style.transform = 'translateX(' + 450 * (1 - Math.cos(tick * Math.PI / 120)) + '%)'
+}
+function refresh(){
+  if (!playback) return
+  tick++
+  paint()
+  next = requestAnimationFrame(refresh)
+}
+function play(value) {
+  cancelAnimationFrame(next)
+  playback = value
+  find('toggle').textContent = value ? '静止画面' : '继续刷新'
+  if (value) next = requestAnimationFrame(refresh)
+}
+function counts(){
+  find('corners').textContent = targets.filter(t=>t.dataset.hit === 'true').length + ' / 4'
+  find('events').textContent = right + ' · ' + wheel
+}
+function release() {
+  find('mods').textContent = '无'
+  find('pointer').textContent = '无'
+}
+for (const target of targets) target.addEventListener('click',()=>{
+  target.dataset.hit='true'
+  target.textContent='✓'
+  counts()
+})
+for(const name of ['keydown','keyup']) addEventListener(name,e=>{
+  find('mods').textContent = ['Shift','Control','Alt','Meta'].filter(key => e.getModifierState(key)).join(' + ') || '无'
+})
+for(const name of ['pointerdown','pointerup']) addEventListener(name,e=>{
+  find('pointer').textContent = e.buttons===0 ? '无' : e.buttons===1 ? '左键' : e.buttons===2 ? '右键' : '多键'
+})
+addEventListener('contextmenu',e=>{e.preventDefault();right++;counts()})
+addEventListener('wheel',()=>{wheel++;counts()},{passive:true})
+addEventListener('pointercancel',release)
+addEventListener('blur',release)
+addEventListener('pagehide',()=>{find('entry').value='';release()})
+function size(){find('screen').textContent = '浏览器视口 ' + innerWidth + ' × ' + innerHeight + ' CSS px'}
+addEventListener('resize',size)
+find('full').onclick=async()=>{
+  try {
+    if(document.fullscreenElement) await document.exitFullscreen()
+    else await document.documentElement.requestFullscreen()
+  }catch{find('full').textContent='请使用系统全屏'}
+}
+document.addEventListener('fullscreenchange',()=>{find('full').textContent = document.fullscreenElement?'退出全屏':'全屏'})
+find('toggle').onclick=()=>play(!playback)
+find('reset').onclick=()=>{
+  for(const [i,t] of targets.entries()){t.dataset.hit='false';t.textContent='0'+(i+1)}
+  tick=right=wheel=0
+  release()
+  find('entry').value=''
+  counts()
+  paint()
+}
+size()
+play(!matchMedia('(prefers-reduced-motion: reduce)').matches)
+</script>
+</html>

@@ -9,6 +9,12 @@ mkdir -p .build/mobile
 run=$(mktemp -d .build/mobile/run.XXXXXX)
 args=(-project "$project" -scheme "$scheme" -configuration Debug -derivedDataPath "$PWD/.build/mobile/DerivedData" -parallel-testing-enabled NO)
 xcodebuild "${args[@]}" -destination 'generic/platform=iOS Simulator' build-for-testing
+app=.build/mobile/DerivedData/Build/Products/Debug-iphonesimulator/Fommi.app
+key=UIApplicationSceneManifest.UIApplicationSupportsMultipleScenes
+[[ "$(plutil -extract "$key" raw -expect bool "$app/Info.plist")" == false ]] || {
+    echo "The controller must have a single workspace for its session and local library." >&2
+    exit 1
+}
 if [[ "$#" -eq 0 ]]; then
     echo "Simulator build complete. Pass simulator UDIDs to run UI tests."
     exit 0

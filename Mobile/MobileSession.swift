@@ -32,11 +32,13 @@ struct MobileSession: View {
                             else {
                                 Label(L("Rotate for a larger picture"), systemImage: "rotate.right")
                                     .font(.headline)
-                                Text(L("The demo picture stays on this device. Touch and keyboard input are not forwarded."))
+                                Text(model.demo ? L("The demo picture stays on this device. Touch and keyboard input are not forwarded.") :
+                                        model.session.canControl ? L("Tap to click, hold for a right click, drag to move and use two fingers to scroll.") :
+                                        L("The host allowed viewing only."))
                                     .font(.callout).foregroundStyle(.secondary)
                             }
                         }.padding(16)
-                    }
+                    }.scrollDisabled(model.session.canControl && !model.pictureOpen)
                 } else {
                     HStack(spacing: 0) {
                         SessionCanvas(model: model)
@@ -58,9 +60,9 @@ struct MobileSession: View {
             if let target = model.library.computer(model.session.target) {
                 DeviceArt(kind: target.kind, width: 42)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(target.name).font(.headline).lineLimit(1)
+                    Text(target.displayName).font(.headline).lineLimit(1)
                         .accessibilityIdentifier(portrait ? "session.portrait" : "session.landscape")
-                    Text(model.session.phase.title + " · " + L("View only")).font(.caption)
+                    Text(model.session.phase.title + " · " + (model.session.canControl ? L("Control allowed") : L("View only"))).font(.caption)
                         .foregroundStyle(.secondary).lineLimit(1)
                 }
             }
@@ -74,11 +76,16 @@ struct MobileSession: View {
             Button { model.navigate(.all) } label: {
                 Label(L("Computers"), systemImage: "desktopcomputer").frame(minWidth: 44, minHeight: 44)
             }.accessibilityIdentifier("session.computers")
-            Button { model.pictureOpen.toggle() } label: {
+            Button { model.session.blur(); model.pictureOpen.toggle() } label: {
                 Label(L("Picture"), systemImage: "slider.horizontal.3")
                     .frame(minWidth: 44, minHeight: 44)
                     .background(Color.mintLeaf.opacity(model.pictureOpen ? 0.21 : 0), in: .capsule)
             }.accessibilityIdentifier("session.picture")
+            if model.session.canControl {
+                Button { model.panel = .keyboard } label: {
+                    Label(L("Keyboard"), systemImage: "keyboard").labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                }
+            }
             if model.demo, let key = model.session.key {
                 Menu {
                     if model.session.phase == .connected {
