@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct PairingCard: View {
+    @Environment(\.fommiTheme) private var theme
     let model: Workspace
     var incoming = false
     @State private var matchedID: UUID?
@@ -31,7 +32,7 @@ struct PairingCard: View {
                             .accessibilityIdentifier("trust.deviceName")
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16).background(Color.mintLeaf.opacity(0.12), in: .rect(cornerRadius: 16))
+                    .padding(16).background(theme.soft.opacity(0.12), in: .rect(cornerRadius: 16))
                 } else {
                     Text(L("Compare both rows on the two devices. Cancel if any group differs."))
                         .fixedSize(horizontal: false, vertical: true)
@@ -40,7 +41,7 @@ struct PairingCard: View {
                         Divider()
                         fingerprint(L("Controller"), request.controller)
                     }
-                    .padding().background(Color.mintLeaf.opacity(0.12), in: .rect(cornerRadius: 16))
+                    .padding().background(theme.soft.opacity(0.12), in: .rect(cornerRadius: 16))
                 }
                 if request.requestingTrust {
                     Text(L("This device can see and control the screen without asking again while sharing is on. Revoke access in Trusted devices."))

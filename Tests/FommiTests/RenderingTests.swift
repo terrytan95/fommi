@@ -145,3 +145,29 @@ import Testing
         #expect(glass.state == .active)
     }
 }
+
+@MainActor @Test func colorThemesRenderDistinctSurfacesAndLegibleActions() throws {
+    func luminance(_ color: Color) -> Double {
+        let rgb = color.resolve(in: EnvironmentValues())
+        return 0.2126 * Double(rgb.linearRed) + 0.7152 * Double(rgb.linearGreen) + 0.0722 * Double(rgb.linearBlue)
+    }
+    #expect(ColorTheme.allCases.count == 10)
+    for scheme in [ColorScheme.light, .dark] {
+        var samples = Set<Int>()
+        for theme in ColorTheme.allCases {
+            let view = Mist().frame(width: 240, height: 180)
+                .environment(\.fommiTheme, theme).environment(\.colorScheme, scheme)
+            let image = try #require(ImageRenderer(content: view).cgImage)
+            let pixel = try #require(NSBitmapImageRep(cgImage: image).colorAt(x: 32, y: 30)?.usingColorSpace(.sRGB))
+            samples.insert(Int(pixel.redComponent * 255) * 65536 +
+                           Int(pixel.greenComponent * 255) * 256 + Int(pixel.blueComponent * 255))
+            if theme != .mint {
+                let base = luminance(theme.surface(scheme))
+                let text = luminance(theme.accent(scheme))
+                #expect((max(base, text) + 0.05) / (min(base, text) + 0.05) >= 4.5)
+                #expect(1.05 / (luminance(theme.buttonTop) + 0.05) >= 4.5)
+            }
+        }
+        #expect(samples.count == ColorTheme.allCases.count)
+    }
+}

@@ -144,11 +144,15 @@ private func frame() throws -> CGImage {
     normal.paths[a.id] = .available(.lan, checkedAt: .now)
     let saved = try #require(defaults.data(forKey: Workspace.storageKey))
     normal.appearance = .dark
-    let preview = Workspace(demoAt: .now, appearance: normal.appearance)
+    #expect(normal.colorTheme == .mint)
+    normal.colorTheme = .mistBlue
+    let preview = Workspace(demoAt: .now, appearance: normal.appearance, colorTheme: normal.colorTheme)
+    #expect(preview.colorTheme == .mistBlue)
     #expect(preview.appearance.scheme == .dark)
     preview.connect(preview.library.pinned[0].id)
     let frame = try #require(preview.session.media.frame)
     let key = try #require(preview.session.key)
+    preview.colorTheme = .rose
     preview.appearance = .light
     #expect(preview.appearance.scheme == .light)
     #expect(preview.session.key == key && preview.session.media.frame === frame)
@@ -158,6 +162,9 @@ private func frame() throws -> CGImage {
     let loaded = Workspace(storage: defaults)
     #expect(loaded.setup == nil && loaded.paths.isEmpty && loaded.host.permissions.isEmpty)
     #expect(loaded.library == normal.library && loaded.appearance == .dark)
+    #expect(loaded.colorTheme == .mistBlue)
+    defaults.set("unknown", forKey: "Fommi.colorTheme")
+    #expect(Workspace(storage: defaults).colorTheme == .mint)
     loaded.library.clearRecents()
     #expect(loaded.library.recent.isEmpty && loaded.library.favorites == [b.id, a.id])
     #expect(loaded.library.computer(a.id)?.picture == a.picture)

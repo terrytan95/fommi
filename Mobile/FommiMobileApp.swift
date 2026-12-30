@@ -17,7 +17,7 @@ struct ControllerRoot: View {
     var body: some View {
         ZStack {
             if store.inputOwner == id {
-                PrimaryController(store: store)
+                PrimaryController(store: store).modifier(FommiColors(model: store.model))
             } else if store.inputOwner != nil {
                 ContentUnavailableView(L("Fommi is open in another window"), systemImage: "macwindow.on.rectangle")
             } else { ProgressView() }
@@ -33,6 +33,7 @@ struct ControllerRoot: View {
 }
 
 private struct PrimaryController: View {
+    @Environment(\.fommiTheme) private var theme
     let store: ControllerStore
     private var model: Workspace { store.model }
     private var showExternal: Bool {
@@ -40,7 +41,6 @@ private struct PrimaryController: View {
     }
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var phase
-    @Environment(\.colorScheme) private var scheme
     @State private var confirmExit = false
 
     var body: some View {
@@ -61,7 +61,6 @@ private struct PrimaryController: View {
         .environment(\.locale, model.language.locale)
         .onChange(of: model.language, initial: true) { _, language in Translations.shared.language = language }
         .preferredColorScheme(model.appearance.scheme)
-        .tint(scheme == .dark ? Color.mintLeaf : .pine)
         .sheet(item: $workspace.panel) { panel in
             if panel == .controls {
                 ControlSettings(model: model).preferredColorScheme(model.appearance.scheme)
@@ -148,7 +147,7 @@ private struct PrimaryController: View {
                             .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
                             .contentShape(.rect)
                     }
-                    .listRowBackground(Color.mintLeaf.opacity(page == model.section ? 0.24 : 0))
+                    .listRowBackground(theme.soft.opacity(page == model.section ? 0.24 : 0))
                     .accessibilityAddTraits(page == model.section ? .isSelected : [])
                 }
             }
@@ -194,7 +193,7 @@ private struct PrimaryController: View {
                         Text(L("Return to session")).fontWeight(.semibold)
                         Spacer()
                         Text(target.displayName).lineLimit(1).foregroundStyle(.secondary)
-                    }.padding(.horizontal).frame(minHeight: 48).background(Color.mintLeaf.opacity(0.16))
+                    }.padding(.horizontal).frame(minHeight: 48).background(theme.soft.opacity(0.16))
                 }.accessibilityIdentifier("session.return")
             }
             if model.storageError {
@@ -212,7 +211,7 @@ private struct PrimaryController: View {
     private func switchMode() {
         guard model.canToggleDemo else { return }
         model.shutdown()
-        store.model = model.demo ? Workspace() : Workspace(demoAt: .now, appearance: model.appearance, language: model.language)
+        store.model = model.demo ? Workspace() : Workspace(demoAt: .now, appearance: model.appearance, language: model.language, colorTheme: model.colorTheme)
     }
 }
 
@@ -263,6 +262,7 @@ private struct ControllerSettings: View {
             }
             Section {
                 AppearancePicker(selection: $model.appearance)
+                ColorThemeSetting(selection: $model.colorTheme, demo: model.demo)
                 if !model.demo { AppIconSetting() }
                 LanguagePicker(selection: $model.language)
                 Button { model.panel = .controls } label: {

@@ -50,6 +50,7 @@ private struct PictureOverview: View {
 }
 
 struct MobileSession: View {
+    @Environment(\.fommiTheme) private var theme
     let model: Workspace
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -271,7 +272,7 @@ struct MobileSession: View {
 
     private var externalPad: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 25).fill(Color.mintLeaf.opacity(0.09))
+            RoundedRectangle(cornerRadius: 25).fill(theme.soft.opacity(0.09))
             VStack(spacing: 10) {
                 Image(systemName: "display").font(.title)
                 Text(L("Picture on external display")).font(.headline)
@@ -312,7 +313,7 @@ struct MobileSession: View {
             Button { model.session.blur(); model.pictureOpen.toggle() } label: {
                 Label(L("Picture"), systemImage: "slider.horizontal.3")
                     .frame(minWidth: 44, minHeight: 44)
-                    .background(Color.mintLeaf.opacity(model.pictureOpen ? 0.21 : 0), in: .capsule)
+                    .background(theme.soft.opacity(model.pictureOpen ? 0.21 : 0), in: .capsule)
             }.accessibilityIdentifier("session.picture")
             Button { model.session.blur(); model.panel = .controls } label: {
                 Label(L("Controls"), systemImage: "hand.tap").labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)

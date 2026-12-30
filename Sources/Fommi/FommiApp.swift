@@ -110,7 +110,7 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
 
     private func mount() {
         updateLanguage()
-        let view = NSHostingView(rootView: MacRoot(model: model, app: self))
+        let view = NSHostingView(rootView: MacRoot(model: model, app: self).modifier(FommiColors(model: model)))
         view.sizingOptions = []
         window.contentView = view
         model.recheck()
@@ -170,7 +170,7 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
             model = standard
         } else {
             guard model.canToggleDemo, !model.startingHost else { return }
-            model = Workspace(demoAt: .now, appearance: model.appearance, language: model.language)
+            model = Workspace(demoAt: .now, appearance: model.appearance, language: model.language, colorTheme: model.colorTheme)
         }
         dismissPopover()
         mount()
@@ -228,6 +228,7 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
         self.popover = popover
         previewFromWindow = view === window.contentView
         let host = NSHostingController(rootView: QuickPanel(model: model, app: self)
+            .modifier(FommiColors(model: model))
             .environment(\.locale, model.language.locale))
         host.sizingOptions = [.preferredContentSize]
         popover.contentViewController = host

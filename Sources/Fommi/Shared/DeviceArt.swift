@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct DeviceArt: View {
+    @Environment(\.fommiTheme) private var theme
     let kind: DeviceKind
     var width: CGFloat = 62
 
@@ -55,7 +56,7 @@ struct DeviceArt: View {
                 plate(10, top, 100, 61, 5, [.init(white: 0.22), .black])
                 let screen = CGRect(x: 13, y: top+3, width: 94, height: 55)
                 context.fill(Path(roundedRect: screen, cornerRadius: 3),
-                             with: .linearGradient(Gradient(colors: [.pine, .mintLeaf, .white, .init(red: 1, green: 0.82, blue: 0.72)]),
+                             with: .linearGradient(Gradient(colors: [theme.strong, theme.soft, .white, theme == .mint ? .init(red: 1, green: 0.82, blue: 0.72) : theme.glow]),
                                                    startPoint: .init(x: 18, y: 5), endPoint: .init(x: 82, y: 68)))
                 if kind == .laptop { plate(2, 72, 116, 6, 3, silver) }
             }

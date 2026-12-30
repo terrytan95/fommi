@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SetupCard: View {
+    @Environment(\.fommiTheme) private var theme
     @Bindable var model: Workspace
 
     private var step: SetupStep { model.setup ?? .welcome }
@@ -76,7 +77,7 @@ struct SetupCard: View {
             .overlay {
                 HStack(spacing: 11) {
                     ForEach(model.steps.indices, id: \.self) { offset in
-                        Circle().fill(offset == index ? Color.mintLeaf : Color.secondary.opacity(0.29))
+                        Circle().fill(offset == index ? theme.soft : Color.secondary.opacity(0.29))
                             .frame(width: offset == index ? 12 : 9, height: offset == index ? 12 : 9)
                     }
                 }.accessibilityElement().accessibilityLabel(String(format: L("Step %d of %d"), index + 1, model.steps.count))
@@ -125,6 +126,7 @@ struct RolePicker: View {
 }
 
 struct PermissionCard: View {
+    @Environment(\.fommiTheme) private var theme
     let model: Workspace
     let capability: Capability
     @State private var feedback: MacPermissions.Feedback?
@@ -156,8 +158,8 @@ struct PermissionCard: View {
                     Text("Fommi.app").font(.headline)
                 }
                 .frame(width: 150, height: 116)
-                .background(Color.mintLeaf.opacity(0.12), in: .rect(cornerRadius: 20))
-                .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.mintLeaf.opacity(0.65)))
+                .background(theme.soft.opacity(0.12), in: .rect(cornerRadius: 20))
+                .overlay(RoundedRectangle(cornerRadius: 20).stroke(theme.soft.opacity(0.65)))
                 Image(systemName: "arrow.right").font(.title2).foregroundStyle(.secondary)
                 guide
             }.padding(.vertical, 4)
@@ -190,7 +192,7 @@ struct PermissionCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .frame(maxWidth: 560)
-                    .background(Color.mintLeaf.opacity(0.15), in: .rect(cornerRadius: 12))
+                    .background(theme.soft.opacity(0.15), in: .rect(cornerRadius: 12))
                     .accessibilityIdentifier("permission.feedback")
             }
             HStack(spacing: 14) {
@@ -234,7 +236,7 @@ struct PermissionCard: View {
                 VStack(spacing: 8) {
                     Image(systemName: "gearshape").font(.title2)
                     Capsule().fill(.secondary.opacity(0.2)).frame(width: 43, height: 6)
-                    Capsule().fill(Color.mintLeaf.opacity(0.45)).frame(width: 52, height: 12)
+                    Capsule().fill(theme.soft.opacity(0.45)).frame(width: 52, height: 12)
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach([Capability.screen, .input], id: \.self) { item in
@@ -264,6 +266,7 @@ struct MacSettings: View {
             VStack(alignment: .leading, spacing: 19) {
                 Text(L("Settings")).font(.system(size: 32, weight: .bold, design: .rounded))
                 AppearancePicker(selection: $model.appearance)
+                ColorThemeSetting(selection: $model.colorTheme, demo: model.demo)
                 LanguagePicker(selection: $model.language).controlSize(.large)
                 if !model.demo {
                     LoginItem()

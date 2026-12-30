@@ -15,6 +15,7 @@ private struct PopoverGlass: NSViewRepresentable {
 }
 
 struct QuickPanel: View {
+    @Environment(\.fommiTheme) private var theme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var scheme
     @Bindable var model: Workspace
@@ -50,8 +51,8 @@ struct QuickPanel: View {
                     .overlay {
                         // Keep secondary labels legible even over a bright window in dark mode.
                         LinearGradient(colors: scheme == .dark
-                            ? [Color.ink.opacity(0.54), .black.opacity(0.43)]
-                            : [Color.mintLeaf.opacity(0.10), .white.opacity(0.22), .clear],
+                            ? [theme.ink.opacity(0.54), .black.opacity(0.43)]
+                            : [theme.soft.opacity(0.10), .white.opacity(0.22), .clear],
                                        startPoint: .topLeading, endPoint: .bottomTrailing)
                     }
                     .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
@@ -92,7 +93,7 @@ struct QuickPanel: View {
                         if model.session.pending == computer.id { Text(L("Cancel")) }
                         else { Image(systemName: "chevron.right").foregroundStyle(.secondary) }
                     }.padding(.horizontal, 10).frame(minHeight: 54)
-                        .background(Color.mintLeaf.opacity(model.selection == computer.id ? 0.17 : 0),
+                        .background(theme.soft.opacity(model.selection == computer.id ? 0.17 : 0),
                                     in: .rect(cornerRadius: 13)).contentShape(.rect)
                 }.help(computer.displayName)
             }
@@ -121,7 +122,7 @@ struct QuickPanel: View {
                     ConnectionLabel(model: model, computer: computer, dot: true)
                 }
                 Spacer()
-            }.padding(11).background(Color.mintLeaf.opacity(0.14), in: .rect(cornerRadius: 16))
+            }.padding(11).background(theme.soft.opacity(0.14), in: .rect(cornerRadius: 16))
             ZStack(alignment: .topLeading) {
                 Color.black.opacity(0.9)
                 if model.session.previewVisible, let image = model.session.preview {

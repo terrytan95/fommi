@@ -15,6 +15,7 @@ private extension Color {
 }
 
 struct DigitBoxes: View {
+    @Environment(\.fommiTheme) private var theme
     let value: String
     let focused: Bool
     var grouped = false
@@ -22,7 +23,7 @@ struct DigitBoxes: View {
 
     var body: some View {
         let characters = Array(value)
-        let accent: Color = scheme == .dark ? .mintLeaf : .pine
+        let accent: Color = theme.accent(scheme)
         HStack(spacing: grouped ? 8 : 7) {
             ForEach(0..<6, id: \.self) { index in
                 if grouped && index == 3 {
@@ -32,12 +33,12 @@ struct DigitBoxes: View {
                 Text(index < characters.count ? String(characters[index]) : " ")
                     .font(.system(size: 29, weight: .bold, design: .rounded)).monospacedDigit()
                     .frame(maxWidth: .infinity, minHeight: grouped ? 62 : 54)
-                    .background(grouped ? Color.codeSurface(scheme) : Color.mintLeaf.opacity(0.13),
+                    .background(grouped ? Color.codeSurface(scheme) : theme.soft.opacity(0.13),
                                 in: .rect(cornerRadius: 13))
                     .shadow(color: .black.opacity(grouped ? 0.045 : 0), radius: 3, y: 2)
                     .overlay {
                         RoundedRectangle(cornerRadius: 13)
-                            .stroke(active ? accent : grouped ? .primary.opacity(0.13) : Color.mintLeaf.opacity(0.35),
+                            .stroke(active ? accent : grouped ? .primary.opacity(0.13) : theme.soft.opacity(0.35),
                                     lineWidth: active ? 2 : 1)
                     }
             }
@@ -73,6 +74,7 @@ private final class NearbyCodeHosts {
 }
 
 struct CodeEntry: View {
+    @Environment(\.fommiTheme) private var theme
     let model: Workspace
     let initial: String
     let back: () -> Void
@@ -95,7 +97,7 @@ struct CodeEntry: View {
     @FocusState private var editingAddress: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.verticalSizeClass) private var heightClass
-    private var accent: Color { scheme == .dark ? .mintLeaf : .pine }
+    private var accent: Color { theme.accent(scheme) }
     private var compact: Bool { focused || editingAddress || heightClass == .compact }
     @Environment(\.scenePhase) private var phase
     #endif
@@ -147,7 +149,7 @@ struct CodeEntry: View {
             VStack(spacing: 10) {
                 if !compact {
                     PairTickets().frame(height: 154)
-                        .shadow(color: Color.mintLeaf.opacity(0.2), radius: 15, y: 8)
+                        .shadow(color: theme.soft.opacity(0.2), radius: 15, y: 8)
                         .padding(.bottom, 4)
                 }
                 Text(L("Pair a computer"))
@@ -396,7 +398,7 @@ struct CodeEntry: View {
         #if os(iOS)
         .buttonStyle(.plain)
         .foregroundStyle(canConnect ? Color.white : Color.primary.opacity(0.84))
-        .background(canConnect ? Color.pine : Color.mintLeaf.opacity(0.18), in: .capsule)
+        .background(canConnect ? theme.strong : theme.soft.opacity(0.18), in: .capsule)
         .contentShape(.capsule)
         #else
         .buttonStyle(PrimaryButton())

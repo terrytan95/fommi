@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ControlSettings: View {
+    @Environment(\.fommiTheme) private var theme
     @Bindable var model: Workspace
     @Environment(\.colorScheme) private var scheme
     @State private var query = ""
@@ -8,7 +9,7 @@ struct ControlSettings: View {
     @State private var displayHelp = false
 
     private var controls: ControlPreferences { model.controls }
-    private var accent: Color { scheme == .dark ? .mintLeaf : .pine }
+    private var accent: Color { theme.accent(scheme) }
 
     var body: some View {
         NavigationStack {
@@ -180,7 +181,7 @@ struct ControlSettings: View {
     private func choice(_ item: Illustration, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 8) {
-                item.preview
+                item.preview(theme)
                 Text(item.title).font(.subheadline.weight(selected ? .semibold : .regular))
                     .multilineTextAlignment(.center).foregroundStyle(.primary)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
@@ -207,18 +208,18 @@ private enum Illustration: String {
         }
     }
 
-    var preview: some View {
+    func preview(_ theme: ColorTheme) -> some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 12).fill(Color.ink)
+            RoundedRectangle(cornerRadius: 12).fill(theme.ink)
             RoundedRectangle(cornerRadius: 9)
-                .fill(LinearGradient(colors: [.mintLeaf, .pine, .ink], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .fill(LinearGradient(colors: [theme.soft, theme.strong, theme.ink], startPoint: .topLeading, endPoint: .bottomTrailing))
                 .padding(3)
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 2) {
-                    ForEach(0..<3) { _ in Circle().fill(Color.pine.opacity(0.4)).frame(width: 3, height: 3) }
+                    ForEach(0..<3) { _ in Circle().fill(theme.strong.opacity(0.4)).frame(width: 3, height: 3) }
                 }
-                RoundedRectangle(cornerRadius: 2).fill(Color.mintLeaf.opacity(0.45)).frame(height: 8)
-                Capsule().fill(Color.pine.opacity(0.3)).frame(width: 20, height: 3)
+                RoundedRectangle(cornerRadius: 2).fill(theme.soft.opacity(0.45)).frame(height: 8)
+                Capsule().fill(theme.strong.opacity(0.3)).frame(width: 20, height: 3)
             }.padding(5).frame(width: self == .picture ? 59 : 46, height: 41)
                 .background(.white, in: .rect(cornerRadius: 6)).offset(x: -4, y: -15)
             if self != .direct {
@@ -233,7 +234,7 @@ private enum Illustration: String {
                 HStack(spacing: 4) {
                     ForEach(0..<(self == .secondary ? 2 : 1), id: \.self) { _ in
                         Circle().fill(.white.opacity(0.56)).frame(width: 13, height: 13)
-                            .overlay(Circle().stroke(Color.ink.opacity(0.4)))
+                            .overlay(Circle().stroke(theme.ink.opacity(0.4)))
                     }
                 }.offset(x: self == .drag ? 11 : 0, y: self == .direct ? -7 : 28)
             }

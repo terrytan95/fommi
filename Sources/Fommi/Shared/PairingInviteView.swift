@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct PairingInviteView: View {
+    @Environment(\.fommiTheme) private var theme
     let model: Workspace
     private enum Method: Equatable {
         case account, usb
@@ -84,8 +85,8 @@ struct PairingInviteView: View {
             method = choice
         } label: {
             HStack(spacing: 14) {
-                Image(systemName: icon).font(.title2).foregroundStyle(scheme == .dark ? Color.mintLeaf : .pine)
-                    .frame(width: 40, height: 40).background(Color.mintLeaf.opacity(0.14), in: .circle)
+                Image(systemName: icon).font(.title2).foregroundStyle(theme.accent(scheme))
+                    .frame(width: 40, height: 40).background(theme.soft.opacity(0.14), in: .circle)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 7) {
                         Text(title).font(.headline)
@@ -148,7 +149,7 @@ struct PairingInviteView: View {
     @ViewBuilder private func fingerprintView(_ fingerprint: Fingerprint) -> some View {
         Text(L("Confirm on the mobile device only if both fingerprints match."))
         Text(verbatim: fingerprint.display).font(.body.monospaced().bold())
-            .padding(14).background(Color.mintLeaf.opacity(0.12), in: .rect(cornerRadius: 12))
+            .padding(14).background(theme.soft.opacity(0.12), in: .rect(cornerRadius: 12))
     }
 
     private func message(_ problem: Problem) -> String {

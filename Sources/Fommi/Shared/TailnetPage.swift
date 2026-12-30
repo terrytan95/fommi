@@ -4,6 +4,7 @@ import SafariServices
 #endif
 
 struct TailnetPage: View {
+    @Environment(\.fommiTheme) private var theme
     let model: Workspace
     private var directory: TailnetDirectory { model.tailnet }
     @Environment(\.colorScheme) private var scheme
@@ -31,7 +32,7 @@ struct TailnetPage: View {
     @State private var confirmUnlink = false
     @State private var clientMissing = false
     @State private var operation: Task<Void, Never>?
-    private var accent: Color { scheme == .dark ? .mintLeaf : .pine }
+    private var accent: Color { theme.accent(scheme) }
 
     var body: some View {
         ScrollView {
