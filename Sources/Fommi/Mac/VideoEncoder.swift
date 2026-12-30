@@ -21,6 +21,7 @@ actor VideoEncoder {
 
     private var codec = Packet.Video.jpeg
     private var session: VTCompressionSession?
+    private var lastPercent = 100
     private var index: Int64 = 0
     private nonisolated let ready = Mutex(false)
     private let rate: Picture.Rate
@@ -30,6 +31,7 @@ actor VideoEncoder {
     func prepare(width: Int, height: Int, preferred: Packet.Video) {
         codec = preferred
         index = 0
+        lastPercent = 100
         while let lower = codec.fallback {
             session = makeSession(width: width, height: height, rate: rate.rawValue)
             if session != nil { break }
@@ -42,14 +44,22 @@ actor VideoEncoder {
     // Use JPEG during that time so neither the first frame nor input has to wait.
     nonisolated var available: Bool { ready.withLock { $0 } }
 
-    func encode(_ frame: ScreenFrame) -> EncodedFrame? {
+    func encode(_ frame: ScreenFrame, percent: Int = 100) async -> EncodedFrame? {
         guard let session, !Task.isCancelled else { return nil }
         let hevc = codec == .hevc
-        let output = Mutex<EncodedFrame?>(nil)
+        if percent != lastPercent {
+            let base = bitrate(width: CVPixelBufferGetWidth(frame.pixels), height: CVPixelBufferGetHeight(frame.pixels),
+                               rate: rate.rawValue)
+            let target = max(750_000, base * min(100, max(35, percent)) / 100)
+            if VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate,
+                                    value: target as CFNumber) == noErr { lastPercent = percent }
+        }
+        let (results, output) = AsyncStream<EncodedFrame>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let time = CMTime(value: index, timescale: Int32(rate.rawValue))
         let status = VTCompressionSessionEncodeFrame(session, imageBuffer: frame.pixels,
             presentationTimeStamp: time, duration: .invalid, frameProperties: nil, infoFlagsOut: nil) {
                 status, flags, sample in
+            defer { output.finish() }
             guard status == noErr, !flags.contains(.frameDropped), let sample, sample.isValid,
                   let format = sample.formatDescription, format.nalUnitHeaderLength == 4,
                   format.parameterSets.count == (hevc ? 3 : 2), let block = sample.dataBuffer,
@@ -61,22 +71,34 @@ actor VideoEncoder {
             do { try bytes.withUnsafeMutableBytes { try block.copyDataBytes(to: $0) } }
             catch { return }
             guard params.valid else { return }
-            output.withLock { $0 = EncodedFrame(bytes: bytes, parameters: params) }
+            output.yield(EncodedFrame(bytes: bytes, parameters: params))
         }
-        guard status == noErr, VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: time) == noErr,
-              let encoded = output.withLock({ $0 }),
+        if status != noErr { output.finish() }
+        let timeout = Task {
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            output.finish()
+        }
+        var iterator = results.makeAsyncIterator()
+        let next = await iterator.next()
+        timeout.cancel()
+        guard self.session === session else { return nil }
+        guard status == noErr, let encoded = next,
               (try? VideoParameters.validate(encoded.bytes, codec: codec, requireKey: index == 0)) != nil else {
             VTCompressionSessionInvalidate(session)
             self.session = nil
             if let lower = codec.fallback, !Task.isCancelled {
                 prepare(width: CVPixelBufferGetWidth(frame.pixels), height: CVPixelBufferGetHeight(frame.pixels),
                         preferred: lower)
-                return encode(frame)
+                return await encode(frame, percent: percent)
             }
             return nil
         }
         index += 1
         return encoded
+    }
+
+    private func bitrate(width: Int, height: Int, rate: Int) -> Int {
+        min(35_000_000, max(2_000_000, width * height * min(90, max(30, rate)) / 10))
     }
 
     private func makeSession(width: Int, height: Int, rate: Int) -> VTCompressionSession? {
@@ -89,7 +111,7 @@ actor VideoEncoder {
             encoderSpecification: specification,
             imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil,
             refcon: nil, compressionSessionOut: &encoder) == noErr, let encoder else { return nil }
-        let bitrate = min(35_000_000, max(2_000_000, width * height * min(90, max(30, rate)) / 10))
+        let bitrate = bitrate(width: width, height: height, rate: rate)
         let properties: [CFString: Any] = [
             kVTCompressionPropertyKey_RealTime: true,
             kVTCompressionPropertyKey_AllowFrameReordering: false,

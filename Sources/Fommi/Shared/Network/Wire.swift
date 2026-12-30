@@ -4,7 +4,7 @@ import Foundation
 // Only a controller waiting for a picture may read a binary body.
 struct Packet: Codable, Sendable {
     enum Kind: String, Codable {
-        case hello, offer, grant, pull, frame, input, unsupported, end, denied, captureFailed, busy
+        case cursor, probe, hello, offer, grant, pull, frame, input, unsupported, end, denied, captureFailed, busy
         case pair, paired, cableOffer, availability, availabilityReply
         case codeStart, codeReply, codeProof
     }
@@ -42,6 +42,11 @@ struct Packet: Codable, Sendable {
     }
     var video: Video?
     var parameters: VideoParameters?
+    var adaptive: Bool?
+    var budget: Int?
+    var cursor: CursorPosition?
+    var probe: UUID?
+    var encodeMS: Double?
 
     // Compact profile keeps the offer within 8 KiB and readable by older controllers.
     static func offer(_ capabilities: PictureCapabilities) -> Packet {
@@ -71,6 +76,11 @@ struct Packet: Codable, Sendable {
     }
 
     private var validSize: Bool {
+        if let adaptive, !adaptive || type != .offer { return false }
+        if let budget, type != .pull || !(35...100).contains(budget) { return false }
+        if (type == .cursor) != (cursor != nil) || cursor?.valid == false { return false }
+        if (type == .probe) != (probe != nil) { return false }
+        if let encodeMS, type != .frame || !(0...10_000).contains(encodeMS) { return false }
         if let acceptsDeviceName, !acceptsDeviceName || type != .codeReply || trust != true { return false }
         if let deviceName, type != .codeProof || !PairDigits.validName(deviceName) { return false }
         if let trust, !trust || ![Kind.codeStart, .codeReply, .hello, .offer].contains(type) { return false }

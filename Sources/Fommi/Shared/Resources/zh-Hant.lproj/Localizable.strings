@@ -547,3 +547,6 @@
 "Lilac" = "丁香";
 "Indigo" = "暮靛";
 "Graphite" = "石墨";
+"Jitter %.1f ms" = "抖動 %.1f 毫秒";
+"Encode %.1f ms" = "編碼 %.1f 毫秒";
+"Decode %.1f ms" = "解碼 %.1f 毫秒";

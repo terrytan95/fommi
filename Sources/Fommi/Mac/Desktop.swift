@@ -30,6 +30,13 @@ final class MacDesktop: HostDesktop {
         let encoder: VideoEncoder?
     }
     private var current: Capture?
+    private var budget: Int?
+    func tune(_ percent: Int?) { budget = percent }
+    var cursorPosition: CursorPosition? {
+        guard let bounds = scope?.bounds, let point = CGEvent(source: nil)?.location,
+              bounds.contains(point) else { return nil }
+        return CursorPosition(x: (point.x - bounds.minX) / bounds.width, y: (point.y - bounds.minY) / bounds.height)
+    }
     private var pointer = MacInput()
     private var controls = WindowControls()
     private var generation = UUID()
@@ -79,7 +86,7 @@ final class MacDesktop: HostDesktop {
             config.height = codec != .jpeg && height > 1 ? height - height % 2 : height
             config.minimumFrameInterval = CMTime(value: 1, timescale: Int32(settings.rate.rawValue))
             config.queueDepth = 3
-            config.showsCursor = true
+            config.showsCursor = budget == nil
             config.capturesAudio = false
             config.captureMicrophone = false
             config.pixelFormat = kCVPixelFormatType_32BGRA
@@ -120,7 +127,10 @@ final class MacDesktop: HostDesktop {
         guard token == generation, scope == Scope(), current.feed.active, !Task.isCancelled,
               CVPixelBufferGetWidth(frame.pixels) == current.config.width,
               CVPixelBufferGetHeight(frame.pixels) == current.config.height else { throw Problem.capture }
-        return try await frame.encode(using: current.encoder)
+        let start = ContinuousClock.now
+        var result = try await frame.encode(using: current.encoder, percent: budget ?? 100)
+        result.encodeMS = (ContinuousClock.now - start).streamMS
+        return result
     }
 
     func inject(_ event: RemoteInput) {

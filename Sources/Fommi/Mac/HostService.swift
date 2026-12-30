@@ -6,12 +6,19 @@ protocol HostDesktop: AnyObject {
     var screenAllowed: Bool { get }
     var inputAllowed: Bool { get }
     var choices: PictureCapabilities { get }
+    func tune(_ percent: Int?)
+    var cursorPosition: CursorPosition? { get }
     func begin()
     func updateControls(_ options: DesktopOptions) -> Bool?
     func capture(_ settings: Picture, video: Packet.Video?) async throws -> EncodedFrame
     func inject(_ event: RemoteInput)
     func release()
     func finish()
+}
+
+extension HostDesktop {
+    func tune(_ percent: Int?) {}
+    var cursorPosition: CursorPosition? { nil }
 }
 
 extension Workspace {
@@ -97,7 +104,8 @@ final class HostService {
     private var currentController: Fingerprint?
     private var work: Task<Void, Never>?
     private var capture: Task<Void, Never>?
-    private var queuedPull: Packet?
+    private var queuedPulls: [Packet] = []
+    private var cursorTask: Task<Void, Never>?
     private var video: Packet.Video?
     private var lastCapture: ContinuousClock.Instant?
     private var sentFrame = false
@@ -281,6 +289,7 @@ final class HostService {
                 var offer = Packet.offer(desktop.choices)
                 if returning { offer.trust = true }
                 offer.video = video
+                if video != nil { offer.adaptive = true }
                 channel.send(offer)
                 if immediate { admit(peer, allowControl: true) }
                 while stream === channel {
@@ -289,6 +298,9 @@ final class HostService {
                     if packet.type == .end { end(nil); return }
                     guard let guest else { throw Problem.refused }
                     switch packet.type {
+                    case .probe:
+                        guard sentFrame, video != nil, withinBudget() else { throw Problem.incompatible }
+                        channel.send(Packet(type: .probe, probe: packet.probe))
                     case .pull:
                         guard packet.picture != nil else { throw Problem.incompatible }
                         if let limit = packet.video {
@@ -296,8 +308,8 @@ final class HostService {
                             video = limit
                         }
                         if capture != nil {
-                            guard video != nil, sentFrame, queuedPull == nil else { throw Problem.incompatible }
-                            queuedPull = packet
+                            guard video != nil, sentFrame, queuedPulls.count < (packet.budget == nil ? 1 : 4) else { throw Problem.incompatible }
+                            queuedPulls.append(packet)
                             continue
                         }
                         if !sentFrame { channel.arm(for: .seconds(4), problem: .lost) }
@@ -365,6 +377,21 @@ final class HostService {
         return inputCount <= 1000
     }
 
+    private func trackCursor(_ channel: Link) {
+        guard cursorTask == nil else { return }
+        cursorTask = Task { [weak self, weak channel] in
+            var previous: CursorPosition?
+            while !Task.isCancelled {
+                guard let self, let channel, self.stream === channel, self.validScope() else { return }
+                if let point = self.desktop.cursorPosition, point.valid, point != previous {
+                    previous = point
+                    channel.send(Packet(type: .cursor, cursor: point))
+                }
+                do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+            }
+        }
+    }
+
     private func scheduleFrame(_ packet: Packet, channel: Link) {
         guard let requested = packet.picture, let applied = desktop.choices.select(requested) else {
             channel.send(Packet(type: .unsupported))
@@ -385,16 +412,18 @@ final class HostService {
                 if options != nil && !validScope() { throw Problem.capture }
                 let editing = options.flatMap { desktop.updateControls($0) }
                 lastCapture = .now
+                desktop.tune(packet.budget)
+                if packet.budget != nil { trackCursor(channel) }
                 let frame = try await desktop.capture(applied, video: limit)
                 guard stream === channel, validScope(), !Task.isCancelled else { throw Problem.capture }
                 capture = nil
                 sentFrame = true
                 channel.arm(for: .seconds(3), problem: .lost)
                 channel.send(Packet(type: .frame, picture: applied, size: frame.bytes.count,
-                                    editingText: editing, parameters: frame.parameters), body: frame.bytes)
-                if stream === channel, let next = queuedPull {
-                    queuedPull = nil
-                    scheduleFrame(next, channel: channel)
+                                    editingText: editing, parameters: frame.parameters,
+                                    encodeMS: packet.budget != nil ? frame.encodeMS : nil), body: frame.bytes)
+                if stream === channel, !queuedPulls.isEmpty {
+                    scheduleFrame(queuedPulls.removeFirst(), channel: channel)
                 }
             } catch {
                 guard stream === channel else { return }
@@ -425,7 +454,9 @@ final class HostService {
         channel?.onClose = nil
         capture?.cancel()
         capture = nil
-        queuedPull = nil
+        queuedPulls.removeAll()
+        cursorTask?.cancel()
+        cursorTask = nil
         video = nil
         work?.cancel()
         work = nil

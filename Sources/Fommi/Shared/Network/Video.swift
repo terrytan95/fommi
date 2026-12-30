@@ -6,6 +6,7 @@ import VideoToolbox
 struct EncodedFrame: Sendable {
     let bytes: Data
     var parameters: VideoParameters?
+    var encodeMS: Double?
 }
 
 // Parameter sets travel outside the sample. A format change, including after
@@ -78,7 +79,7 @@ actor VideoDecoder {
 
     private var current: (VideoParameters, CMVideoFormatDescription, VTDecompressionSession)?
 
-    func decode(_ data: Data, parameters: VideoParameters, resolution: Picture.Resolution) throws -> CGImage {
+    func decode(_ data: Data, parameters: VideoParameters, resolution: Picture.Resolution) throws -> DisplayFrame {
         guard parameters.valid else { throw Problem.incompatible }
         let changed = current?.0 != parameters
         try VideoParameters.validate(data, codec: parameters.codec, requireKey: changed)
@@ -107,16 +108,13 @@ actor VideoDecoder {
         try data.withUnsafeBytes { try block.replaceDataBytes(with: $0) }
         let sample = try CMSampleBuffer(dataBuffer: block, formatDescription: format, numSamples: 1,
                                         sampleTimings: [], sampleSizes: [data.count])
-        let result = Mutex<CGImage?>(nil)
+        let result = Mutex<DisplayFrame?>(nil)
         // No asynchronous or temporal processing. The callback completes before return.
         let status = VTDecompressionSessionDecodeFrame(session, sampleBuffer: sample, flags: [],
                                                        infoFlagsOut: nil) { status, flags, pixels, _, _ in
             guard status == noErr, !flags.contains(.frameDropped), let pixels,
                   CVPixelBufferGetWidth(pixels) == width, CVPixelBufferGetHeight(pixels) == height else { return }
-            var image: CGImage?
-            if VTCreateCGImageFromCVPixelBuffer(pixels, options: nil, imageOut: &image) == noErr {
-                result.withLock { $0 = image }
-            }
+            result.withLock { $0 = DisplayFrame(pixels) }
         }
         guard status == noErr, let image = result.withLock({ $0 }) else { throw Problem.rendering }
         guard image.width == width, image.height == height

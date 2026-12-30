@@ -160,7 +160,7 @@ final class Link {
 
     func send(_ header: Packet, body: Data? = nil, thenClose: Bool = false) {
         guard closed == nil else { return }
-        guard queued < 96, body == nil || queuedImages < 2,
+        guard queued < 96, body == nil || queuedImages < 5,
               let data = try? header.encode(body: body) else { close(.lost); return }
         let image = body != nil
         if image { queuedImages += 1 }
