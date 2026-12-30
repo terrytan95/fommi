@@ -116,14 +116,73 @@ final class ControllerUITests: XCTestCase {
         button("settings.controls").tap()
         XCTAssertTrue(button("controls.trackpad").isSelected)
         capture("06a-Controls-Dark")
-        let field = app.searchFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap()
-        field.typeText("Pinch\n")
+        func search(_ term: String) {
+            let field = app.searchFields.firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            field.tap()
+            field.typeText(term + "\n")
+        }
+        func toggle(_ id: String, to value: String) {
+            let control = app.switches[id].firstMatch
+            XCTAssertTrue(control.waitForExistence(timeout: 5), id)
+            XCTAssertNotEqual(control.value as? String, value)
+            control.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+            XCTAssertEqual(control.value as? String, value, id)
+        }
+        search("Pinch")
         button("controls.app").tap()
         XCTAssertTrue(button("controls.app").isSelected)
         XCTAssertFalse(app.buttons["controls.direct"].exists)
         capture("06b-Pinch")
+        button("controls.done").tap()
+
+        button("settings.controls").tap()
+        search("Hold")
+        button("controls.drag").tap()
+        XCTAssertTrue(button("controls.drag").isSelected)
+        XCTAssertEqual(app.switches["controls.hold"].firstMatch.value as? String, "0")
+        capture("06c-Hold")
+        button("controls.done").tap()
+
+        button("settings.controls").tap()
+        search("Speed")
+        let tracking = app.sliders["controls.tracking"].firstMatch
+        let scrolling = app.sliders["controls.scrolling"].firstMatch
+        XCTAssertTrue(tracking.waitForExistence(timeout: 5) && scrolling.exists)
+        let oldTracking = tracking.value as? String
+        let oldScrolling = scrolling.value as? String
+        tracking.adjust(toNormalizedSliderPosition: 0.7)
+        XCTAssertNotEqual(tracking.value as? String, oldTracking)
+        XCTAssertEqual(scrolling.value as? String, oldScrolling)
+        scrolling.adjust(toNormalizedSliderPosition: 0.5)
+        XCTAssertNotEqual(scrolling.value as? String, oldScrolling)
+        toggle("controls.natural", to: "0")
+        capture("06d-Speeds")
+        button("controls.done").tap()
+
+        button("settings.controls").tap()
+        search("Keyboard")
+        toggle("controls.autoKeyboard", to: "1")
+        toggle("controls.escape", to: "0")
+        capture("06e-Keyboard")
+        button("controls.done").tap()
+
+        button("settings.controls").tap()
+        search("Shortcut")
+        button("controls.voice").tap()
+        button("Dictate here").tap()
+        _ = button("controls.skydive")
+        capture("06f-Voice")
+        button("controls.done").tap()
+
+        button("settings.controls").tap()
+        search("Windows")
+        toggle("controls.fill", to: "1")
+        let display = app.descendants(matching: .any)["External display"].firstMatch
+        XCTAssertTrue(display.waitForExistence(timeout: 5))
+        display.tap()
+        toggle("controls.external", to: "1")
+        capture("06g-Display")
         button("controls.done").tap()
         for (choice, expected, name) in [
             ("简体中文", "默认画质设置", "07-Settings-Hans"),
@@ -141,6 +200,7 @@ final class ControllerUITests: XCTestCase {
         button("Settings").tap()
         button("settings.controls").tap()
         XCTAssertTrue(button("controls.direct").isSelected)
+        XCTAssertEqual(app.switches["controls.fill"].firstMatch.value as? String, "0")
         button("controls.done").tap()
     }
 }

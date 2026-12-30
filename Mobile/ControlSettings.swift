@@ -2,16 +2,17 @@ import SwiftUI
 
 struct ControlSettings: View {
     @Bindable var model: Workspace
+    @Environment(\.colorScheme) private var scheme
     @State private var query = ""
     @State private var bluetoothHelp = false
     @State private var displayHelp = false
 
     private var controls: ControlPreferences { model.controls }
+    private var accent: Color { scheme == .dark ? .mintLeaf : .pine }
 
     var body: some View {
         NavigationStack {
             List {
-                if model.demo { DemoTag() }
                 if model.controlsError {
                     Text(L("Saved controls couldn’t be read. They are preserved."))
                 }
@@ -30,11 +31,16 @@ struct ControlSettings: View {
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: L("Search controls"))
             .searchPresentationToolbarBehavior(.avoidHidingContent)
             .toolbar {
+                if model.demo {
+                    ToolbarItem(placement: .topBarLeading) { DemoTag() }
+                        .sharedBackgroundVisibility(.hidden)
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L("Done")) { model.panel = nil }.accessibilityIdentifier("controls.done")
                 }
             }
         }
+        .tint(accent)
         .onAppear { model.session.blur() }
     }
 
@@ -178,7 +184,7 @@ struct ControlSettings: View {
                 Text(item.title).font(.subheadline.weight(selected ? .semibold : .regular))
                     .multilineTextAlignment(.center).foregroundStyle(.primary)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.title3).foregroundStyle(selected ? Color.accentColor : .secondary)
+                    .font(.title3).foregroundStyle(selected ? accent : .secondary)
             }.padding(.vertical, 6).frame(maxWidth: .infinity).contentShape(.rect)
         }
         .buttonStyle(.plain).accessibilityLabel(item.title)
