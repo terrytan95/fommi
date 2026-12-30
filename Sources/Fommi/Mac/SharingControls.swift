@@ -13,10 +13,15 @@ struct SharingControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Toggle(L("Allow new connections"), isOn: Binding(
+            Toggle(isOn: Binding(
                 get: { model.host.accepting || model.startingHost },
                 set: { model.allowConnections($0) }
-            )).toggleStyle(.switch)
+            )) {
+                HStack {
+                    Text(L("Allow new connections"))
+                    Spacer()
+                }
+            }.toggleStyle(.switch)
                 .disabled(!model.demo && !model.library.roles.host)
             if model.demo {
                 Text(L("Turning this off keeps existing demo sessions open."))

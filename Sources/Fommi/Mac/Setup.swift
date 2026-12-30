@@ -107,11 +107,19 @@ struct RolePicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Toggle(isOn: $model.library.roles.controller) {
-                Label(L("Control other computers"), systemImage: "display.2")
+                HStack {
+                    SettingSymbol(name: "display.2")
+                    Text(L("Control other computers"))
+                    Spacer()
+                }
             }.disabled(model.session.target != nil)
             Divider()
             Toggle(isOn: $model.library.roles.host) {
-                Label(L("Allow this Mac to be controlled"), systemImage: "laptopcomputer")
+                HStack {
+                    SettingSymbol(name: "laptopcomputer")
+                    Text(L("Allow this Mac to be controlled"))
+                    Spacer()
+                }
             }.disabled(!model.host.guests.isEmpty)
             .onChange(of: model.library.roles.host) { _, enabled in
                 if !enabled { model.stopSharing() }
@@ -263,67 +271,116 @@ struct MacSettings: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 19) {
-                Text(L("Settings")).font(.system(size: 32, weight: .bold, design: .rounded))
-                AppearancePicker(selection: $model.appearance)
-                ColorThemeSetting(selection: $model.colorTheme, demo: model.demo)
-                LanguagePicker(selection: $model.language).controlSize(.large)
+            VStack(alignment: .leading, spacing: 22) {
+                HStack {
+                    Text(L("Settings")).font(.system(size: 32, weight: .bold, design: .rounded))
+                        .accessibilityAddTraits(.isHeader)
+                    if model.demo { DemoTag() }
+                }
+                group(L("Personalization")) {
+                    SettingLine(title: L("Appearance"), icon: "circle.lefthalf.filled", id: "settings.appearance") {
+                        AppearancePicker(selection: $model.appearance).labelsHidden()
+                    }
+                    Divider()
+                    ColorThemeSetting(selection: $model.colorTheme, demo: model.demo)
+                    Divider()
+                    SettingLine(title: L("Language"), icon: "globe", id: "settings.language") {
+                        LanguagePicker(selection: $model.language).labelsHidden().controlSize(.large)
+                    }
+                }
+                group(L("Session settings")) {
+                    SettingsLink(title: L("Default picture settings"), icon: "slider.horizontal.3") {
+                        model.panel = .picture(nil)
+                    }.accessibilityIdentifier("settings.picture")
+                    if !model.demo {
+                        Divider()
+                        LoginItem().padding(.vertical, 10)
+                    }
+                }
                 if !model.demo {
-                    LoginItem()
-                    Button { model.panel = .controlCode } label: {
-                        Label(L("Show a pairing code"), systemImage: "number.square")
-                    }
-                    .controlSize(.large)
-                    .accessibilityIdentifier("settings.showCode")
-                    .disabled(model.storageError || model.needsQuitConfirmation || model.incoming != nil)
-                    Button { model.panel = .pairingCode } label: {
-                        Label(L("Pair a mobile device"), systemImage: "iphone.and.arrow.forward")
-                    }
-                    .controlSize(.large)
-                    .disabled(model.storageError || model.needsQuitConfirmation || model.incoming != nil)
-                }
-                Divider()
-                RolePicker(model: model)
-                HStack {
-                    Text(L("This Mac")).font(.title2.bold())
-                    Spacer()
-                    Text(model.sharingStatus).foregroundStyle(.secondary)
-                }
-                SharingControls(model: model)
-                if !model.demo { TrustedDevices(model: model) }
-                if !model.demo && model.host.accepting {
-                    Text(L("Use this Mac’s host name or IP address. Fommi listens on TCP port 49271."))
-                        .foregroundStyle(.secondary)
-                    if let name = HostName.local { Text(name).textSelection(.enabled).monospaced() }
-                }
-                if model.library.roles.host {
-                    ForEach(model.library.roles.permissions, id: \.self) { item in
-                        HStack {
-                            Label(item.title, systemImage: item.icon)
-                            Spacer()
-                            Text(model.permissionStatus(item)).foregroundStyle(.secondary)
-                            Button(L("Review")) { model.panel = .permission(item) }
+                    group(L("Pair devices")) {
+                        SettingsLink(title: L("Show a pairing code"), icon: "number.square") {
+                            model.panel = .controlCode
+                        }.accessibilityIdentifier("settings.showCode")
+                        Divider()
+                        SettingsLink(title: L("Pair a mobile device"), icon: "iphone.and.arrow.forward") {
+                            model.panel = .pairingCode
                         }
-                    }
-                    Button(L("Check again")) { model.recheck() }.disabled(model.demo)
+                    }.disabled(model.storageError || model.needsQuitConfirmation || model.incoming != nil)
                 }
-                Text(L("Discovery is off. Input Monitoring is not requested.")).foregroundStyle(.secondary)
-                Divider()
-                HStack {
-                    Button(L("Default picture settings")) { model.panel = .picture(nil) }
-                    Button(L("Run setup")) {
-                        model.library.finishedSetup = false
-                        model.setup = .welcome
+                VStack(alignment: .leading, spacing: 8) {
+                    SettingsHeading(title: L("Remote access"))
+                    RolePicker(model: model)
+                }
+                sharing
+                if model.library.roles.host { permissions }
+                VStack(alignment: .leading, spacing: 7) {
+                    group(L("Tools")) {
+                        SettingsLink(title: L("Run setup"), icon: "list.bullet.clipboard") {
+                            model.library.finishedSetup = false
+                            model.setup = .welcome
+                        }.disabled(model.needsQuitConfirmation || model.host.accepting || model.startingHost)
+                        Divider()
+                        SettingsLink(title: model.demo ? L("Exit Demo") : L("Open Demo"), icon: "play.rectangle") {
+                            app.toggleDemo()
+                        }.disabled(!model.canToggleDemo || model.startingHost)
                     }
-                        .disabled(model.needsQuitConfirmation || model.host.accepting || model.startingHost)
-                    Spacer()
-                    Button(model.demo ? L("Exit Demo") : L("Open Demo")) { app.toggleDemo() }
-                        .disabled(!model.canToggleDemo || model.startingHost)
-                }.controlSize(.large)
-                Text(L("Demo uses a separate, temporary library. Its sample desktops cannot control a computer."))
-                    .foregroundStyle(.secondary)
-            }.padding(32).frame(maxWidth: 745, alignment: .leading)
+                    Text(L("Demo uses a separate, temporary library. Its sample desktops cannot control a computer."))
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            }.padding(30).frame(maxWidth: 745, alignment: .leading)
         }.frame(maxWidth: .infinity).onAppear { model.recheck() }
             .onChange(of: model.library.roles.host) { _, _ in model.recheck() }
+    }
+
+    private func group(_ title: String, @ViewBuilder rows: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsHeading(title: title)
+            SettingsCard { rows() }
+        }
+    }
+
+    private var sharing: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                SettingsHeading(title: L("This Mac"))
+                Spacer()
+                Text(model.sharingStatus).font(.callout.weight(.medium)).foregroundStyle(.secondary)
+            }
+            SettingsCard {
+                SharingControls(model: model).padding(.vertical, 10)
+                if !model.demo {
+                    Divider()
+                    TrustedDevices(model: model).padding(.vertical, 10)
+                    if model.host.accepting {
+                        Divider()
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(L("Use this Mac’s host name or IP address. Fommi listens on TCP port 49271."))
+                                .font(.callout).foregroundStyle(.secondary)
+                            if let name = HostName.local { Text(name).textSelection(.enabled).monospaced() }
+                        }.padding(.vertical, 10)
+                    }
+                }
+            }
+            Text(L("Discovery is off. Input Monitoring is not requested.")).font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
+    private var permissions: some View {
+        group(L("Permissions")) {
+            ForEach(model.library.roles.permissions, id: \.self) { item in
+                HStack {
+                    SettingSymbol(name: item.icon)
+                    Text(item.title)
+                    Spacer()
+                    Text(model.permissionStatus(item)).foregroundStyle(.secondary)
+                    Button(L("Review")) { model.panel = .permission(item) }
+                }.frame(minHeight: 43)
+                Divider()
+            }
+            Button { model.recheck() } label: {
+                Label(L("Check again"), systemImage: "arrow.clockwise")
+            }.buttonStyle(.link).padding(.vertical, 10).disabled(model.demo)
+        }
     }
 }

@@ -274,53 +274,68 @@ struct PictureControls: View {
     let capabilities: PictureCapabilities
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            field(L("Resolution"), id: "picture.resolution") {
-                Picker(L("Resolution"), selection: $value.resolution) {
-                    ForEach(Picture.Resolution.allCases, id: \.self) { item in
-                        if item == .auto || item == value.resolution ||
-                            capabilities.supports(Picture(resolution: item)) {
-                            Text(item.title).tag(item)
-                                .disabled(!capabilities.supports(Picture(resolution: item, rate: value.rate)))
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsHeading(title: L("Transmission target"))
+            SettingsCard {
+                field(L("Resolution"), icon: "display", id: "picture.resolution", text: value.resolution.title) {
+                    Picker(L("Resolution"), selection: $value.resolution) {
+                        ForEach(Picture.Resolution.allCases, id: \.self) { item in
+                            if item == .auto || item == value.resolution ||
+                                capabilities.supports(Picture(resolution: item)) {
+                                Text(item.title).tag(item)
+                                    .disabled(!capabilities.supports(Picture(resolution: item, rate: value.rate)))
+                            }
+                        }
+                    }
+                }
+                Divider().padding(.leading, 28)
+                field(L("Frame rate"), icon: "speedometer", id: "picture.rate", text: rateTitle) {
+                    Picker(L("Frame rate"), selection: $value.rate) {
+                        ForEach(Picture.Rate.allCases, id: \.self) { item in
+                            if item == .auto || item == value.rate || capabilities.supports(Picture(rate: item)) {
+                                let prefersSixty = capabilities.supports(Picture(resolution: value.resolution, rate: .sixty))
+                                Text(item == .auto && prefersSixty ? L("Auto · 60 fps") : item.title).tag(item)
+                                    .disabled(!capabilities.supports(Picture(resolution: value.resolution, rate: item)))
+                            }
                         }
                     }
                 }
             }
-            field(L("Frame rate"), id: "picture.rate") {
-                Picker(L("Frame rate"), selection: $value.rate) {
-                    ForEach(Picture.Rate.allCases, id: \.self) { item in
-                        if item == .auto || item == value.rate || capabilities.supports(Picture(rate: item)) {
-                            let prefersSixty = capabilities.supports(Picture(resolution: value.resolution, rate: .sixty))
-                            Text(item == .auto && prefersSixty ? L("Auto · 60 fps") : item.title).tag(item)
-                                .disabled(!capabilities.supports(Picture(resolution: value.resolution, rate: item)))
-                        }
-                    }
-                }
-            }
-            if capabilities.pairs.isEmpty {
-                Text(L("Only Auto is available until both devices report support. No picture settings are active."))
-                    .foregroundStyle(.secondary)
-            } else {
-                Text(L("The picture fits within the selected size without stretching. Frame rates are limits."))
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-        }
-        .pickerStyle(.menu)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-    @ViewBuilder
-    private func field(_ title: String, id: String, @ViewBuilder picker: () -> some View) -> some View {
-        #if os(iOS)
-        HStack {
-            Text(title).accessibilityIdentifier(id + ".label")
-            Spacer()
-            picker().labelsHidden().accessibilityLabel(title).accessibilityIdentifier(id)
-        }
-        #else
-        picker()
-        #endif
+            Text(capabilities.pairs.isEmpty
+                 ? L("Only Auto is available until both devices report support. No picture settings are active.")
+                 : L("The picture fits within the selected size without stretching. Frame rates are limits."))
+                .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 3)
+        }.fixedSize(horizontal: false, vertical: true)
     }
 
+    private var rateTitle: String {
+        let sixty = capabilities.supports(Picture(resolution: value.resolution, rate: .sixty))
+        return value.rate == .auto && sixty ? L("Auto · 60 fps") : value.rate.title
+    }
+
+    @Environment(\.fommiTheme) private var theme
+    @Environment(\.colorScheme) private var scheme
+
+    private func field(_ title: String, icon: String, id: String, text: String,
+                       @ViewBuilder picker: () -> some View) -> some View {
+        SettingLine(title: title, icon: icon, id: id) {
+            Menu { picker() } label: {
+                HStack(spacing: 6) {
+                    Text(text).font(.callout.weight(.medium)).monospacedDigit()
+                    Image(systemName: "chevron.up.chevron.down").font(.caption2.bold())
+                }
+                .foregroundStyle(theme.accent(scheme))
+                #if os(iOS)
+                .frame(minHeight: 44)
+                #else
+                .frame(minHeight: 34)
+                #endif
+                .contentShape(.rect)
+            }
+            .menuIndicator(.hidden).buttonStyle(.plain)
+            .accessibilityLabel(title).accessibilityValue(text).accessibilityIdentifier(id)
+        }
+    }
 }
 
 struct PictureEditor: View {
@@ -339,21 +354,32 @@ struct PictureEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 17) {
             HStack {
-                Image(systemName: "slider.horizontal.3")
+                SettingSymbol(name: "slider.horizontal.3")
                 Text(computer == nil ? L("Default picture settings") : L("Picture settings"))
                     .font(.title2.bold())
                 Spacer()
                 if model.demo { DemoTag() }
             }
             if let computer {
-                Text(computer.displayName).font(.headline).lineLimit(2)
-                Toggle(L("Use app defaults"), isOn: $useDefaults)
-                    .onChange(of: useDefaults) { _, use in if use { draft = model.library.defaults } }
+                SettingsCard {
+                    Label(computer.displayName, systemImage: computer.kind.symbol)
+                        .font(.headline).lineLimit(2).padding(.vertical, 10)
+                    Divider()
+                    Toggle(isOn: $useDefaults) {
+                        HStack {
+                            Text(L("Use app defaults"))
+                            Spacer()
+                        }
+                    }.toggleStyle(.switch)
+                        .padding(.vertical, 8)
+                        .onChange(of: useDefaults) { _, use in if use { draft = model.library.defaults } }
+                }
             }
             PictureControls(value: $draft, capabilities: model.capabilities).disabled(useDefaults)
-            Text(L("Resolution controls the transmitted picture. The remote display mode and local zoom stay unchanged."))
+            Label(L("Resolution controls the transmitted picture. The remote display mode and local zoom stay unchanged."), systemImage: "info.circle")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack {
+            Divider()
+            HStack(spacing: 14) {
                 Spacer()
                 Button(L("Cancel")) { model.panel = nil }.keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("picture.cancel")
@@ -370,64 +396,124 @@ struct PictureEditor: View {
 
 struct SessionPicture: View {
     let model: Workspace
+    @Environment(\.fommiTheme) private var theme
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let state = model.session.picture
-        VStack(alignment: .leading, spacing: 13) {
+        VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text(L("Session picture")).font(.headline)
-                    .accessibilityIdentifier("session.picture.heading")
+                Text(L("Session picture")).font(.system(.title2, design: .rounded, weight: .bold))
+                    .accessibilityAddTraits(.isHeader).accessibilityIdentifier("session.picture.heading")
                 Spacer()
                 Button { model.pictureOpen = false } label: {
-                    Image(systemName: "xmark.circle.fill")
+                    Image(systemName: "xmark").font(.callout.bold())
+                        .frame(width: 29, height: 29).background(.primary.opacity(0.075), in: .circle)
+                        #if os(iOS)
+                        .frame(width: 44, height: 44)
+                        #endif
+                        .contentShape(.rect)
                 }.buttonStyle(.plain).accessibilityLabel(L("Close picture settings"))
             }
             if model.demo || model.session.supportsQuality {
-                Picker(L("Stream quality"), selection: Binding(get: { model.streamQuality }, set: { model.streamQuality = $0 })) {
-                    ForEach(StreamQuality.allCases, id: \.self) { Text($0.title).tag($0) }
-                }.pickerStyle(.menu).accessibilityIdentifier("session.quality")
+                PicturePresetMenu(model: model)
             }
-            Text(L("Transmission target")).font(.subheadline.weight(.medium))
             PictureControls(value: Binding(get: { model.session.picture.requested },
                                            set: { model.applyPicture($0) }),
                             capabilities: state.capabilities)
                 .disabled(model.session.phase != .connected || state.requestID != nil)
-            Divider()
             if state.status == .unsupported || state.status == .failed {
                 Label(L("Couldn’t apply this combination. The previous settings are still in use."),
                       systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
             }
             if state.status == .applying { ProgressView(L("Applying…")) }
             if let applied = state.applied, model.session.phase == .connected {
-                Text(model.demo ? L("Demo result") : L("Applied")).font(.headline)
-                Text(applied.resolution.title + " · " + String(format: L("Up to %@"), applied.rate.title))
-                if !model.demo, let frame = model.session.media.display {
-                    let codec = model.session.receivedVideo.map { " · " + $0.label } ?? ""
-                    Text(L("Received") + " · \(frame.width) × \(frame.height)" + codec)
-                    if let report = model.session.measurements {
-                        Text(report.summary).font(.caption.monospacedDigit())
-                    }
-                    if let latency = model.firstFrameMS {
-                        Text(String(format: L("First frame after approval · %d ms"), latency)).font(.callout)
-                    }
-                    if let address = model.endpoint {
-                        Label(address, systemImage: "lock.shield").font(.callout).textSelection(.enabled)
-                        Text(L("TLS 1.3 · Route not verified")).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Text(L("Measured frame rate") + " · " + (state.measuredFPS.map {
-                    String(format: L("%.1f fps"), $0)
-                } ?? L("Not measured"))).foregroundStyle(.secondary)
+                result(applied, fps: state.measuredFPS)
             } else {
-                Text(L("No active picture")).foregroundStyle(.secondary)
+                Label(L("No active picture"), systemImage: "display").foregroundStyle(.secondary)
             }
             if let target = model.session.target {
                 let saved = model.library.computer(target)?.picture == state.requested
-                Button(saved ? L("Saved for this computer") : L("Save for this computer")) {
+                Button {
                     model.library.update(target) { $0.picture = state.requested }
-                }.disabled(saved || state.status != .applied || model.session.phase != .connected || model.storageError)
+                } label: {
+                    Label(saved ? L("Saved for this computer") : L("Save for this computer"),
+                          systemImage: saved ? "checkmark" : "bookmark")
+                        .multilineTextAlignment(.center).padding(.vertical, 6)
+                }
+                .buttonStyle(PrimaryButton(wide: true))
+                .disabled(saved || state.status != .applied || model.session.phase != .connected || model.storageError)
+                .accessibilityIdentifier("session.picture.save")
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func result(_ applied: Picture, fps: Double?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsHeading(title: model.demo ? L("Demo result") : L("Applied"))
+            SettingsCard {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        Text(applied.resolution.title).font(.system(.title3, design: .rounded, weight: .bold))
+                            .fixedSize()
+                        Spacer(minLength: 0)
+                        rateLimit(applied).fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text(applied.resolution.title).font(.headline)
+                        rateLimit(applied)
+                    }
+                }.monospacedDigit().padding(.vertical, 10)
+                Divider()
+                SettingLine(title: L("Measured frame rate"), icon: "waveform.path.ecg", id: "session.fps") {
+                    Text(fps.map { String(format: L("%.1f fps"), $0) } ?? L("Not measured"))
+                        .fontWeight(.medium).foregroundStyle(fps == nil ? Color.secondary : theme.accent(scheme))
+                        .monospacedDigit()
+                }.font(.callout)
+                if !model.demo, let frame = model.session.media.display {
+                    Divider()
+                    DisclosureGroup(L("Connection details")) {
+                        VStack(alignment: .leading, spacing: 9) {
+                            let codec = model.session.receivedVideo.map { " · " + $0.label } ?? ""
+                            metric(L("Received"), "\(frame.width) × \(frame.height)" + codec)
+                            if let report = model.session.measurements {
+                                let path = report.usedDatagrams ? "QUIC + TCP" : "TCP"
+                                metric(report.embedded ? "Tailscale · " + path : path, String(format: "%.2f Mbps", report.mbps))
+                                if let ms = report.roundTripMS { metric("RTT", String(format: "%.1f ms", ms)) }
+                                if let ms = report.jitterMS { metric(L("Jitter"), String(format: "%.1f ms", ms)) }
+                                if let ms = report.encodeMS { metric(L("Encode"), String(format: "%.1f ms", ms)) }
+                                metric(L("Decode"), String(format: "%.1f ms", report.decodeMS))
+                                if report.lostFrames > 0 {
+                                    Text(String(format: L("Missed video frames %d"), report.lostFrames))
+                                }
+                            }
+                            if let latency = model.firstFrameMS {
+                                Text(String(format: L("First frame after approval · %d ms"), latency))
+                            }
+                            if let address = model.endpoint {
+                                Divider()
+                                Text(address).textSelection(.enabled)
+                            }
+                        }.font(.callout).monospacedDigit().padding(.vertical, 9)
+                    }.font(.callout.weight(.medium)).padding(.vertical, 10)
+                    if model.endpoint != nil {
+                        Label(L("TLS 1.3 · Route not verified"), systemImage: "lock.shield")
+                            .font(.caption).foregroundStyle(.secondary).padding(.bottom, 8)
+                    }
+                }
+            }
+        }
+    }
+
+    private func rateLimit(_ value: Picture) -> some View {
+        Text(String(format: L("Up to %@"), value.rate.title))
+            .font(.caption.weight(.semibold)).foregroundStyle(theme.accent(scheme))
+            .padding(.horizontal, 9).padding(.vertical, 5).background(theme.soft.opacity(0.18), in: .capsule)
+    }
+
+    private func metric(_ name: String, _ value: String) -> some View {
+        LabeledContent(name) { Text(value).foregroundStyle(.primary) }
+            .foregroundStyle(.secondary)
     }
 }
 

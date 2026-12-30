@@ -70,8 +70,7 @@ private struct PrimaryController: View {
                 ScrollView { panelContent(panel) }
                     .scrollDismissesKeyboard(.interactively)
                     .padding(22).background(Mist())
-                    .presentationDetents(panel == .computer(nil) || panel == .pairing || panel == .pairingCode
-                                         ? [.large] : [.medium, .large])
+                    .presentationDetents(detents(for: panel))
                     .presentationDragIndicator(.visible)
             }
         }
@@ -106,6 +105,12 @@ private struct PrimaryController: View {
         .onChange(of: phase) { _, current in
             if current != .active { model.session.blur() }
         }
+    }
+
+    private func detents(for panel: Panel) -> Set<PresentationDetent> {
+        if case .picture(let computer) = panel { return [.height(computer == nil ? 410 : 520), .large] }
+        return panel == .computer(nil) || panel == .pairing || panel == .pairingCode
+            ? [.large] : [.medium, .large]
     }
 
     @ViewBuilder private func panelContent(_ panel: Panel) -> some View {
@@ -256,34 +261,54 @@ private struct ControllerSettings: View {
     var body: some View {
         List {
             Section {
-                Label(L("Controller only"), systemImage: "hand.tap")
-                Text(L("This device can control a computer. It can’t share its own screen."))
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            Section {
                 AppearancePicker(selection: $model.appearance)
                 ColorThemeSetting(selection: $model.colorTheme, demo: model.demo)
                 if !model.demo { AppIconSetting() }
                 LanguagePicker(selection: $model.language)
-                Button { model.panel = .controls } label: {
-                    Label(L("Controls"), systemImage: "hand.tap")
-                }.accessibilityIdentifier("settings.controls")
-                Button(L("Default picture settings")) { model.panel = .picture(nil) }
-                Button(L("Clear recent connections…")) { clearing = true }
-                    .disabled(model.library.recent.isEmpty)
+            } header: {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text(L("Settings")).font(.system(.largeTitle, design: .rounded, weight: .bold))
+                        .foregroundStyle(Color(uiColor: .label)).accessibilityAddTraits(.isHeader)
+                    Text(L("Personalization"))
+                }.textCase(nil)
             }
             Section {
-                Button(model.demo ? L("Exit Demo") : L("Open Demo"), action: toggleDemo)
-                    .accessibilityIdentifier("settings.demo")
-                    .disabled(!model.canToggleDemo)
+                SettingsLink(title: L("Controls"), icon: "hand.tap") { model.panel = .controls }
+                    .accessibilityIdentifier("settings.controls")
+                SettingsLink(title: L("Default picture settings"), icon: "slider.horizontal.3") {
+                    model.panel = .picture(nil)
+                }.accessibilityIdentifier("settings.picture")
+            } header: {
+                Text(L("Session settings"))
+            } footer: {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(L("Controller only"), systemImage: "iphone.and.arrow.forward")
+                        .font(.footnote.weight(.semibold))
+                    Text(L("This device can control a computer. It can’t share its own screen."))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Section(L("History")) {
+                Button(role: .destructive) { clearing = true } label: {
+                    Label(L("Clear recent connections…"), systemImage: "clock.arrow.circlepath")
+                }.disabled(model.library.recent.isEmpty)
+            }
+            Section {
+                Button(action: toggleDemo) {
+                    Label(model.demo ? L("Exit Demo") : L("Open Demo"), systemImage: "play.rectangle")
+                }
+                .accessibilityIdentifier("settings.demo")
+                .disabled(!model.canToggleDemo)
                 if model.demo && model.session.target == nil {
                     Toggle(L("Wait for demo approval"), isOn: Binding(get: { model.waitInDemo },
                                                                     set: { model.waitInDemo = $0 }))
                 }
+            } header: {
+                Text(L("Demo"))
             } footer: {
                 Text(L("Demo uses a separate, temporary library. Its sample desktops cannot control a computer."))
             }
-        }
+        }.listStyle(.insetGrouped).listSectionSpacing(22)
         .scrollContentBackground(.hidden).background(Mist())
         .alert(L("Clear recent connections?"), isPresented: $clearing) {
             Button(L("Cancel"), role: .cancel) {}

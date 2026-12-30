@@ -4,6 +4,88 @@ import UIKit
 final class ControllerUITests: XCTestCase {
     #if targetEnvironment(simulator)
     @MainActor
+    func testSettingsHierarchy() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let tablet = UIDevice.current.userInterfaceIdiom == .pad
+        app.launchArguments = ["-Fommi.language", tablet ? "zh-Hans" : "en",
+                               "-Fommi.appearance", tablet ? "dark" : "light"]
+        app.launch()
+        defer { app.terminate() }
+        func capture(_ name: String) {
+            let image = XCTAttachment(screenshot: app.screenshot())
+            image.name = name
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        func select(_ id: String) {
+            let element = app.buttons[id].firstMatch
+            XCTAssertTrue(element.waitForExistence(timeout: 6), id)
+            if !element.isHittable { app.swipeUp() }
+            XCTAssertTrue(element.isHittable, id)
+            element.tap()
+        }
+        if app.buttons["welcome.continue"].waitForExistence(timeout: 2) { select("welcome.continue") }
+        let settings = tablet ? "设置" : "Settings"
+        if tablet && !app.buttons[settings].firstMatch.waitForExistence(timeout: 2) {
+            select("Show Sidebar")
+        }
+        select(settings)
+        XCTAssertTrue(app.buttons["settings.theme"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["settings.icon"].exists)
+        capture("22-Settings")
+        select("settings.picture")
+        XCTAssertTrue(app.staticTexts["picture.rate.label"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["picture.resolution.label"].exists)
+        let initialRate = app.buttons["picture.rate"].value as? String
+        let initialSize = app.buttons["picture.resolution"].value as? String
+        XCTAssertNotNil(initialRate)
+        XCTAssertNotNil(initialSize)
+        capture("23-Defaults")
+        select("picture.resolution")
+        select("1280 × 720")
+        select("picture.rate")
+        select(tablet ? "30 帧/秒" : "30 fps")
+        capture("24-Selected")
+        select("picture.cancel")
+        select("settings.controls")
+        XCTAssertTrue(app.buttons["controls.direct"].waitForExistence(timeout: 5))
+        capture("25-Controls")
+        select("controls.done")
+        select("settings.picture")
+        XCTAssertTrue(app.staticTexts["picture.rate.label"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["picture.rate"].value as? String, initialRate)
+        XCTAssertEqual(app.buttons["picture.resolution"].value as? String, initialSize)
+        select("picture.cancel")
+    }
+
+    @MainActor
+    func testPictureWithLargeText() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo", "-AppleLanguages", "(zh-Hant)", "-AppleLocale", "zh_TW",
+                               "-UIPreferredContentSizeCategoryName", UIContentSizeCategory.accessibilityMedium.rawValue]
+        app.launch()
+        defer { app.terminate() }
+        for id in ["featured.connect.mini", "session.picture"] {
+            let item = app.buttons[id].firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 6))
+            item.tap()
+        }
+        let title = app.staticTexts["session.picture.heading"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(title.frame.height, 30, "The accessibility size must actually take effect")
+        let control = app.buttons["picture.rate"].firstMatch
+        XCTAssertTrue(control.waitForExistence(timeout: 4))
+        if !control.isHittable { app.swipeUp() }
+        XCTAssertTrue(control.isHittable)
+        XCTAssertLessThanOrEqual(control.frame.maxX, app.windows.firstMatch.frame.maxX)
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = "26-Large-Text"
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
+    @MainActor
     func testColorThemes() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

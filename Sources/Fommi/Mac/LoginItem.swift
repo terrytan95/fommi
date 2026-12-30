@@ -7,9 +7,13 @@ struct LoginItem: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Toggle(L("Open Fommi at login"), isOn: Binding(get: { status == .enabled }, set: { change($0) }))
-                .toggleStyle(.switch)
-                .disabled(status == .requiresApproval)
+            Toggle(isOn: Binding(get: { status == .enabled }, set: { change($0) })) {
+                HStack(spacing: 9) {
+                    SettingSymbol(name: "power")
+                    Text(L("Open Fommi at login"))
+                    Spacer()
+                }
+            }.toggleStyle(.switch).disabled(status == .requiresApproval)
             if status == .requiresApproval {
                 HStack {
                     Text(L("Allow Fommi in Login Items to finish setup."))
