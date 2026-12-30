@@ -71,3 +71,11 @@ import Testing
     #expect(decoded.width == width && decoded.height == height)
     await #expect(throws: Problem.incompatible) { _ = try await FrameCodec.decode(encoded, resolution: .qhd) }
 }
+
+@Test func onlySystemPopoverFollowsMenuBarAcrossSpaces() {
+    let retained: NSWindow.CollectionBehavior = [.transient, .fullScreenAuxiliary, .ignoresCycle]
+    let original = retained.union(.moveToActiveSpace)
+    #expect(FommiApp.popoverBehavior(original, preview: true) == original)
+    #expect(FommiApp.popoverBehavior(original, preview: false) == retained.union(.canJoinAllSpaces))
+    #expect(FommiApp.popoverBehavior([], preview: false) == .canJoinAllSpaces)
+}

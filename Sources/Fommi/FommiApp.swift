@@ -5,7 +5,7 @@ import SwiftUI
 final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate {
     private var window: NSWindow!
     private var item: NSStatusItem!
-    private let popover = NSPopover()
+    private var popover: NSPopover?
     private var previewFromWindow = false
     private lazy var standard = Workspace()
     private var model: Workspace!
@@ -57,9 +57,9 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
             button.action = #selector(togglePopover)
             button.setAccessibilityLabel("Fommi")
         }
-        popover.behavior = .transient
-        popover.delegate = self
         let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(self, selector: #selector(dismissPopover(_:)),
+                           name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         for event in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
                       NSWorkspace.sessionDidResignActiveNotification] {
             center.addObserver(self, selector: #selector(suspendSessions), name: event, object: nil)
@@ -151,7 +151,7 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
             model.shutdown()
             model = standard
         } else {
-            guard !model.needsQuitConfirmation, !model.host.accepting, !model.startingHost else { return }
+            guard model.canToggleDemo, !model.startingHost else { return }
             model = Workspace(demoAt: .now, appearance: model.appearance, language: model.language)
         }
         dismissPopover()
@@ -174,7 +174,7 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
     }
 
     func showWindow() {
-        let fromStatusItem = popover.isShown && !previewFromWindow
+        let fromStatusItem = popover?.isShown == true && !previewFromWindow
         dismissPopover()
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
@@ -182,20 +182,30 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
     }
 
     @objc func togglePopover() {
-        if popover.isShown { dismissPopover(); return }
         guard let button = item.button else { return }
         presentPanel(in: button, anchor: button.bounds, edge: .minY)
     }
 
     func previewMenu() {
-        if popover.isShown { dismissPopover(); return }
         guard model.demo, let view = window.contentView else { return }
         let y = view.isFlipped ? 40.0 : view.bounds.height - 40
         presentPanel(in: view, anchor: NSRect(x: view.bounds.width - 192, y: y, width: 1, height: 1),
                      edge: view.isFlipped ? .maxY : .minY)
     }
 
+    nonisolated static func popoverBehavior(_ original: NSWindow.CollectionBehavior,
+                                             preview: Bool) -> NSWindow.CollectionBehavior {
+        // An inactive app's popover can inherit the main window's Space.
+        preview ? original : original.subtracting(.moveToActiveSpace).union(.canJoinAllSpaces)
+    }
+
     private func presentPanel(in view: NSView, anchor: NSRect, edge: NSRectEdge) {
+        if popover?.isShown == true { dismissPopover(); return }
+        // A Demo preview belongs to its window. A status click belongs to the menu bar.
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.delegate = self
+        self.popover = popover
         previewFromWindow = view === window.contentView
         let host = NSHostingController(rootView: QuickPanel(model: model, app: self)
             .environment(\.locale, model.language.locale))
@@ -203,15 +213,19 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
         popover.contentViewController = host
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         popover.show(relativeTo: anchor, of: view, preferredEdge: edge)
+        guard popover.isShown else { self.popover = nil; return }
+        if let panel = host.view.window {
+            panel.collectionBehavior = Self.popoverBehavior(panel.collectionBehavior, preview: previewFromWindow)
+        }
     }
 
-    func dismissPopover() {
-        if popover.isShown { popover.performClose(nil) }
-    }
+    @objc private func dismissPopover(_ notification: Notification? = nil) { popover?.performClose(nil) }
 
     func popoverWillShow(_ notification: Notification) { model.session.showPreview(true) }
     func popoverWillClose(_ notification: Notification) { model.session.showPreview(false) }
-    func popoverDidClose(_ notification: Notification) { popover.contentViewController = nil }
+    func popoverDidClose(_ notification: Notification) {
+        if notification.object as? NSPopover === popover { popover = nil }
+    }
 
     @objc private func suspendSessions() {
         guard !model.demo else { return }

@@ -82,5 +82,23 @@ final class ControllerUITests: XCTestCase {
         button("session.disconnect").tap()
         _ = button("library.add")
         XCTAssertFalse(app.buttons["session.return"].exists)
+
+        if app.tabBars.firstMatch.exists { device.orientation = .portrait }
+        button("Settings").tap()
+        button("settings.appearance").tap()
+        button("Dark").tap()
+        for (choice, expected, name) in [
+            ("简体中文", "默认画质设置", "07-Settings-Hans"),
+            ("繁體中文", "預設畫質設定", "08-Settings-Hant"),
+            ("English", "Default picture settings", "09-Settings-English")
+        ] {
+            button("settings.language").tap()
+            button(choice).tap()
+            _ = button(expected)
+            capture(name)
+        }
+        button("settings.demo").tap()
+        _ = button("empty.add")
+        XCTAssertFalse(app.buttons["featured.connect.mini"].exists)
     }
 }

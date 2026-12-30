@@ -26,16 +26,20 @@ The helper reads only local route and Tailscale status data. It sends no probe t
 
 If DNS lookup fails, compare the numeric address. For a refused port, check the host role and whether requests are enabled. If a route is missing or access is denied, inspect the local connection and have an authorized administrator check policy. A timeout has multiple possible causes. Do not reset the saved fingerprint to fix a network error.
 
+## Invitation checks
+
+On an unlocked test computer with sharing off, show a code. Scan it in Fommi on a mobile device. Confirm only the verified record appears in All computers. Quit and reopen the mobile app. Confirm the saved name and pin are intact. Rescan with a new code, then repeat with a stale code. Confirm the nickname and picture settings stay with the original identity. Cancel another code by closing its panel, sleeping and locking. Record any acceptance of an old code as a failure. Do not include a readable code or personal device details in a report.
+
 ## Checks for each combination
 
 1. Verify both OS versions, Fommi build and the network case. Start with listening off. Cancel a request, reject an unmatched fingerprint and decline a share. None may produce a first frame or advance history.
 2. Check both rows on both devices. Grant view only. Verify a changing counter, then pause the counter. The picture must stay live while new captures arrive. Confirm that no controller input reaches the test page.
-3. Disconnect. Reconnect with control. Confirm the previously pinned host and fresh consent. Check the first approved frame time, actual dimensions, observed FPS over at least 10 seconds and received updates in B09. Open and dismiss the popover repeatedly without starting another session.
-4. At 1280 × 720 and 1920 × 1080 bounds, try 15 and 30 fps separately. At the 2560 × 1440 bound, request 15 and reject 30. Verify rollback. Change host aspect ratio only on a test device if authorized. Check bounds and absence of stretching.
+3. Disconnect. Reconnect with control. Confirm the previously pinned host and fresh consent. Check the first approved frame time, actual dimensions, observed FPS over at least 10 seconds and received updates in B09. Open and dismiss the popover repeatedly without starting another session. On a Mac, keep the main window on a different desktop. Click the actual status icon from the current desktop with the main window open, minimized and closed. The panel must appear below that icon without a desktop switch. Check that it closes on a desktop change and that the in-window Demo preview stays with its own window.
+4. At 1280 × 720 and 1920 × 1080 bounds, try 15 and 30 fps separately. Check that all 28 fixed sizes and 17 independent limits are available between current peers. Test 120, 144 and 165 fps ceilings at a low size and at 3840 × 2160. Record actual dimensions and observed FPS separately. A legacy host only advertises 2560 × 1440 at 15 fps. Verify it rejects unsupported combinations without discarding the last valid choice. Change host aspect ratio only on a test device if authorized. Check bounds and absence of stretching.
 5. Tap all four targets after resizing the viewport. Confirm local controls and bars never act on the host. Use right click and scrolling, send 你好 Fommi, test modifiers and shortcuts, and verify Esc and focus changes release held state.
 6. While a button or modifier is held on the test page, interrupt the test link using a user-approved method. Confirm host release, stale frame removal, no input replay and fresh consent on the single retry. Repeat with screen permission revoked by the user. Verify that a new display or new consent cannot show old pixels.
 7. On Mac test window close, reopen, minimize, full screen, another outgoing target and cancellation. Run both directions. Stop new admissions and attempt another request. The first guest must remain visible until explicitly stopped. Stopping one direction must preserve the other.
-8. Verify the permission guide on the installed OS. Do not infer permission from an illustration or a drop. Record actual system settings behavior, reduced motion, reduced transparency, VoiceOver, a long name and both supported languages.
+8. Verify the permission guide on the installed OS. Do not infer permission from an illustration or a drop. Record actual system settings behavior, reduced motion, reduced transparency, VoiceOver, a long nickname and all three languages. Switch back to the system setting.
 9. End all sessions. Confirm no held input, background listener, replay, screenshot, credential in preferences or unexpected saved setting. Verify restart and explicit unpairing. Report failures even if a later retry succeeds.
 
 ## Evidence record

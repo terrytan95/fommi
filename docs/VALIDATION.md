@@ -16,6 +16,10 @@ These local results apply to the attended-session branch. [Hardware checklist](D
 
 An immediate rescan during TLS teardown reproduced the hosted pairing failure on loopback. The Mac invitation now accepts up to three pending candidates, consumes one ticket on the main actor and closes the remaining candidates. Six repetitions each of the overlapping-handshake case and the rendered-code case passed locally.
 
+Follow-up checks held an older Windows TLS candidate open and submitted the same code from two clients. The previous serial listener timed out. Five race-enabled runs of the bounded implementation each redeemed the invitation once. Two further regressions reproduced a dropped approval panel on menu navigation and a timeout misreported as a broken link. Both now pass.
+
+A click on the actual menu bar item highlighted it but opened the old panel on the desktop containing the main window. The active desktop stayed unchanged. The button, popover window and owning process were checked separately. Restoring the original collection behavior reproduced two failed assertions. The new policy passed both cases and kept the in-window preview unchanged. This check covers window policy. Use the device checklist for native desktop transitions.
+
 ## Earlier build 2 evidence
 
 Mac mini, Apple silicon, macOS 27.3.1 (26C91), Swift 6.4.2, standalone Command Line Tools, macOS 26.5 SDK, Go 1.27.5. The source archive was extracted into a separate directory with no prior build outputs. Shared dependency caches were retained.

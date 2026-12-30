@@ -2,7 +2,7 @@
 
 ## Native shells
 
-SwiftUI, AppKit and a retained NSWindow, NSStatusItem and NSPopover implement the five selected surfaces. One main-actor Workspace owns the device library and one outgoing Session. The iPhone and iPad target compiles the same Shared directory. A Mac HostService independently owns one listener, one request or guest and the capture scope. The Windows build uses a native Win32 window, Go goroutines and a UI-thread dispatcher. No component installs a service or enables unattended access.
+SwiftUI and AppKit implement the five selected surfaces. The main window and status item live for the life of the app. Each opening creates a fresh popover. The status panel follows the menu bar and dismisses on a Space change. The in-window Demo preview stays with the window. One main-actor Workspace owns the device library and one outgoing Session. The iPhone and iPad target compiles the same Shared directory. A Mac HostService independently owns one listener, one request or guest and the capture scope. The Windows build uses a native Win32 window, Go goroutines and a UI-thread dispatcher. No component installs a service or enables unattended access.
 
 Normal launch creates no sample peers or history. The Demo initializer has no persistent store, network connection or permission service. Demo artwork never acquires Live or input capability. Test peers live in test targets and run with a generated source and a recording input sink.
 

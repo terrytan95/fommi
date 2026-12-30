@@ -25,6 +25,6 @@ xcrun simctl list devices available
 ./scripts/mobile-check.sh "$IPHONE_UDID" "$IPAD_UDID"
 ```
 
-The script builds once and runs the shared UI flow on the selected clean simulators. The checks cover first use, an empty library, invalid manual addresses, independent picture controls, Demo, rotation, return and disconnect. Results are under `.build/mobile`. The real host route, physical gestures, shortcuts, network authorization, Keychain behavior and power transitions need a device.
+The script builds once and runs the shared UI flow on the selected clean simulators. The checks cover first use, an empty library, invalid manual addresses, independent picture controls, Demo, rotation, return, disconnect, dark appearance, all three languages and the return to the empty library. Results are under `.build/mobile`. The real host route, physical gestures, shortcuts, network authorization, Keychain behavior and power transitions need a device.
 
-The current Mac only has Command Line Tools. The earlier UI build's [simulator run](https://github.com/terrytan95/fommi/actions/runs/52560739191) predates live transport. Do not use it to accept this revision.
+The development Mac only has Command Line Tools. The [0.3 simulator run](https://github.com/terrytan95/fommi/actions/runs/52661040597) covered the controller flow before the new language assertions. Match the iPhone and iPad check to the current commit before accepting the changes.
