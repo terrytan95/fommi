@@ -25,6 +25,10 @@ Use **System Settings → Privacy & Security**. The input guide distinguishes Ac
 
 ## Tailscale directory
 
+The optional iPhone and iPad sign-in uses an app-specific [Tailscale node](https://tailscale.com/docs/features/tsnet). Only a user action opens the Tailscale authorization page in Safari. The node stores its state in non-synchronizing, device-only Keychain items. Fommi binds the network, user and local node together. It never installs a VPN profile. Unlink removes the node state locally. Revoke its entry separately in the Tailscale console if needed.
+
+A single-use loopback connection carries the existing end-to-end Fommi TLS stream to the selected peer on port 49271. The node checks the bound account, peer ID and address again. It cannot be used as a general proxy. The app builds the library with log uploads disabled.
+
 The [desktop CLI](https://tailscale.com/docs/reference/tailscale-cli) reports the signed-in account and its visible devices. [Device visibility](https://tailscale.com/docs/concepts/device-visibility) depends on policy. To read the whole authorized directory, Fommi requests only `devices:core:read` from the official OAuth token endpoint and reads the tailnet's devices over HTTPS. It refuses redirects. Use a separate OAuth client with only this scope for each controller. Never send a secret through a ticket, screenshot or chat.
 
 An Apple controller stores the client secret in a separate, non-synchronizing Keychain item. Windows uses the existing current-user DPAPI vault. Unlink removes the local binding and its credential. Revoke the client in Tailscale as well if it is no longer needed. The device list and availability results stay in memory. Only a deliberate request can add a new computer to the saved list.
@@ -33,7 +37,7 @@ Allowing requests also lets a Fommi client check whether the host currently acce
 
 ## Other platforms
 
-iPhone and iPad can initiate sessions and have no host role. Backgrounding the controller ends a real session and discards pixels. Tailscale use depends on the system's existing routes and access policy. Windows runs as the current interactive user. The host refuses an inaccessible or non-default input desktop, checks the primary geometry and closes sessions on lock or suspend. Protected windows, higher-integrity apps and secure desktop input are outside scope.
+iPhone and iPad can initiate sessions and have no host role. Backgrounding the controller ends a real session and discards pixels. Manual connections and subnet routers depend on the system’s existing routes and access policy. Windows runs as the current interactive user. The host refuses an inaccessible or non-default input desktop, checks the primary geometry and closes sessions on lock or suspend. Protected windows, higher-integrity apps and secure desktop input are outside scope.
 
 ## References
 

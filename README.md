@@ -9,7 +9,7 @@ Swift and Go peers have exchanged generated pictures in both directions on one M
 ## Run
 
 - **Mac** requires macOS 26+, Swift 6.2+ and a compatible SDK. Run the commands below. Open `Package.swift` for development. SwiftPM fetches Apple Swift Certificates, Swift Crypto and Swift ASN.1 at locked revisions.
-- **[iPhone and iPad](docs/MOBILE.md)** use the shared **FommiMobile** scheme in `FommiMobile.xcodeproj`. Use an iOS 26 SDK. Real devices need development signing.
+- **[iPhone and iPad](docs/MOBILE.md)** use the shared **FommiMobile** scheme in `FommiMobile.xcodeproj`. Use an iOS 26 or newer SDK and Go 1.27.4 or later. Real devices need development signing.
 - **[Windows](docs/WINDOWS.md)** uses a native Win32 window. With Go 1.26+ and Bash, run `./scripts/build-windows.sh`. The unsigned x64 and ARM64 executables and notices appear under `.build/windows`.
 
 ```sh
@@ -37,10 +37,13 @@ For a smaller local build, run `./scripts/build-mac.sh --optimized`. Both config
 
 Open **Tailscale** in the sidebar, tab bar or Windows toolbar.
 
+- On iPhone or iPad, select **Sign in to Tailscale**. Approve Fommi in the Tailscale page. Fommi joins as its own controller device through [tsnet](https://tailscale.com/docs/features/tsnet) and shows the devices your network policy allows. No OAuth client setup or VPN change is needed. The destination still needs a reachable Tailscale host running Fommi.
 - **Link current account** on Mac and Windows lists the devices visible to the signed-in Tailscale client, including this computer. Access rules can limit the list. If the network or user changes, unlink before binding the new account.
-- For the **full directory** on Mac, iPhone, iPad or Windows, choose **Sign in to Tailscale**. In [Trust credentials](https://console.tailscale.com/admin/settings/trust-credentials) create a dedicated [OAuth client](https://tailscale.com/docs/features/oauth-clients) with only [devices:core:read](https://tailscale.com/docs/reference/trust-credentials). Enter the client ID and secret directly in Fommi and select **Link device directory**. Read access may require help from a tailnet administrator.
+- For the optional **full directory**, use **Advanced directory access** on Apple platforms or the directory form on Windows. In [Trust credentials](https://console.tailscale.com/admin/settings/trust-credentials) create a dedicated [OAuth client](https://tailscale.com/docs/features/oauth-clients) with only [devices:core:read](https://tailscale.com/docs/reference/trust-credentials). Enter the client ID and secret directly in Fommi and select **Link device directory**. Read access may require help from a tailnet administrator.
 - **Check Fommi** contacts one selected Mac or Windows host. A positive response means a Fommi endpoint answered. Previously paired hosts must match their saved fingerprint. A missing response can mean the app is closed, outdated, busy or unable to share. Fommi cannot remotely prove an uninstall.
-- The response expires after 30 seconds. **Request control** or **Request view** starts a separate attended request. A new computer is added only on this explicit request. Both sides still verify the fingerprints and the host chooses how much to share. The system Tailscale app remains responsible for VPN login and routing.
+- The response expires after 30 seconds. **Request control** or **Request view** starts a separate attended request. A new computer is added only on this explicit request. Both sides still verify the fingerprints and the host chooses how much to share. Manual LAN and routed hosts still use system networking. Use the external Tailscale client for subnet routes and the optional full directory.
+
+The Tailscale mark uses the light and dark SVG icons from [Tailscale’s official media kit](https://tailscale.com/press).
 
 See [directory privacy](docs/PERMISSIONS.md#tailscale-directory) and [device checks](docs/DEVICE-CHECKS.md#tailscale-directory).
 
@@ -57,6 +60,7 @@ See [directory privacy](docs/PERMISSIONS.md#tailscale-directory) and [device che
 ## Local checks
 
 ```sh
+./scripts/test-tailnet.sh
 ./scripts/interop.sh --all
 (cd Windows && go test -race ./internal/session)
 python3 -B scripts/test_path_check.py

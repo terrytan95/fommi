@@ -132,6 +132,17 @@ struct Mist: View {
     }
 }
 
+struct TailscaleMark: View {
+    let size: CGFloat
+
+    var body: some View {
+        Image("TailscaleMark", bundle: resources)
+            .resizable().renderingMode(.original)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
 struct Mascot: View {
     var size: CGFloat = 36
     @Environment(\.colorScheme) private var scheme

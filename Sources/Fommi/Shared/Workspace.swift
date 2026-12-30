@@ -72,6 +72,7 @@ final class Workspace {
     var incoming: Comparison?
     var hostIssue: Problem?
     var startingHost = false
+    var windowPresented = true
     #endif
     var section = SectionID.recent
     var selection: UUID?
@@ -296,7 +297,7 @@ final class Workspace {
     }
 
     func shutdown() {
-        tailnet.clear()
+        tailnet.suspend()
         disconnect()
         session.showPreview(false)
         #if os(macOS)

@@ -33,6 +33,21 @@ import Testing
     }
 }
 
+@Test func tailnetMarkFitsNativeTabBar() throws {
+    let folder = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appending(path: "Sources/Fommi/Shared/Resources/Brand.xcassets/TailscaleMark.imageset")
+    for name in ["TailscaleLight", "TailscaleDark"] {
+        let svg = try XMLDocument(contentsOf: folder.appending(path: name + ".svg"), options: .nodeLoadExternalEntitiesNever)
+        let root = try #require(svg.rootElement())
+        // UIKit uses the artwork's intrinsic size even when SwiftUI supplies a frame.
+        for key in ["width", "height"] {
+            let points = try #require(Int(root.attribute(forName: key)?.stringValue ?? ""))
+            #expect((24...28).contains(points))
+        }
+        #expect(try root.nodes(forXPath: "./*[local-name()='path']").count == 9)
+    }
+}
+
 @MainActor @Test func appIconAppearances() throws {
     let root = URL(filePath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()

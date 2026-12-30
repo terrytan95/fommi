@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Security
 
 protocol TailnetSecrets: Actor {
     func tailnetCredential() throws -> TailnetCredential?
@@ -47,8 +48,12 @@ final class TailnetDirectory {
     private static let key = "Fommi.tailnet.binding.v1"
     private let store: UserDefaults?
     private let secrets: any TailnetSecrets
+    private let node: (any TailnetNode)?
+    private(set) var signingIn = false
+    var embedded: Bool { binding?.hasPrefix("embedded:") == true }
     private let read: @Sendable (TailnetCredential?) async throws -> TailnetSnapshot
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var stopping: Task<Void, Never>?
     private(set) var snapshot: TailnetSnapshot?
     private(set) var binding: String?
     private(set) var error: TailnetError?
@@ -57,6 +62,7 @@ final class TailnetDirectory {
     private(set) var outcomes: [String: Outcome] = [:]
 
     init(store: UserDefaults?, secrets: any TailnetSecrets = DeviceKeychain.shared,
+         node: (any TailnetNode)? = nil,
          read: @escaping @Sendable (TailnetCredential?) async throws -> TailnetSnapshot = { credential in
              if let credential { return try await TailnetAPI.directory(credential) }
              #if os(macOS)
@@ -68,6 +74,11 @@ final class TailnetDirectory {
         self.store = store
         self.secrets = secrets
         self.read = read
+        #if os(iOS)
+        self.node = store == nil ? nil : (node ?? MobileTailnet.shared)
+        #else
+        self.node = node
+        #endif
         binding = store?.string(forKey: Self.key)
     }
 
@@ -75,6 +86,18 @@ final class TailnetDirectory {
         generation += 1
         snapshot = nil
         outcomes = [:]
+        error = nil
+    }
+
+    func suspend() {
+        clear()
+        if let node, embedded || signingIn {
+            let previous = stopping
+            stopping = Task {
+                await previous?.value
+                try? await node.stop(forget: false)
+            }
+        }
     }
 
     func unlink() async {
@@ -82,7 +105,13 @@ final class TailnetDirectory {
         busy = true
         defer { busy = false }
         clear()
-        if binding?.hasPrefix("oauth:") == true {
+        if embedded {
+            do {
+                guard let node else { throw TailnetError.keychain }
+                await stopping?.value
+                try await node.stop(forget: true)
+            } catch { self.error = .keychain; return }
+        } else if binding?.hasPrefix("oauth:") == true {
             do { try await secrets.storeTailnet(nil) }
             catch { self.error = .keychain; return }
         }
@@ -112,8 +141,58 @@ final class TailnetDirectory {
         } catch { if generation == page { fail(error) } }
     }
 
+    func signIn(present: (URL) -> Void) async {
+        guard let store, !busy, binding == nil || embedded else { return }
+        busy = true
+        signingIn = true
+        defer { busy = false; signingIn = false }
+        clear()
+        let page = generation
+        do {
+            let result = try await nodeDirectory(interactive: true) { url in
+                if self.generation == page { present(url) }
+            }
+            try Task.checkCancellation()
+            guard generation == page else { throw CancellationError() }
+            guard binding == nil || binding == result.binding else { throw TailnetError.changed }
+            store.set(result.binding, forKey: Self.key)
+            binding = result.binding
+            snapshot = result
+        } catch {
+            if generation == page { fail(error) }
+            try? await node?.stop(forget: false)
+        }
+    }
+
+    private func nodeDirectory(interactive: Bool = false, present: (URL) -> Void = { _ in }) async throws -> TailnetSnapshot {
+        guard let node else { throw TailnetError.reauthenticate }
+        await stopping?.value
+        let deadline = ContinuousClock.now + .seconds(interactive ? 180 : 8)
+        var shown = false
+        while ContinuousClock.now < deadline {
+            try Task.checkCancellation()
+            let state = try await node.status()
+            try Task.checkCancellation()
+            switch try NodeStatus.decode(state) {
+            case .ready(let directory): return directory
+            case .pendingApproval: throw TailnetError.awaitingApproval
+            case .starting: break
+            case .needsLogin(let url):
+                guard interactive else { throw TailnetError.reauthenticate }
+                if let url, !shown { present(url); shown = true }
+            }
+            try await Task.sleep(for: .milliseconds(shown ? 900 : 300))
+        }
+        throw shown ? TailnetError.authorizationFailed : TailnetError.network
+    }
+
     private func current() async throws -> TailnetSnapshot {
         guard let binding, store != nil else { throw TailnetError.signedOut }
+        if embedded {
+            let result = try await nodeDirectory()
+            guard result.binding == binding else { throw TailnetError.changed }
+            return result
+        }
         let credential: TailnetCredential?
         if binding.hasPrefix("oauth:") {
             do { credential = try await secrets.tailnetCredential() }
@@ -133,11 +212,18 @@ final class TailnetDirectory {
     }
 
     func refresh() async {
-        guard binding != nil, !busy else { return }
+        if busy {
+            // A replacement page can arrive before the previous operation has unwound.
+            let entry = generation
+            for await pending in Observations({ self.busy }) {
+                if !pending { break }
+            }
+            guard entry == generation, snapshot == nil, error == nil else { return }
+        }
+        guard !Task.isCancelled, binding != nil, !busy else { return }
         busy = true
         defer { busy = false }
         clear()
-        error = nil
         let page = generation
         do {
             let result = try await current()
@@ -150,11 +236,29 @@ final class TailnetDirectory {
         return result
     }
 
+    func savedRoute(for address: String) async -> TailnetRoute? {
+        guard embedded, let literal = TailnetDevice.address(address),
+              let latest = try? await current(), binding == latest.binding else { return nil }
+        let eligible = latest.devices.filter { $0.endpoint != nil && $0.addresses.contains(literal) }
+        guard eligible.count == 1, let peer = eligible.first else { return nil }
+        return TailnetRoute(binding: latest.binding, peer: peer.id, address: literal)
+    }
+
+    func relay(for route: TailnetRoute) async throws -> TailnetRelay {
+        guard embedded, let node, binding == route.binding else { throw Problem.noRoute }
+        try Task.checkCancellation()
+        var ticket = Data(count: 32)
+        let status = ticket.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, $0.count, $0.baseAddress!) }
+        guard status == errSecSuccess else { throw Problem.identity }
+        let port = try await node.relay(binding: route.binding, peer: route.peer, address: route.address, ticket: ticket)
+        try Task.checkCancellation()
+        guard binding == route.binding, port != 0 else { throw Problem.noRoute }
+        return TailnetRelay(port: port, ticket: ticket)
+    }
+
     // Revalidate scope and the selected device before each network action. Never enumerate ports or peers.
     func act(on node: TailnetDevice, in model: Workspace, connect: Bool,
-             check: @MainActor (String, Fingerprint?) async throws -> HostAvailability = {
-                 try await HostAvailability.check($0, expected: $1)
-             }) async {
+             check: (@MainActor (String, Fingerprint?) async throws -> HostAvailability)? = nil) async {
         guard !busy, !model.demo, model.canUseDirectory, let address = node.endpoint,
               snapshot?.devices.contains(node) == true else { return }
         let previous = fresh(node)
@@ -178,15 +282,29 @@ final class TailnetDirectory {
             guard generation == page, !Task.isCancelled, model.canUseDirectory else { return }
             model.pins = pins
             let record = try model.tailnetMatch(node, pins: pins, peer: connect ? previous?.peer : nil)
+            let route = latest.isEmbedded ? TailnetRoute(binding: latest.binding, peer: node.id, address: address) : nil
             if connect, let previous {
                 guard previous.expires > .now else { outcomes[node.id] = nil; return }
-                try model.requestTailnet(node, address: address, record: record, expected: previous.peer)
+                try model.requestTailnet(node, address: address, record: record, expected: previous.peer, route: route)
                 clear()
                 return
             }
             outcomes[node.id] = nil
-            let result = try await check(address, record.flatMap { pins[$0.id] })
-            guard !Task.isCancelled, model.canUseDirectory, snapshot?.devices.contains(node) == true else { return }
+            let result: HostAvailability
+            let expected = record.flatMap { pins[$0.id] }
+            if let check {
+                result = try await check(address, expected)
+            } else if let route {
+                let tunnel = try await relay(for: route)
+                guard generation == page, model.canUseDirectory else { return }
+                result = try await HostAvailability.check(address, expected: expected) { _, identity in
+                    try tunnel.open(identity)
+                }
+            } else {
+                result = try await HostAvailability.check(address, expected: expected)
+            }
+            guard generation == page, !Task.isCancelled, model.canUseDirectory,
+                  snapshot?.devices.contains(node) == true else { return }
             _ = try model.tailnetMatch(node, pins: pins, peer: result.peer)
             outcomes[node.id] = .available(result)
         } catch let issue as Problem {
@@ -214,7 +332,7 @@ extension Workspace {
     }
 
     fileprivate func requestTailnet(_ node: TailnetDevice, address: String, record: Computer?,
-                                     expected: Fingerprint) throws {
+                                     expected: Fingerprint, route: TailnetRoute?) throws {
         guard canUseDirectory, let kind = node.desktop, node.endpoint == address else { throw Problem.busy }
         var target = record ?? Computer(name: node.name, addresses: [address], kind: kind)
         guard target.valid else { throw Problem.invalidCode }
@@ -224,6 +342,6 @@ extension Workspace {
         target.addresses = [address]
         guard !storageError, let key = session.begin(target.id, preferences: target.picture ?? library.defaults)
         else { throw Problem.secureStore }
-        startViewer(target, token: key, expectedPeer: expected)
+        startViewer(target, token: key, expectedPeer: expected, route: route)
     }
 }

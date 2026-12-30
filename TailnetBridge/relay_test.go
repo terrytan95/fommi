@@ -1,0 +1,127 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"net/netip"
+	"os"
+	"strconv"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"tailscale.com/ipn/ipnstate"
+	"tailscale.com/types/key"
+)
+
+func TestOnlySelectedDesktopInBoundAccount(t *testing.T) {
+	ip := netip.MustParseAddr("100.65.0.2")
+	peer := &ipnstate.PeerStatus{ID: "desktop", OS: "macOS", Online: true, TailscaleIPs: []netip.Addr{ip}}
+	s := &ipnstate.Status{
+		BackendState: "Running", CurrentTailnet: &ipnstate.TailnetStatus{StableID: "net1"},
+		Self: &ipnstate.PeerStatus{ID: "self", UserID: 2},
+		Peer: map[key.NodePublic]*ipnstate.PeerStatus{{}: peer},
+	}
+	const binding = "embedded:net1:2:self"
+	visible := func() bool { return visiblePeer(s, binding, "desktop", ip) }
+	if !visible() || visiblePeer(s, binding, "other", ip) || visiblePeer(s, binding, "desktop", ip.Next()) {
+		t.Fatal("wrong device scope")
+	}
+	for _, change := range []func(){
+		func() { s.Self.ID = "other" }, func() { s.Self.UserID++ }, func() { s.CurrentTailnet.StableID = "net2" },
+		func() { s.BackendState = "NeedsLogin" }, func() { peer.Online = false }, func() { peer.OS = "iOS" },
+	} {
+		change()
+		if visible() {
+			t.Error("stale or ineligible peer accepted")
+		}
+		s.Self.ID, s.Self.UserID, s.CurrentTailnet.StableID, s.BackendState, peer.Online, peer.OS = "self", 2, "net1", "Running", true, "macOS"
+	}
+	for _, invalid := range []string{"192.168.1.1", "127.0.0.1", "100.100.100.100", "fd7a:115c:a1e0::53", "::ffff:100.65.0.2"} {
+		ip = netip.MustParseAddr(invalid)
+		peer.TailscaleIPs[0] = ip
+		if visible() {
+			t.Errorf("unexpected address %s", invalid)
+		}
+	}
+}
+
+// The Swift interop test supplies its loopback-only TLS listener.
+func TestRelayToAppleHost(t *testing.T) {
+	raw := os.Getenv("FOMMI_TEST_RELAY_PORT")
+	if raw == "" {
+		t.Skip("needs the Swift peer")
+	}
+	port, err := strconv.ParseUint(raw, 10, 16)
+	if err != nil || port == 0 {
+		t.Fatal("invalid port")
+	}
+	var token [32]byte
+	for i := range token {
+		token[i] = byte(i)
+	}
+	local, err := relay(token, func(ctx context.Context) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "tcp4", net.JoinHostPort("127.0.0.1", raw))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Println(local)
+	_, _ = io.Copy(io.Discard, os.Stdin)
+}
+
+func TestSingleUseLocalRelay(t *testing.T) {
+	for _, allow := range []bool{false, true} {
+		local, peer := net.Pipe()
+		defer peer.Close()
+		defer local.Close()
+		var calls atomic.Int32
+		var token [32]byte
+		token[0] = 9
+		port, err := relay(token, func(context.Context) (net.Conn, error) { calls.Add(1); return local, nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		dst := netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), port).String()
+		c, err := net.DialTimeout("tcp4", dst, time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		deadline := time.Now().Add(3 * time.Second)
+		c.SetDeadline(deadline)
+		peer.SetDeadline(deadline)
+		if !allow {
+			token[0]++
+		}
+		if _, err = c.Write(token[:]); err != nil {
+			t.Fatal(err)
+		}
+		b := make([]byte, 4)
+		if !allow {
+			if n, e := c.Read(b); n != 0 || e == nil || calls.Load() != 0 {
+				t.Fatal("invalid ticket opened remote connection")
+			}
+			continue
+		}
+		if _, err = c.Write([]byte("ping")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = io.ReadFull(peer, b); err != nil || string(b) != "ping" {
+			t.Fatalf("forward: %v", err)
+		}
+		if _, err = peer.Write([]byte("pong")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = io.ReadFull(c, b); err != nil || string(b) != "pong" || calls.Load() != 1 {
+			t.Fatalf("reply: %v", err)
+		}
+		if again, e := net.DialTimeout("tcp4", dst, time.Second); e == nil {
+			again.Close()
+			t.Fatal("relay reused")
+		}
+	}
+}
