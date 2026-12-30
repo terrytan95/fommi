@@ -37,8 +37,11 @@ final class USBMux: NWProtocolFramerImplementation {
 
     private struct Devices: Decodable {
         struct Device: Decodable {
-            struct Properties: Decodable { let ConnectionType: String; let DeviceID: UInt32 }
-            let DeviceID: UInt32
+            struct Properties: Decodable {
+                let ConnectionType: String
+                let DeviceID: UInt32?
+            }
+            let DeviceID: UInt32?
             let Properties: Properties
         }
         let DeviceList: [Device]
@@ -49,9 +52,9 @@ final class USBMux: NWProtocolFramerImplementation {
     static func singleUSB(_ data: Data) throws -> UInt32 {
         let list = try PropertyListDecoder().decode(Devices.self, from: data)
         let devices = list.DeviceList.filter { $0.Properties.ConnectionType == "USB" }
-        guard devices.count == 1, let only = devices.first,
-              only.DeviceID > 0, only.DeviceID == only.Properties.DeviceID else { throw Problem.unreachable }
-        return only.DeviceID
+        guard devices.count == 1, let only = devices.first, let id = only.DeviceID,
+              id > 0, id == only.Properties.DeviceID else { throw Problem.unreachable }
+        return id
     }
 
     func handleInput(framer: NWProtocolFramer.Instance) -> Int {

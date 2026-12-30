@@ -162,7 +162,12 @@ struct PairingInviteView: View {
         if method == .account && [.lost, .timeout, .portClosed, .unreachable, .invalidCode].contains(problem) {
             return L("The invitation ended or the Mac is unreachable. Start a new invitation on the same network.")
         }
-        if method != .account && [.lost, .timeout, .refused, .unreachable].contains(problem) {
+        #if os(macOS)
+        let cable = method == .usb || method == .confirmedUSB
+        #else
+        let cable = method == .usb
+        #endif
+        if cable && [.lost, .timeout, .refused, .unreachable].contains(problem) {
             return L("USB pairing ended. Check the cable, unlock the device and try again on both devices.")
         }
         return problem.message

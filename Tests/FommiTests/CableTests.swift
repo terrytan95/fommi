@@ -22,7 +22,11 @@ private func plist(_ values: [String: Any]) throws -> Data {
     let wired = usbDevice(3, "USB")
     let wifi = usbDevice(4, "Network")
     #expect(try USBMux.singleUSB(plist(["DeviceList": [wired, wifi]])) == 3)
-    for invalid in [[], [wifi], [wired, usbDevice(5, "USB")], [usbDevice(0, "USB")]] {
+    let networkWithoutID: [String: Any] = ["Properties": ["ConnectionType": "Network"]]
+    let usbWithoutID: [String: Any] = ["Properties": ["ConnectionType": "USB"]]
+    #expect(try USBMux.singleUSB(plist(["DeviceList": [networkWithoutID, wired]])) == 3)
+    for invalid in [[], [wifi], [wired, usbDevice(5, "USB")], [usbDevice(0, "USB")],
+                    [usbWithoutID], [wired, usbWithoutID]] {
         #expect(throws: (any Error).self) { try USBMux.singleUSB(plist(["DeviceList": invalid])) }
     }
     #expect(CableOffer(name: "Studio", addresses: ["studio.local", "192.168.1.1"]).valid)
