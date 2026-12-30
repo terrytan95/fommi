@@ -27,6 +27,7 @@ struct ControlSettings: View {
             .scrollContentBackground(.hidden).background(Mist())
             .navigationTitle(L("Controls")).navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: L("Search controls"))
+            .searchPresentationToolbarBehavior(.avoidHidingContent)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L("Done")) { model.panel = nil }.accessibilityIdentifier("controls.done")
