@@ -419,6 +419,8 @@ func problem(err error) string {
 	switch {
 	case err == nil || errors.Is(err, context.Canceled):
 		return tr("Session ended.")
+	case errors.Is(err, errAddressLimit):
+		return tr("This computer already has eight addresses. Remove one before pairing.")
 	case errors.Is(err, paircode.ErrCode):
 		return tr("Invalid or expired pairing code.")
 	case errors.Is(err, session.ErrChanged):

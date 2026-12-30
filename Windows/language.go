@@ -36,6 +36,7 @@ func tr(key string) string {
 }
 
 var labels = map[string][2]string{
+	"This computer already has eight addresses. Remove one before pairing.": {"这台电脑已有八个地址。请先移除一个再配对。", "這部電腦已有八個位址。請先移除一個再配對。"},
 	"Pairing code":            {"配对码", "配對碼"},
 	"Nearby computers":        {"附近的电脑", "附近的電腦"},
 	"Host name or IP address": {"主机名或 IP 地址", "主機名稱或 IP 位址"},

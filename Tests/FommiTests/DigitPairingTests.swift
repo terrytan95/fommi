@@ -3,6 +3,23 @@ import Network
 import Testing
 @testable import Fommi
 
+@MainActor @Test func sixDigitsPreferIPv4AndRetryOnlyRouteErrors() async throws {
+    let device = try DeviceIdentity()
+    for failure in [Problem.noRoute, .identity, .localNetwork] {
+        var attempts: [NWProtocolIP.Options.Version] = []
+        do {
+            _ = try await PairDigits.dialNearby(device) { parameters in
+                let ip = try #require(parameters.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options)
+                attempts.append(ip.version)
+                throw failure
+            }
+            Issue.record("Unexpected connection")
+        } catch let issue as Problem { #expect(issue == failure) }
+        let expected: [NWProtocolIP.Options.Version] = failure == .noRoute ? [.v4, .v6] : [.v4]
+        #expect(attempts == expected)
+    }
+}
+
 @Test func sixDigitsDiscoveryAndWireRequireSpecificInputs() throws {
     let selected = NWEndpoint.service(name: "Studio", type: PairDigits.service, domain: "local.", interface: nil)
     #expect(selected.codeName == "Studio")

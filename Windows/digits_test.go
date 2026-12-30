@@ -1,10 +1,43 @@
 package main
 
 import (
-	"github.com/terrytan95/fommi/paircode"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/terrytan95/fommi/paircode"
+	"github.com/terrytan95/fommi/windows/internal/session"
 )
+
+func TestMatchCodePeerBeforeAuthentication(t *testing.T) {
+	pin := session.Fingerprint{1}
+	previous := computer{Name: "Workstation", Nickname: "Studio", Pin: &pin,
+		Addresses: []string{"studio.local", "100.64.1.1"}, Picture: session.Picture{Resolution: "hd", Rate: 60}}
+	records := []computer{previous}
+	idx, linked, err := matchCodePeer(records, "192.168.0.10", pin)
+	if err != nil || idx != 0 || linked.Nickname != previous.Nickname || linked.Picture != previous.Picture ||
+		!slices.Equal(linked.Addresses, []string{"192.168.0.10", "studio.local", "100.64.1.1"}) {
+		t.Error("same certificate on a new address must reuse the saved computer and settings")
+	}
+	if len(records[0].Addresses) != 2 {
+		t.Error("checking a candidate modified the vault")
+	}
+	if _, _, err = matchCodePeer(records, "studio.local", session.Fingerprint{2}); err == nil {
+		t.Error("changed certificate")
+	}
+	records = append(records, computer{Addresses: []string{"192.168.0.10"}})
+	if _, _, err = matchCodePeer(records, "192.168.0.10", pin); err == nil {
+		t.Error("ambiguous record")
+	}
+	records = records[:1]
+	records[0].Addresses = []string{"a", "b", "c", "d", "e", "f", "g", "h"}
+	if _, _, err = matchCodePeer(records, "i", pin); err == nil {
+		t.Error("full address list")
+	}
+	if _, known, err := matchCodePeer(records, "c", pin); err != nil || len(known.Addresses) != 8 {
+		t.Error("existing address rejected")
+	}
+}
 
 func TestRotatingCode(t *testing.T) {
 	now := time.Now()

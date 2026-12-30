@@ -172,7 +172,10 @@ final class HostService {
                 if byCode {
                     do {
                         guard canShowCode, let lease = model.controlCode?.reserve(at: .now) else { throw Problem.invalidCode }
-                        defer { model.controlCode?.release(lease) }
+                        defer {
+                            model.controlCode?.release(lease)
+                            refreshCode(at: .now)
+                        }
                         try await verifyCode(first, on: channel, peers: Comparison(host: local, controller: peer), lease: lease)
                         guard candidates[id] === channel, channel.closed == nil, canShowCode,
                               model.controlCode?.current(lease, at: .now) == true else { throw Problem.invalidCode }

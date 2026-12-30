@@ -17,6 +17,25 @@ extension NWEndpoint {
 enum PairDigits {
     static let service = "_fommi-code._tcp"
 
+    // A Bonjour connection may otherwise select an unpersistable link-local IPv6
+    // address even when the same host also advertises a private IPv4 address.
+    @MainActor static func dialNearby(_ device: DeviceIdentity,
+                                     connect: (NWParameters) async throws -> (Link, Fingerprint)) async throws -> (Link, Fingerprint) {
+        func parameters(_ version: NWProtocolIP.Options.Version) throws -> NWParameters {
+            let result = try FommiTLS.parameters(device)
+            guard let ip = result.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options else {
+                throw Problem.incompatible
+            }
+            ip.version = version
+            return result
+        }
+        do { return try await connect(parameters(.v4)) }
+        catch let problem as Problem where [.noRoute, .nameResolution, .unreachable, .portClosed, .timeout].contains(problem) {
+            try Task.checkCancellation()
+            return try await connect(parameters(.v6))
+        }
+    }
+
     static func valid(_ text: String) -> Bool {
         text.utf8.count == 6 && text.utf8.allSatisfy { (48...57).contains($0) }
     }
@@ -64,6 +83,16 @@ actor CodeExchange {
     }
 }
 
+private extension Link {
+    func startForCode() async throws -> Fingerprint {
+        try await withTaskCancellationHandler {
+            try await start()
+        } onCancel: {
+            Task { @MainActor in self.close(.cancelled) }
+        }
+    }
+}
+
 struct CodeGrant {
     let channel: Link
     let peers: Comparison
@@ -94,11 +123,15 @@ extension Workspace {
         guard panel == .computer(nil) else { throw Problem.cancelled }
 
         let channel: Link
+        let host: Fingerprint
         var relayAddress: String?
         let name: String
         if let nearby {
             guard let label = nearby.codeName else { throw Problem.invalidCode }
-            channel = try Link(NWConnection(to: nearby, using: FommiTLS.parameters(device)))
+            (channel, host) = try await PairDigits.dialNearby(device) { parameters in
+                let candidate = Link(NWConnection(to: nearby, using: parameters))
+                return try await (candidate, candidate.startForCode())
+            }
             name = label
         } else {
             guard Computer.endpoints(address) == [address] else { throw Problem.invalidCode }
@@ -111,11 +144,12 @@ extension Workspace {
                 channel = try Link(address: address, port: port, device: device)
             }
             name = Computer.suggestedName(for: address)
+            host = try await channel.startForCode()
         }
         var handedOff = false
         defer { if !handedOff { channel.close() } }
         let result = try await withTaskCancellationHandler {
-            let host = try await channel.start()
+            try Task.checkCancellation()
             guard host != client else { throw Problem.sameDevice }
             let target: String
             if nearby != nil {

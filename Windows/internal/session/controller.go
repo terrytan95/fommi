@@ -26,15 +26,16 @@ type Frame struct {
 // results after the surrounding attempt is cancelled.
 type Controller struct {
 	// A short-lived status result constrains this attempt but never replaces a saved pin.
-	Expected  *Fingerprint
-	Approve   func(context.Context, Comparison, string) bool
-	Remember  func(Fingerprint) error
-	Display   func(Frame)
-	Rollback  func(Picture)
-	mu        sync.Mutex
-	requested Picture
-	sendInput chan Input
-	cancel    context.CancelFunc
+	Expected      *Fingerprint
+	CheckCodePeer func(Fingerprint) error
+	Approve       func(context.Context, Comparison, string) bool
+	Remember      func(Fingerprint) error
+	Display       func(Frame)
+	Rollback      func(Picture)
+	mu            sync.Mutex
+	requested     Picture
+	sendInput     chan Input
+	cancel        context.CancelFunc
 }
 
 func (c *Controller) SetPicture(p Picture) bool {
@@ -146,6 +147,17 @@ func (c *Controller) exchange(parent context.Context, conn *tls.Conn, address st
 	conn.SetDeadline(time.Now().Add(7 * time.Second))
 	byCode := code != ""
 	if byCode {
+		// Reconcile the live certificate with every known address before spending an attempt.
+		if c.CheckCodePeer != nil {
+			if err = c.CheckCodePeer(compare.Host); err != nil {
+				return err
+			}
+		} else if pin == nil {
+			return ErrIdentity
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if err = authenticateHost(conn, compare, code); err != nil {
 			return err
 		}

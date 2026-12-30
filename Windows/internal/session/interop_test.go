@@ -129,7 +129,25 @@ func TestApplePeer(t *testing.T) {
 				t.Fatal(err)
 			}
 			c.Approve = func(context.Context, Comparison, string) bool { t.Error("unexpected approval"); return false }
-			err = c.ConnectWithCode(ctx, "127.0.0.1", os.Getenv("FOMMI_TEST_PORT"), id, &expected, digits)
+			checked, saved := false, false
+			c.CheckCodePeer = func(peer Fingerprint) error {
+				if peer != expected {
+					return ErrChanged
+				}
+				checked = true
+				return nil
+			}
+			c.Remember = func(peer Fingerprint) error {
+				if !checked || peer != expected {
+					return ErrIdentity
+				}
+				saved = true
+				return nil
+			}
+			err = c.ConnectWithCode(ctx, "127.0.0.1", os.Getenv("FOMMI_TEST_PORT"), id, nil, digits)
+			if !checked || !saved {
+				t.Error("missing code peer verification or first-frame save")
+			}
 		} else {
 			err = c.Connect(ctx, []string{"127.0.0.1"}, os.Getenv("FOMMI_TEST_PORT"), id, &expected)
 		}

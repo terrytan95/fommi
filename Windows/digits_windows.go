@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -218,20 +217,5 @@ func (a *application) showCodePanel() {
 	if requested == "" || a.outgoing != nil || a.inbound != nil || !interactive() {
 		return
 	}
-	idx := -1
-	for i, pc := range a.db.Computers {
-		if !slices.Contains(pc.Addresses, requested) {
-			continue
-		}
-		if idx >= 0 {
-			a.status.Hwnd().SetWindowText(tr("Choose one computer and enter six digits."))
-			return
-		}
-		idx = i
-	}
-	pc := computer{Name: requested[:min(128, len(requested))], Addresses: []string{requested}, Picture: session.Auto()}
-	if idx >= 0 {
-		pc = a.db.Computers[idx]
-	}
-	a.connectTarget(idx, pc, false, requested, nil, digits)
+	a.connectTarget(-1, computer{}, false, requested, nil, digits)
 }

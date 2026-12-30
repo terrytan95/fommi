@@ -105,7 +105,21 @@ func (a *application) connectTarget(idx int, record computer, retry bool, addres
 	a.status.Hwnd().SetWindowText(tr("Connecting…"))
 	a.refresh()
 	if code != "" {
-		controller.SetPicture(record.Picture)
+		controller.CheckCodePeer = func(pin session.Fingerprint) error {
+			err := error(session.ErrIdentity)
+			if !a.onUI(ctx, func() {
+				if a.outgoing != attempt {
+					return
+				}
+				idx, record, err = matchCodePeer(a.db.Computers, address, pin)
+				if err == nil && !controller.SetPicture(record.Picture) {
+					err = session.ErrPicture
+				}
+			}) {
+				return context.Canceled
+			}
+			return err
+		}
 	} else {
 		controller.SetPicture(a.current)
 	}
@@ -151,9 +165,13 @@ func (a *application) connectTarget(idx int, record computer, retry bool, addres
 			if pc.Pin != nil && *pc.Pin != pin {
 				return
 			}
+			before := *pc
+			if code != "" {
+				pc.Addresses = record.Addresses
+			}
 			pc.Pin = &pin
 			if a.db.save() != nil {
-				pc.Pin = nil
+				*pc = before
 				a.storageError()
 				return
 			}
