@@ -2,7 +2,7 @@
 
 Version 0.3.0, build 3, is an internal development target. Nothing in these build scripts publishes or installs a product.
 
-- macOS uses ad hoc signing and a local app bundle. Use `./scripts/build-mac.sh --optimized` to omit local source paths and debugging information from a review artifact. Keep the exact build path stable while testing grants. Distribution requires a separate signing identity, hardened-runtime and entitlement review, notarization and installation checks.
+- macOS defaults to ad hoc signing and a local app bundle. Use [development provisioning](MOBILE.md#apple-account) to test account pairing. Use `./scripts/build-mac.sh --optimized` to omit local source paths and debugging information from a review artifact. Keep the exact build path stable while testing grants. Distribution requires a separate signing identity, hardened-runtime and entitlement review, notarization and installation checks.
 - iPhone and iPad require a full Xcode build and team provisioning for real devices. Test multitasking, background privacy, local network prompts, device-local Keychain storage and both orientations. TestFlight and store distribution need separate approval.
 - Windows packaging creates x64 and ARM64 GUI executables with an asInvoker manifest. Sign and timestamp using a separately approved Authenticode workflow before distribution. Test a standard account, a locked desktop, mixed DPI, multi-monitor changes, protected windows and upgrade behavior on Windows.
 - Review the app privacy manifest, required-reason API usage and all transitive dependency notices before submission. Verify there is no collection of screen contents, input or credentials by an operator service. Frame data goes to the chosen peer and is necessarily visible there.

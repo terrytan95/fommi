@@ -7,9 +7,7 @@ enum SectionID: String, CaseIterable { case recent, all, favorites, settings }
 enum SetupStep: Hashable { case welcome, roles, permission(Capability), check, ready }
 enum Panel: Identifiable, Hashable {
     case computer(UUID?), picture(UUID?), permission(Capability), keyboard, pairing, incoming
-    #if os(macOS)
     case pairingCode
-    #endif
     var id: Self { self }
 }
 

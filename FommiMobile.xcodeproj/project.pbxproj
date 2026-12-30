@@ -43,7 +43,7 @@
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
         10000000000000000000000E = {
             isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
-            membershipExceptions = (Info.plist);
+            membershipExceptions = (Info.plist, Fommi.entitlements);
             target = 100000000000000000000008;
         };
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -167,6 +167,7 @@
                 INFOPLIST_KEY_CFBundleDisplayName = Fommi;
                 INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing code shown on the computer you choose.";
                 INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to the computer you choose. Verify both devices before sharing.";
+                "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = Mobile/Fommi.entitlements;
                 INFOPLIST_FILE = Mobile/Info.plist;
                 INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
                 INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -212,6 +213,7 @@
                 INFOPLIST_KEY_CFBundleDisplayName = Fommi;
                 INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing code shown on the computer you choose.";
                 INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to the computer you choose. Verify both devices before sharing.";
+                "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]" = Mobile/Fommi.entitlements;
                 INFOPLIST_FILE = Mobile/Info.plist;
                 INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
                 INFOPLIST_KEY_UILaunchScreen_Generation = YES;

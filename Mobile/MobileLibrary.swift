@@ -62,9 +62,16 @@ struct MobileLibrary: View {
                     Label(L("Default picture settings"), systemImage: "slider.horizontal.3")
                 }.accessibilityIdentifier("library.picture")
                 if !model.demo && !model.library.computers.isEmpty {
-                    Button { scanning = true } label: {
-                        Label(L("Scan QR code"), systemImage: "qrcode.viewfinder")
-                    }.accessibilityIdentifier("library.scan")
+                    Menu {
+                        Button { model.panel = .pairingCode } label: {
+                            Label(L("Pair with a Mac"), systemImage: "laptopcomputer")
+                        }
+                        Button { scanning = true } label: {
+                            Label(L("Scan QR code"), systemImage: "qrcode.viewfinder")
+                        }.accessibilityIdentifier("library.scan")
+                    } label: {
+                        Label(L("Pair a computer"), systemImage: "link")
+                    }.accessibilityIdentifier("library.pair")
                         .disabled(model.storageError || model.session.target != nil)
                 }
             }
@@ -176,13 +183,17 @@ struct MobileLibrary: View {
                 Text(L("Add a LAN, Tailscale or routed address. The host must approve each session."))
                     .foregroundStyle(.secondary)
                 if !model.demo {
+                    Button { model.panel = .pairingCode } label: {
+                        Label(L("Pair with a Mac"), systemImage: "laptopcomputer")
+                    }.buttonStyle(PrimaryButton()).accessibilityIdentifier("empty.pair")
+                        .disabled(model.storageError || model.session.target != nil)
                     Button { scanning = true } label: {
                         Label(L("Scan QR code"), systemImage: "qrcode.viewfinder")
-                    }.buttonStyle(PrimaryButton()).accessibilityIdentifier("empty.scan")
+                    }.frame(minHeight: 44).accessibilityIdentifier("empty.scan")
                         .disabled(model.storageError || model.session.target != nil)
                 }
                 Button(L("Add computer")) { model.panel = .computer(nil) }
-                    .buttonStyle(PrimaryButton()).accessibilityIdentifier("empty.add")
+                    .buttonStyle(.bordered).controlSize(.large).accessibilityIdentifier("empty.add")
                 if !model.demo {
                     Button(L("Explore in Demo"), action: toggleDemo)
                         .frame(minHeight: 44).accessibilityIdentifier("empty.demo")

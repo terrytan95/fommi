@@ -5,3 +5,5 @@ xcuserdata/
 *.xcuserstate
 .DS_Store
 *.fommi-new
+*.provisionprofile
+*.mobileprovision

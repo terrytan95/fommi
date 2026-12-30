@@ -102,16 +102,27 @@ extension Workspace {
             try Task.checkCancellation()
             guard session.target == nil, !storageError else { throw Problem.busy }
             try code.validate(at: .now)
-            var record = library.computer(id) ?? Computer(id: id, name: code.name, addresses: code.addresses, kind: code.kind)
-            // Merge only on the verified identity. Preserve aliases and manually entered routes.
-            record.addresses = [address] + record.addresses.filter { $0 != address }
-            let others = code.addresses.filter { !record.addresses.contains($0) }
-            record.addresses += others.prefix(max(0, 8 - record.addresses.count))
-            try await pairingStore.remember(peer, for: id)
-            pins[id] = peer
-            saveComputer(record)
+            try await saveVerified(peer, id: id, name: code.name, kind: code.kind,
+                                   addresses: code.addresses, connected: address)
             return
         }
         throw failure
+    }
+
+    // Only a live TLS peer can reach this commit point. A cable supplies candidates, not a verified LAN route.
+    func saveVerified(_ peer: Fingerprint, id: UUID, name: String, kind: DeviceKind,
+                      addresses: [String], connected: String? = nil) async throws {
+        try Task.checkCancellation()
+        guard !demo, !storageError, session.target == nil else { throw Problem.busy }
+        var record = library.computer(id) ?? Computer(id: id, name: name, addresses: addresses, kind: kind)
+        if let connected {
+            record.addresses = [connected] + record.addresses.filter { $0 != connected }
+        }
+        let others = addresses.filter { !record.addresses.contains($0) }
+        record.addresses += others.prefix(max(0, 8 - record.addresses.count))
+        guard record.valid else { throw Problem.invalidCode }
+        try await pairingStore.remember(peer, for: id)
+        pins[id] = peer
+        saveComputer(record)
     }
 }

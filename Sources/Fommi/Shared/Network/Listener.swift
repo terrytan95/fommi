@@ -7,13 +7,13 @@ final class Listener {
     private(set) var port: UInt16?
     private(set) var stopped = false
 
-    init(device: DeviceIdentity, loopbackOnly: Bool = false, port: UInt16 = Packet.port) throws {
+    init(device: DeviceIdentity, loopbackOnly: Bool = false, port: UInt16? = nil) throws {
         let parameters = try FommiTLS.parameters(device)
         if loopbackOnly {
             parameters.requiredInterfaceType = .loopback
-            parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+            parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port ?? 0)!)
         }
-        listener = try NWListener(using: parameters, on: loopbackOnly ? .any : NWEndpoint.Port(rawValue: port)!)
+        listener = try NWListener(using: parameters, on: loopbackOnly ? .any : NWEndpoint.Port(rawValue: port ?? Packet.port)!)
     }
 
     func start(status: @escaping @MainActor (Problem?) -> Void,

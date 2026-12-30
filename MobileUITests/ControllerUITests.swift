@@ -36,6 +36,24 @@ final class ControllerUITests: XCTestCase {
         _ = button("empty.scan")
         XCTAssertFalse(app.buttons["featured.connect.mini"].exists)
         capture("02-Empty")
+        button("empty.pair").tap()
+        _ = button("pairing.usb")
+        _ = button("pairing.account")
+        capture("02a-Mac-Pairing")
+        #if targetEnvironment(simulator)
+        for (choice, detail) in [
+            ("pairing.account", "This build needs shared Keychain signing. Use a USB cable or QR code instead."),
+            ("pairing.usb", "USB pairing needs a physical iPhone or iPad connected to the Mac.")
+        ] {
+            button(choice).tap()
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == %@", detail))
+                .firstMatch.waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["pairing.confirm"].exists)
+            button("pairing.back").tap()
+        }
+        #endif
+        button("pairing.done").tap()
+        _ = button("empty.pair")
         button("empty.add").tap()
         XCTAssertFalse(button("computer.save").isEnabled)
         let name = app.textFields["computer.name"]
@@ -59,6 +77,7 @@ final class ControllerUITests: XCTestCase {
         button("empty.demo").tap()
         let connect = button("featured.connect.mini")
         XCTAssertFalse(app.buttons["library.scan"].exists)
+        XCTAssertFalse(app.buttons["library.pair"].exists)
         XCTAssertTrue(app.staticTexts["demo.label"].firstMatch.waitForExistence(timeout: 5))
         capture("03-Recent")
         connect.tap()

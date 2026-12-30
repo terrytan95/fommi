@@ -30,6 +30,10 @@ If DNS lookup fails, compare the numeric address. For a refused port, check the 
 
 On an unlocked test computer with sharing off, show a code. Scan it in Fommi on a mobile device. Confirm only the verified record appears in All computers. Quit and reopen the mobile app. Confirm the saved name and pin are intact. Rescan with a new code, then repeat with a stale code. Confirm the nickname and picture settings stay with the original identity. Use separate codes to check cancellation on close, minimize, sleep and lock. Restoring the window must not restore a cancelled invitation. Record any acceptance of an old code as a failure. Do not include a readable code or personal device details in a report.
 
+On two signed devices, try **Apple Account** on the same account and network. Check that one active invitation pairs without a scan and that cancellation, an expired invitation, disabled sync, different accounts and mismatched certificate fingerprints leave the controller unpaired. Use dedicated test devices with these configurations. Repeat with two simultaneous invitations. Check that the controller waits for a single invitation. Never record the ticket or any account identifier.
+
+On one physical iPhone or iPad, try **USB cable** with sharing off and Wi-Fi disconnected. Check first use, a repeat attempt more than ten minutes after boot and an upgraded Mac. Verify the extra Mac confirmation when required, compare fingerprints and confirm on the controller. Try a charge-only cable, two USB devices, a Wi-Fi-only device, disconnect before confirmation and backgrounding the controller. None may create a pin. After success, reconnect the network and verify that connecting still requires consent. Repeat on both device families.
+
 ## Checks for each combination
 
 1. Verify both OS versions, Fommi build and the network case. Start with listening off. Cancel a request, reject an unmatched fingerprint and decline a share. None may produce a first frame or advance history.

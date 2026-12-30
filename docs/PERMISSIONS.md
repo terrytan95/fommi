@@ -4,14 +4,16 @@
 
 Controllers can connect without local capture or event-posting grants. Hosts select the role, use **Request access** or the matching system pane, then **Check again**. Fommi checks on entry and on activation. Pressing a button never proves permission.
 
-A request can return without a visible prompt. If the request returns false and preflight still cannot verify remote input, Fommi tries to open the matching Privacy & Security pane when active and free of an app-modal window. Screen capture keeps its own system prompt. An unresolved check shows instructions in the card, including a manual path when the settings link fails. A successful URL open does not identify the pane or authorize input.
+A request can return without a visible prompt. When neither access check succeeds and the request returns false, Fommi tries to open the matching Privacy & Security pane while active and free of an app-modal window. Screen capture keeps its own system prompt. An unresolved check shows instructions in the card, including a manual path when the settings link fails. A successful URL open does not identify the pane or authorize input.
 
 On macOS 27.3 or later, look under **System & App Protection Override**. Select the running Fommi app, or use the add button if offered. If you choose to allow specific apps, limit the selection to those you need. Return to Fommi and use **Check again**. Fommi leaves remote input unavailable if the event-posting check still fails. See [Apple’s permission guidance](https://support.apple.com/en-us/149699).
+
+If you already granted control and the page still shows **Input inactive**, select **Check again** and then **Restart and check again**. The same process can keep an earlier event-posting result. Fommi opens the running copy with the input review selected and exits the old process once the replacement launches. The action is available only while idle, with sharing off and no editor open. You can also quit and reopen the same bundle manually. If input stays inactive, check which apps the grant covers and use **Show Fommi in Finder** to verify the copy. A new [ad hoc build can have a different code identity](https://developer.apple.com/forums/thread/751658).
 
 | Capability | What the application verifies |
 | --- | --- |
 | Screen | CGPreflightScreenCaptureAccess gates listening. Sharing requires a local grant for the main display and successful ScreenCaptureKit capture. |
-| Input | CGPreflightPostEventAccess gates the control choice. A negative or unverifiable result leaves view-only access available when capture is authorized. Input Monitoring is separate and is never requested. |
+| Input | CGPreflightPostEventAccess gates the control choice. AXIsProcessTrusted only identifies Accessibility trust when event posting is inactive. That state still allows view-only access when capture is authorized. Input Monitoring is separate and is never requested. |
 | Network | A connection or listener is started only on a user action. The local network usage description is localized. Network.framework can report local network denial, DNS failure, refused port or missing route. A timeout gives no specific policy verdict. |
 | Other | No microphone, camera, Full Disk Access, global input tap or automatic system approval. |
 
@@ -31,6 +33,6 @@ iPhone and iPad can initiate sessions and have no host role. Backgrounding the c
 
 ## Pairing and sign-in
 
-Pairing needs only local network access on the desktop and access to the camera and local network on the scanning device. Open TCP 49272 only within an authorized path and while pairing. Never publish either port. The temporary ticket is sensitive. Protect it from screenshots and screen sharing. A saved computer must still be approved for each session.
+QR pairing uses local network access and the mobile camera. [Apple Account pairing](MOBILE.md#apple-account) uses a signed shared Keychain group and network access. USB pairing requires a data cable and any OS device trust decisions. No Fommi flow grants OS trust or changes account settings. Open TCP 49272 only within an authorized path and while pairing. Never publish either port. The temporary ticket is sensitive. Protect it from screenshots and screen sharing. A saved computer must still be approved for each session.
 
 [Mac login items](https://developer.apple.com/documentation/servicemanagement/smappservice/mainapp) and [Windows Run entries](https://learn.microsoft.com/en-us/windows/win32/setupapi/run-and-runonce-registry-keys) start the user application after sign-in. Neither setting supplies credentials. Use [Mac authentication](https://support.apple.com/en-us/102442) or [Windows sign-in](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-lockworkstation) to unlock. Mac screen sleep, user session deactivation and the supplemental lock signal revoke sharing. Windows lock and session disconnect notifications also cancel invitations. Verify each lock path on a dedicated device before relying on it.

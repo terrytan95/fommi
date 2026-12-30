@@ -21,7 +21,10 @@ For a smaller local build, run `./scripts/build-mac.sh --optimized`. Both config
 
 ## Pairing, appearance and picture settings
 
-- On Mac open **Settings → Pair a mobile device**. On Windows choose **Pair mobile**. In Fommi on iPhone or iPad select **Scan QR code**. The code expires after two minutes or one use. Scan only your own computer. Camera and local network access require your permission. Pairing saves the verified device under **All computers**. Sharing remains off.
+- On Mac open **Settings → Pair a mobile device** and choose a method. On iPhone or iPad choose **Pair with a Mac** in the empty library or the link menu. Keep both apps open. Pairing saves the Mac for later connections. It never turns on screen sharing.
+- **Apple Account** automatically redeems one active Mac invitation through iCloud Keychain. Use the same account, a reachable network and [matching development signatures](docs/MOBILE.md#apple-account). The default ad hoc Mac build and the Simulator show that signing is required.
+- **USB cable** works with one attached iPhone or iPad. Review any OS trust prompts yourself. If asked, choose **Allow once** on the Mac. Compare the Mac fingerprint on both screens before confirming on the mobile device. Future sessions still need a network.
+- For **QR code** choose that option on Mac. On Windows choose **Pair mobile**. In Fommi on iPhone or iPad select **Scan QR code**. The code expires after two minutes or one use. Scan only your own computer. Camera and local network access require your permission. Pairing saves the verified device under **All computers**. Sharing remains off.
 - Open **Edit computer** to set a nickname. Clear it to display the original name. A rescan of the same identity keeps favorites, history and picture settings.
 - **Language** supports the system language, English, 简体中文 and 繁體中文. Pick it in Fommi Settings on Apple devices or beside the pairing button on Windows. On Apple devices the system controls the language of OS permission prompts.
 - In Apple settings choose **Follow System**, **Light** or **Dark**. Demo changes disappear on exit. The light mark is 01 and the dark mark is 09. The running Mac Dock icon follows Fommi. The mobile Home Screen uses the system icon setting. Windows follows system app appearance.

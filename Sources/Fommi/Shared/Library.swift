@@ -105,6 +105,8 @@ struct Host {
 struct Library: Codable, Equatable {
     var roles = Roles()
     var finishedSetup = false
+    // Missing on older installations, whose previous host pairings are unknown.
+    var pairedMobile: Bool? = false
     var defaults = Picture()
     var computers = [Computer]()
     var favorites = [UUID]()

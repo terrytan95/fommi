@@ -2,6 +2,14 @@
 
 These local results apply to the attended-session branch. [Hardware checklist](DEVICE-CHECKS.md) · [Eight combinations](ROADMAP.md). The earlier sections below document the original interface build.
 
+## Additional Mac pairing methods
+
+Local checks used temporary identities, an in-memory invitation exchange, and a disposable Unix socket that implements two USB multiplexer responses. They exercised the actual TLS protocol, matching and mismatched certificates, confirmation, ambiguity, cancellation, disconnected and premature replies, expiry, upgrade history and Demo isolation. Switching the device filter to Wi-Fi caused the intended regression test to fail. The restored filter passed. Native Mac checks covered the picker in light and dark appearances, signing guidance and the USB confirmation screen. An unsigned build cannot verify iCloud sync. Development signing, device trust, a physical cable and a real shared account still require the [hardware checks](DEVICE-CHECKS.md#invitation-checks).
+
+## Remote input refresh
+
+On macOS 27.3.1 the existing process continued to display an unverified result after an input grant and a manual check. Reopening the identical ad hoc build and returning to the same setup step showed **Preflight passed** without a new request. The regression test fails on the previous settings fallback. It now verifies that detected trust stops the repeat prompt, inactive input cannot grant control, and a confirmed preflight clears the inactive state. Resume checks cover onboarding, Settings, Demo and busy workspaces. A positive preflight alone does not demonstrate actual remote input delivery.
+
 ## Mac permission feedback and menu material
 
 The original request action discarded the system response and could leave the same unverified label on screen. A regression test replayed this outcome without making a system request. It also checks that a positive response alone cannot approve access, that an unavailable settings destination offers instructions and that Demo and controller-only workspaces perform no permission requests.

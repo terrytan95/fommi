@@ -5,7 +5,7 @@ import Foundation
 struct Packet: Codable, Sendable {
     enum Kind: String, Codable {
         case hello, offer, grant, pull, frame, input, unsupported, end, denied, captureFailed, busy
-        case pair, paired
+        case pair, paired, cableOffer
     }
     static let port: UInt16 = 49271
     static let maxHeader = 8192
@@ -18,6 +18,7 @@ struct Packet: Codable, Sendable {
     var size: Int?
     var profile: String?
     var ticket: Data?
+    var cable: CableOffer?
 
     // Compact profile keeps the offer within 8 KiB and readable by older controllers.
     static func offer(_ capabilities: PictureCapabilities) -> Packet {
