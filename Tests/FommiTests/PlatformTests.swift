@@ -104,3 +104,59 @@ import Testing
     model.language = .system
     #expect(Workspace(storage: defaults).language == .system)
 }
+
+@MainActor @Test func unconfirmedPermissionRequestAlwaysShowsANextStep() throws {
+    let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+    let model = Workspace(storage: defaults)
+    defer { defaults.removeObject(forKey: Workspace.storageKey) }
+    model.library.roles.host = true
+    var requested: [Capability] = []
+    var opened: [Capability] = []
+    var response = false
+    var access = Access.unknown
+    func ask(_ capability: Capability) -> MacPermissions.Feedback? {
+        model.requestAccess(capability, prompt: { requested.append($0); return response },
+                            check: { _ in access }, fallback: { opened.append($0); return .settings })
+    }
+
+    #expect(ask(.input) == .settings)
+    #expect(requested == [.input] && opened == [.input])
+    #expect(model.host.permissions[.input] == .unknown && !model.host.accepting)
+    #expect(MacPermissions.settingsURL(.input)?.query == "Privacy_Accessibility")
+    #expect(MacPermissions.settingsURL(.screen)?.query == "Privacy_ScreenCapture")
+    #expect(MacPermissions.settingsURL(.monitor) == nil)
+    #expect(MacPermissions.settingsURL(.localNetwork) == nil)
+
+    response = true
+    #expect(ask(.screen) == .verify)
+    #expect(model.host.permissions[.screen] == .unknown && opened == [.input])
+    access = .available
+    #expect(ask(.screen) == nil)
+    #expect(model.host.permissions[.screen] == .available)
+    #expect(!model.host.accepting && opened == [.input])
+    response = false
+    #expect(ask(.input) == nil)
+    #expect(model.host.permissions[.input] == .available && opened == [.input])
+    let failed = model.requestAccess(.screen, prompt: { _ in false }, check: { _ in .unknown },
+                                     fallback: { _ in .manual })
+    #expect(failed == .manual && model.host.permissions[.screen] == .unknown)
+    #expect(!model.host.accepting && model.host.guests.isEmpty)
+}
+
+@MainActor @Test func demoAndControllerCannotTriggerPermissionUI() throws {
+    let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+    let model = Workspace(storage: defaults)
+    let demo = Workspace(demoAt: .now)
+    demo.library.roles.host = true
+    var calls = 0
+    for instance in [model, demo] {
+        for capability in [Capability.screen, .input, .monitor, .localNetwork] {
+            let result = instance.requestAccess(capability, prompt: { _ in calls += 1; return false },
+                                                check: { _ in calls += 1; return .unknown },
+                                                fallback: { _ in calls += 1; return .settings })
+            #expect(result == nil)
+        }
+        #expect(instance.host.permissions.isEmpty)
+    }
+    #expect(calls == 0)
+}

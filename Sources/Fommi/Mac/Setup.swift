@@ -127,7 +127,7 @@ struct RolePicker: View {
 struct PermissionCard: View {
     let model: Workspace
     let capability: Capability
-    @State private var navigationFailed = false
+    @State private var feedback: MacPermissions.Feedback?
 
     var body: some View {
         let result = model.host.permissions[capability] ?? .unchecked
@@ -154,24 +154,35 @@ struct PermissionCard: View {
             }.padding(.vertical, 4)
             Text(MacPermissions.path(capability)).font(.callout.weight(.medium))
                 .multilineTextAlignment(.center).textSelection(.enabled)
-            Text(L("Select the matching app if listed. Confirm the path before granting access to a development build."))
+            Text(capability == .input
+                 ? L("If macOS asks which apps to control, choose only the ones you need.")
+                 : L("Select the matching app if listed. Confirm the path before granting access to a development build."))
                 .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .frame(maxWidth: 590).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 14) {
                 Button(L("Open System Settings")) {
-                    navigationFailed = !MacPermissions.open(capability)
+                    feedback = MacPermissions.open(capability)
                 }.buttonStyle(PrimaryButton())
                 if result != .available {
                     Button(L("Request access")) {
-                        if capability == .screen { _ = CGRequestScreenCaptureAccess() }
-                        if capability == .input { _ = CGRequestPostEventAccess() }
-                        model.recheck(capability)
-                    }.buttonStyle(.glass).controlSize(.large)
+                        feedback = model.requestAccess(capability)
+                    }
+                    .buttonStyle(.glass).controlSize(.large)
+                    .accessibilityIdentifier("permission.request")
                 }
-                Button(L("Check again")) { model.recheck(capability) }.buttonStyle(.glass).controlSize(.large)
+                Button(L("Check again")) {
+                    model.recheck(capability)
+                    feedback = model.host.permissions[capability] == .available ? nil : .verify
+                }.buttonStyle(.glass).controlSize(.large)
             }.disabled(model.demo)
-            if navigationFailed {
-                Text(L("Open System Settings manually and follow the path above.")).foregroundStyle(.secondary)
+            if let feedback {
+                Label(feedback.message, systemImage: feedback == .settings ? "gearshape" : "info.circle")
+                    .font(.callout.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .frame(maxWidth: 560)
+                    .background(Color.mintLeaf.opacity(0.15), in: .rect(cornerRadius: 12))
+                    .accessibilityIdentifier("permission.feedback")
             }
             HStack(spacing: 14) {
                 Button(L("Show Fommi in Finder")) {
@@ -186,7 +197,13 @@ struct PermissionCard: View {
                     L("Preflight cannot verify every app, display or future session."))
                 .font(.caption).foregroundStyle(.secondary)
         }
-        .task(id: capability) { model.recheck(capability) }
+        .task(id: capability) {
+            feedback = nil
+            model.recheck(capability)
+        }
+        .onChange(of: result) { _, access in
+            if access == .available { feedback = nil }
+        }
     }
 
     private var guide: some View {

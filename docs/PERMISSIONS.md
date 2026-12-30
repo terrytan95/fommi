@@ -4,6 +4,10 @@
 
 Controllers can connect without local capture or event-posting grants. Hosts select the role, use **Request access** or the matching system pane, then **Check again**. Fommi checks on entry and on activation. Pressing a button never proves permission.
 
+A request can return without a visible prompt. If the request returns false and preflight still cannot verify remote input, Fommi tries to open the matching Privacy & Security pane when active and free of an app-modal window. Screen capture keeps its own system prompt. An unresolved check shows instructions in the card, including a manual path when the settings link fails. A successful URL open does not identify the pane or authorize input.
+
+On macOS 27.3 or later, look under **System & App Protection Override**. Select the running Fommi app, or use the add button if offered. If you choose to allow specific apps, limit the selection to those you need. Return to Fommi and use **Check again**. Fommi leaves remote input unavailable if the event-posting check still fails. See [Apple’s permission guidance](https://support.apple.com/en-us/149699).
+
 | Capability | What the application verifies |
 | --- | --- |
 | Screen | CGPreflightScreenCaptureAccess gates listening. Sharing requires a local grant for the main display and successful ScreenCaptureKit capture. |

@@ -172,6 +172,9 @@
 "Remote input lets a trusted device use the keyboard and mouse on this Mac." = "Remote input lets a trusted device use the keyboard and mouse on this Mac.";
 "Remove favorite" = "Remove favorite";
 "Request access" = "Request access";
+"In System Settings, select Fommi or use + to add it. Return here and click Check again." = "In System Settings, select Fommi or use + to add it. Return here and click Check again.";
+"Access is still unverified. If no prompt appears, open System Settings and select Fommi." = "Access is still unverified. If no prompt appears, open System Settings and select Fommi.";
+"If macOS asks which apps to control, choose only the ones you need." = "If macOS asks which apps to control, choose only the ones you need.";
 "Resolution" = "Resolution";
 "Resolution controls the transmitted picture. The remote display mode and local zoom stay unchanged." = "Resolution controls the transmitted picture. The remote display mode and local zoom stay unchanged.";
 "Resume demo" = "Resume demo";

@@ -1,6 +1,22 @@
+import AppKit
 import SwiftUI
 
+// Keep the material active when the status item opens over another app.
+private struct PopoverGlass: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let glass = NSVisualEffectView()
+        glass.material = .popover
+        glass.blendingMode = .behindWindow
+        glass.state = .active
+        return glass
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+}
+
 struct QuickPanel: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var scheme
     @Bindable var model: Workspace
     let app: FommiApp
 
@@ -26,7 +42,21 @@ struct QuickPanel: View {
         }
         .font(.system(size: 14))
         .padding(18).frame(width: 348).fixedSize(horizontal: false, vertical: true)
-        .background(Mist())
+        .background {
+            if reduceTransparency {
+                Color(nsColor: NSColor.windowBackgroundColor.withAlphaComponent(1)).ignoresSafeArea()
+            } else {
+                PopoverGlass()
+                    .overlay {
+                        // Keep secondary labels legible even over a bright window in dark mode.
+                        LinearGradient(colors: scheme == .dark
+                            ? [Color.ink.opacity(0.54), .black.opacity(0.43)]
+                            : [Color.mintLeaf.opacity(0.10), .white.opacity(0.22), .clear],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing)
+                    }
+                    .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
         .buttonStyle(.plain)
     }
 
