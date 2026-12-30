@@ -7,7 +7,7 @@ struct LoginItem: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Toggle(L("Open Fommi at login"), isOn: Binding(get: { status == .enabled }, set: change))
+            Toggle(L("Open Fommi at login"), isOn: Binding(get: { status == .enabled }, set: { change($0) }))
                 .toggleStyle(.switch)
                 .disabled(status == .requiresApproval)
             if status == .requiresApproval {

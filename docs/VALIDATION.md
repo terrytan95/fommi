@@ -4,6 +4,8 @@ These local results apply to the attended-session branch. [Hardware checklist](D
 
 ## Build 3
 
+[The first Mac CI build](https://github.com/terrytan95/fommi/actions/runs/52658804568) hit the same Swift 6.3.3 IR generation crash as the earlier picture setter. Pass an explicit closure when binding the login toggle to an actor-isolated method. The 6.4.2 local build did not expose this compiler defect.
+
 - A clean Mac build and ad hoc signature verification passed. All 38 Swift checks passed with the Go peer enabled. Go race checks passed. Both Windows variants passed cross-compilation, vet, native test compilation and binary resource inspection. Native Windows execution remains a separate check.
 - Apple Vision decoded QR images produced by Core Image and the Windows Go package. The Apple controller redeemed each invitation against an ephemeral TLS peer on loopback. Tests cover expiry, private address limits, identity mismatch, replay against a new ticket, cancellation, repeat pairing, local nickname persistence and absence of an active session. Tests use memory-only certificate stores and generated images.
 - All 476 fixed picture combinations round-tripped with v1-compatible storage. Swift requested 120, 144 and 165 fps ceilings from the Go host. Go requested 144 from Swift. Both hosts returned synthetic images with the requested caps. These tests measure protocol behavior. Sustained display frame rates remain unknown.
