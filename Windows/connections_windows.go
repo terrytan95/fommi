@@ -277,17 +277,23 @@ func (a *application) disconnect() {
 	a.refresh()
 }
 
+func (a *application) stopListening() {
+	if a.listener != nil {
+		a.listener.Close()
+		a.listener = nil
+	}
+	if a.inbound != nil && !a.inbound.approved {
+		a.stopGuest()
+	}
+	a.refresh()
+}
+
 func (a *application) toggleHost() {
 	if !a.sessionWatch || a.pairing != nil {
 		return
 	}
 	if a.listener != nil {
-		a.listener.Close()
-		a.listener = nil
-		if a.inbound != nil && !a.inbound.approved {
-			a.stopGuest()
-		}
-		a.refresh()
+		a.stopListening()
 		return
 	}
 	if !a.ask("Fommi", tr("Listen on TCP 49271? Trusted devices can reconnect without approval. Stopping new requests keeps the current guest connected.")) {
@@ -360,7 +366,7 @@ func (a *application) handleGuest(socket net.Conn) {
 			case out := <-answer:
 				return out
 			}
-		}, access, func(request context.Context, peer session.Comparison, enroll bool) bool {
+		}, access, func(request context.Context, peer session.Comparison, action session.TrustAction) bool {
 			allowed := false
 			return a.onUI(request, func() {
 				valid := func() bool {
@@ -370,15 +376,26 @@ func (a *application) handleGuest(socket net.Conn) {
 					return
 				}
 				known := slices.Contains(a.db.Trusted, peer)
-				if enroll {
+				switch action {
+				case session.AskTrust:
 					if !a.ask(tr("Trust this device?"), tr("This device can see and control the screen without asking again while sharing is on. Revoke access in Trusted devices.")+"\n\n"+comparisonText(peer)) || !valid() {
+						return
+					}
+					allowed = true
+					return
+				case session.SaveTrust:
+					if guest.compare != peer {
 						return
 					}
 					if !known && a.db.replaceTrust(append(slices.Clone(a.db.Trusted), peer)) != nil {
 						a.hwnd.MessageBox(tr("Could not save trust settings."), "Fommi", co.MB_OK|co.MB_ICONERROR)
 						return
 					}
-				} else if !known {
+				case session.CheckTrust:
+					if !known {
+						return
+					}
+				default:
 					return
 				}
 				guest.compare = peer

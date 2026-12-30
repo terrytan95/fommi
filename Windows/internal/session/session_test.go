@@ -342,7 +342,7 @@ func TestTrustRequiresCodeApprovalAndExactIdentities(t *testing.T) {
 	}
 	pin := host.Fingerprint()
 	var saved Comparison
-	for _, step := range []string{"deny", "approve", "stranger", "return", "revoke"} {
+	for _, step := range []string{"deny", "cancel", "approve", "stranger", "return", "revoke"} {
 		t.Run(step, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -358,7 +358,10 @@ func TestTrustRequiresCodeApprovalAndExactIdentities(t *testing.T) {
 			if step == "stranger" {
 				client = stranger
 			}
-			byCode := step == "deny" || step == "approve"
+			viewer, leave := context.WithCancel(ctx)
+			defer leave()
+			left := make(chan struct{})
+			byCode := step == "deny" || step == "approve" || step == "cancel"
 			pass := step == "approve" || step == "return"
 			screen := &fixture{}
 			done := make(chan error, 1)
@@ -375,14 +378,34 @@ func TestTrustRequiresCodeApprovalAndExactIdentities(t *testing.T) {
 					return Decline
 				}, func(_ context.Context, _ Comparison, enroll bool) (string, func() bool) {
 					return "003456", func() bool { return byCode && enroll }
-				}, func(_ context.Context, peer Comparison, enroll bool) bool {
-					if enroll != byCode || screen.begin {
-						t.Error("unexpected trust scope")
-					}
-					if enroll && step == "approve" {
+				}, func(_ context.Context, peer Comparison, action TrustAction) bool {
+					switch action {
+					case CheckTrust:
+						if byCode || screen.begin {
+							t.Error("unexpected lookup")
+						}
+						return saved == peer
+					case AskTrust:
+						if !byCode || screen.begin {
+							t.Error("unexpected prompt")
+						}
+						if step == "cancel" {
+							leave()
+							select {
+							case <-left:
+							case <-ctx.Done():
+								t.Error("controller did not close")
+							}
+						}
+						return step != "deny"
+					case SaveTrust:
+						if step != "approve" || screen.captured {
+							t.Error("unexpected write")
+						}
 						saved = peer
+						return true
 					}
-					return saved == peer
+					return false
 				}, screen)
 			}()
 			frames := 0
@@ -400,15 +423,16 @@ func TestTrustRequiresCodeApprovalAndExactIdentities(t *testing.T) {
 			}}
 			port := fmt.Sprint(listener.Addr().(*net.TCPAddr).Port)
 			if byCode {
-				err = c.ConnectWithCode(ctx, "127.0.0.1", port, client, &pin, "003456")
+				err = c.ConnectWithCode(viewer, "127.0.0.1", port, client, &pin, "003456")
 			} else {
 				err = c.Connect(ctx, []string{"127.0.0.1"}, port, client, &pin)
 			}
+			close(left)
 			result := <-done
-			if (frames > 0) != pass || screen.begin != pass || screen.captured != pass {
+			if (frames > 0) != pass || (step != "cancel" && screen.begin != pass) || screen.captured != pass {
 				t.Fatalf("wrong access: %v / %v", err, result)
 			}
-			if step == "deny" && saved != (Comparison{}) {
+			if (step == "deny" || step == "cancel") && saved != (Comparison{}) {
 				t.Fatal("saved after refusal")
 			}
 		})

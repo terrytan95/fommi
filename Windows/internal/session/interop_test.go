@@ -88,8 +88,8 @@ func TestApplePeer(t *testing.T) {
 				return Decline
 			}
 			return Control
-		}, access, func(_ context.Context, peer Comparison, enroll bool) bool {
-			return trust && enroll && peer.Controller == expected
+		}, access, func(_ context.Context, peer Comparison, action TrustAction) bool {
+			return trust && action != CheckTrust && peer.Controller == expected
 		}, screen)
 		if !screen.closed || !screen.captured {
 			t.Fatalf("server %v", err)

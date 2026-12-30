@@ -538,9 +538,7 @@ func (a *application) manageTrust() {
 			return true
 		})
 		if a.db.replaceTrust(next) != nil {
-			if a.listener != nil {
-				a.toggleHost()
-			}
+			a.stopListening()
 			w.Hwnd().MessageBox(tr("Could not save trust settings."), "Fommi", co.MB_OK|co.MB_ICONERROR)
 		}
 		refresh()

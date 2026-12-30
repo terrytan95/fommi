@@ -35,8 +35,15 @@ func ServeWithCode(ctx context.Context, socket net.Conn, id Identity,
 	return ServeWithTrust(ctx, socket, id, approve, access, nil, desktop)
 }
 
-// TrustPolicy checks an existing binding or asks the local user to enroll a verified code peer.
-type TrustPolicy func(ctx context.Context, peer Comparison, enroll bool) bool
+type TrustAction uint8
+
+const (
+	CheckTrust TrustAction = iota
+	AskTrust
+	SaveTrust
+)
+
+type TrustPolicy func(ctx context.Context, peer Comparison, action TrustAction) bool
 
 func ServeWithTrust(ctx context.Context, socket net.Conn, id Identity,
 	approve func(context.Context, Comparison) Grant, access CodeAccess, trust TrustPolicy, desktop Desktop) error {
@@ -100,7 +107,7 @@ func ServeWithTrust(ctx context.Context, socket net.Conn, id Identity,
 	if byCode && !h.Trust {
 		until = time.Now().Add(5 * time.Second)
 	}
-	returning := !byCode && h.Trust && trust != nil && trust(ctx, comparison, false)
+	returning := !byCode && h.Trust && trust != nil && trust(ctx, comparison, CheckTrust)
 	conn.SetDeadline(until)
 	if err = send(conn, packet{Type: "offer", Choices: basicModes, Profile: "jpeg-2", Trust: returning}, nil); err != nil {
 		return err
@@ -108,7 +115,7 @@ func ServeWithTrust(ctx context.Context, socket net.Conn, id Identity,
 	request, stop := context.WithDeadline(ctx, until)
 	grant := Control
 	if byCode && h.Trust {
-		if !trust(request, comparison, true) {
+		if !trust(request, comparison, AskTrust) {
 			grant = Decline
 		}
 	} else if !byCode && !returning {
@@ -177,6 +184,12 @@ func ServeWithTrust(ctx context.Context, socket net.Conn, id Identity,
 					return err
 				}
 				continue
+			}
+			// A controller can leave while the owner is reading the prompt.
+			// Require a live first request on the same stream before saving.
+			if last.IsZero() && byCode && h.Trust && !trust(ctx, comparison, SaveTrust) {
+				send(conn, packet{Type: "denied"}, nil)
+				return ErrDenied
 			}
 			if pause := time.Until(last.Add(time.Second / time.Duration(setting.Rate))); pause > 0 {
 				select {
