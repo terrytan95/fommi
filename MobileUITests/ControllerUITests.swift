@@ -1,6 +1,39 @@
 import XCTest
 
 final class ControllerUITests: XCTestCase {
+    #if targetEnvironment(simulator)
+    @MainActor
+    func testPairingSheetWithoutAddress() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        for language in ["en", "zh-Hans", "zh-Hant"] {
+            app.launchArguments = ["-AppleLanguages", "(\(language))", "-Fommi.language", language,
+                                   "-Fommi.appearance", "light"]
+            app.launch()
+            defer { app.terminate() }
+            if app.buttons["welcome.continue"].exists { app.buttons["welcome.continue"].tap() }
+            let add = app.buttons["library.add"].firstMatch
+            XCTAssertTrue(add.waitForExistence(timeout: 5))
+            add.tap()
+            let code = app.buttons["computer.code"].firstMatch
+            XCTAssertTrue(code.waitForExistence(timeout: 4))
+            code.tap()
+            let field = app.textFields["code.digits"]
+            XCTAssertTrue(field.waitForExistence(timeout: 4))
+            XCTAssertTrue(field.placeholderValue?.isEmpty ?? true)
+            XCTAssertTrue(app.buttons["code.scan"].isHittable)
+            XCTAssertFalse(app.buttons["code.continue"].isEnabled)
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "Empty-" + language
+            screenshot.lifetime = .keepAlways
+            self.add(screenshot)
+            if !app.buttons["code.back"].isHittable { app.swipeUp() }
+            app.buttons["code.back"].tap()
+            XCTAssertTrue(app.buttons["computer.code"].waitForExistence(timeout: 4))
+        }
+    }
+    #endif
+
     @MainActor
     func testQuickAddAndCodeEntry() throws {
         continueAfterFailure = false
@@ -42,11 +75,14 @@ final class ControllerUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 4))
         XCTAssertFalse(app.buttons["code.continue"].isEnabled)
         capture("Six-Digits")
+        XCTAssertTrue(field.placeholderValue?.isEmpty ?? true, "The field placeholder must not cover the six slots.")
         field.tap()
         field.typeText("00345")
         XCTAssertFalse(app.buttons["code.continue"].isEnabled)
         field.typeText("6")
         XCTAssertTrue(app.buttons["code.continue"].isEnabled)
+        XCTAssertTrue(app.buttons["code.continue"].isHittable)
+        capture("Six-Digits-Filled")
         field.typeText(XCUIKeyboardKey.delete.rawValue)
         XCTAssertFalse(app.buttons["code.continue"].isEnabled)
         if !app.buttons["code.cancel"].isHittable { app.swipeDown() }
