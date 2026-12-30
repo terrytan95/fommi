@@ -20,6 +20,8 @@ struct Packet: Codable, Sendable {
     var profile: String?
     var ticket: Data?
     var trust: Bool?
+    var acceptsDeviceName: Bool?
+    var deviceName: String?
     var cable: CableOffer?
     var desktopOptions: DesktopOptions?
     var editingText: Bool?
@@ -69,6 +71,8 @@ struct Packet: Codable, Sendable {
     }
 
     private var validSize: Bool {
+        if let acceptsDeviceName, !acceptsDeviceName || type != .codeReply || trust != true { return false }
+        if let deviceName, type != .codeProof || !PairDigits.validName(deviceName) { return false }
         if let trust, !trust || ![Kind.codeStart, .codeReply, .hello, .offer].contains(type) { return false }
         if type == .codeStart || type == .codeReply || type == .codeProof {
             return (1...1024).contains(ticket?.count ?? 0) && (type == .codeStart || video == nil)

@@ -7,6 +7,7 @@ struct Comparison: Identifiable {
     let host: Fingerprint
     let controller: Fingerprint
     var requestingTrust = false
+    var deviceName: String?
 }
 
 extension Workspace {

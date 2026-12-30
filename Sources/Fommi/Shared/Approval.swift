@@ -14,20 +14,34 @@ struct PairingCard: View {
 
     var body: some View {
         if let request {
+            let name = incoming && request.requestingTrust ? request.deviceName : nil
             VStack(alignment: .leading, spacing: 15) {
                 HStack(spacing: 12) {
                     Mascot(size: 42)
                     Text(request.requestingTrust ? L("Trust this device?") : incoming ? L("Share the main display?") : L("Verify both devices"))
                         .font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 }
-                Text(L("Compare both rows on the two devices. Cancel if any group differs."))
-                    .fixedSize(horizontal: false, vertical: true)
-                VStack(alignment: .leading, spacing: 12) {
-                    fingerprint(L("Host"), request.host)
-                    Divider()
-                    fingerprint(L("Controller"), request.controller)
+                if let name {
+                    HStack(spacing: 12) {
+                        Image(systemName: "laptopcomputer.and.iphone")
+                            .font(.title2).foregroundStyle(.tint).accessibilityHidden(true)
+                        Text(verbatim: name)
+                            .font(.system(.title3, design: .rounded, weight: .semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("trust.deviceName")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(16).background(Color.mintLeaf.opacity(0.12), in: .rect(cornerRadius: 16))
+                } else {
+                    Text(L("Compare both rows on the two devices. Cancel if any group differs."))
+                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 12) {
+                        fingerprint(L("Host"), request.host)
+                        Divider()
+                        fingerprint(L("Controller"), request.controller)
+                    }
+                    .padding().background(Color.mintLeaf.opacity(0.12), in: .rect(cornerRadius: 16))
                 }
-                .padding().background(Color.mintLeaf.opacity(0.12), in: .rect(cornerRadius: 16))
                 if request.requestingTrust {
                     Text(L("This device can see and control the screen without asking again while sharing is on. Revoke access in Trusted devices."))
                         .fixedSize(horizontal: false, vertical: true)
@@ -37,10 +51,12 @@ struct PairingCard: View {
                 } else if let address = model.endpoint {
                     Label(address, systemImage: "network").font(.callout).lineLimit(2)
                 }
-                Toggle(L("Both fingerprints match"), isOn: Binding(
-                    get: { matchedID == request.id },
-                    set: { matchedID = $0 ? request.id : nil }
-                ))
+                if name == nil {
+                    Toggle(L("Both fingerprints match"), isOn: Binding(
+                        get: { matchedID == request.id },
+                        set: { matchedID = $0 ? request.id : nil }
+                    ))
+                }
                 #if os(macOS)
                 if incoming {
                     HStack {
@@ -49,8 +65,15 @@ struct PairingCard: View {
                         if !request.requestingTrust {
                             Button(L("View only")) { answer(request, false) }.disabled(matchedID != request.id)
                         }
-                        Button(request.requestingTrust ? L("Trust and allow control") : L("Allow control")) { answer(request, true) }
-                            .disabled(matchedID != request.id || model.host.permissions[.input] != .available)
+                        if name != nil {
+                            Button(L("Trust and allow control")) { answer(request, true) }
+                                .buttonStyle(PrimaryButton())
+                                .disabled(model.host.permissions[.input] != .available)
+                                .accessibilityIdentifier("trust.allow")
+                        } else {
+                            Button(request.requestingTrust ? L("Trust and allow control") : L("Allow control")) { answer(request, true) }
+                                .disabled(matchedID != request.id || model.host.permissions[.input] != .available)
+                        }
                     }
                 } else { controllerButtons(request) }
                 #else

@@ -88,7 +88,10 @@ func TestApplePeer(t *testing.T) {
 				return Decline
 			}
 			return Control
-		}, access, func(_ context.Context, peer Comparison, action TrustAction) bool {
+		}, access, func(_ context.Context, peer Comparison, action TrustAction, name string) bool {
+			if action == AskTrust && !validDeviceName(name) {
+				t.Error("missing Apple device name")
+			}
 			return trust && action != CheckTrust && peer.Controller == expected
 		}, screen)
 		if !screen.closed || !screen.captured {
@@ -106,7 +109,7 @@ func TestApplePeer(t *testing.T) {
 			t.Fatal("availability from Swift host", err)
 		}
 		frames := 0
-		c := &Controller{RequestTrust: trust, Approve: func(_ context.Context, c Comparison, _ string) bool { return c.Host == expected }}
+		c := &Controller{RequestTrust: trust, DeviceName: "Studio PC", Approve: func(_ context.Context, c Comparison, _ string) bool { return c.Host == expected }}
 		c.SetPicture(Picture{"hd", 15})
 		c.Display = func(f Frame) {
 			frames++

@@ -22,7 +22,7 @@ import Testing
         let add = ComputerEditor(model: model, computer: nil)
         let enter = CodeEntry(model: model, initial: "studio-mac.local", back: {}).frame(width: 610)
         let show = ShowControlCode(model: model).frame(width: 418)
-        let approval = PairingCard(model: model, incoming: true).frame(width: 510)
+        let approval = PairingCard(model: model, incoming: true).frame(width: 418)
         for sheet in [AnyView(add), AnyView(enter), AnyView(show), AnyView(approval)] {
             let root = NSHostingView(rootView: sheet.padding(26).background(Mist()).environment(\.colorScheme, scheme))
             window.contentView = root
@@ -30,6 +30,15 @@ import Testing
             #expect((450...680).contains(size.width))
             #expect((220...570).contains(size.height))
         }
+    }
+    model.host.permissions[.input] = .available
+    for name in ["Studio Mac", String(repeating: "电", count: 32)] {
+        model.incoming = Comparison(host: local, controller: controller, requestingTrust: true, deviceName: name)
+        let card = PairingCard(model: model, incoming: true).padding(26).frame(width: 470)
+        let view = NSHostingView(rootView: card)
+        window.contentView = view
+        let size = view.fittingSize
+        #expect(size.width == 470 && size.height < 410)
     }
     window.contentView = nil
     #expect(model.session.target == nil && model.controlCode == nil && !window.isVisible)

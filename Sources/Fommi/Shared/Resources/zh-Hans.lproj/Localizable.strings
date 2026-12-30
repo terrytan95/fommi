@@ -519,3 +519,4 @@
 "Add a LAN or Tailscale address, or enter a six-digit pairing code." = "添加局域网或 Tailscale 地址，或输入六位配对码。";
 "Pair with your Mac, scan a QR code or enter an address or pairing code." = "与 Mac 配对、扫描二维码，或输入地址或配对码。";
 "Pairing saves the computer. Only trusted devices can reconnect without approval." = "配对后会保存电脑。只有受信任的设备才能免确认重连。";
+"Waiting for approval on the computer…" = "等待电脑端确认…";

@@ -43,7 +43,7 @@ const (
 	SaveTrust
 )
 
-type TrustPolicy func(ctx context.Context, peer Comparison, action TrustAction) bool
+type TrustPolicy func(ctx context.Context, peer Comparison, action TrustAction, deviceName string) bool
 
 func ServeWithTrust(ctx context.Context, socket net.Conn, id Identity,
 	approve func(context.Context, Comparison) Grant, access CodeAccess, trust TrustPolicy, desktop Desktop) error {
@@ -91,12 +91,13 @@ func ServeWithTrust(ctx context.Context, socket net.Conn, id Identity,
 		}
 		return send(conn, packet{Type: "availabilityReply", Control: &canRequest}, nil)
 	}
+	var deviceName string
 	byCode := h.Type == "codeStart"
 	if byCode {
 		if h.Trust && trust == nil {
 			return ErrDenied
 		}
-		if err := verifyCode(ctx, conn, comparison, h, access); err != nil {
+		if deviceName, err = verifyCode(ctx, conn, comparison, h, access); err != nil {
 			send(conn, packet{Type: "denied"}, nil)
 			return ErrDenied
 		}
@@ -107,7 +108,7 @@ func ServeWithTrust(ctx context.Context, socket net.Conn, id Identity,
 	if byCode && !h.Trust {
 		until = time.Now().Add(5 * time.Second)
 	}
-	returning := !byCode && h.Trust && trust != nil && trust(ctx, comparison, CheckTrust)
+	returning := !byCode && h.Trust && trust != nil && trust(ctx, comparison, CheckTrust, "")
 	conn.SetDeadline(until)
 	if err = send(conn, packet{Type: "offer", Choices: basicModes, Profile: "jpeg-2", Trust: returning}, nil); err != nil {
 		return err
@@ -115,7 +116,7 @@ func ServeWithTrust(ctx context.Context, socket net.Conn, id Identity,
 	request, stop := context.WithDeadline(ctx, until)
 	grant := Control
 	if byCode && h.Trust {
-		if !trust(request, comparison, AskTrust) {
+		if !trust(request, comparison, AskTrust, deviceName) {
 			grant = Decline
 		}
 	} else if !byCode && !returning {
@@ -187,7 +188,7 @@ func ServeWithTrust(ctx context.Context, socket net.Conn, id Identity,
 			}
 			// A controller can leave while the owner is reading the prompt.
 			// Require a live first request on the same stream before saving.
-			if last.IsZero() && byCode && h.Trust && !trust(ctx, comparison, SaveTrust) {
+			if last.IsZero() && byCode && h.Trust && !trust(ctx, comparison, SaveTrust, "") {
 				send(conn, packet{Type: "denied"}, nil)
 				return ErrDenied
 			}

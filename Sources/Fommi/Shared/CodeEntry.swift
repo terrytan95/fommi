@@ -246,9 +246,15 @@ struct CodeEntry: View {
             #endif
             if let challenge = model.trustChallenge {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(L("Compare both fingerprints and approve on the computer.")).font(.callout.bold())
-                    Text(L("Host") + "  " + challenge.host.display)
-                    Text(L("Controller") + "  " + challenge.controller.display)
+                    if let name = challenge.deviceName {
+                        Label(L("Waiting for approval on the computer…"), systemImage: "clock")
+                            .font(.callout.weight(.medium))
+                        Text(verbatim: name).font(.body).foregroundStyle(.secondary)
+                    } else {
+                        Text(L("Compare both fingerprints and approve on the computer.")).font(.callout.bold())
+                        Text(L("Host") + "  " + challenge.host.display)
+                        Text(L("Controller") + "  " + challenge.controller.display)
+                    }
                 }
                 .font(.footnote.monospaced()).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("code.approval")

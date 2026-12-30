@@ -26,7 +26,9 @@ type Frame struct {
 // Each attempt gets a fresh controller. Its callbacks must not render or store
 // results after the surrounding attempt is cancelled.
 type Controller struct {
-	RequestTrust bool
+	RequestTrust    bool
+	DeviceName      string
+	WaitingForTrust func(Comparison, string)
 	// A short-lived status result constrains this attempt but never replaces a saved pin.
 	Expected      *Fingerprint
 	CheckCodePeer func(Fingerprint) error
@@ -160,7 +162,7 @@ func (c *Controller) exchange(parent context.Context, conn *tls.Conn, address st
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err = authenticateHost(conn, compare, code, c.RequestTrust); err != nil {
+		if err = c.authenticateHost(conn, compare, code); err != nil {
 			return err
 		}
 	} else if err = send(conn, packet{Type: "hello", Trust: pin != nil}, nil); err != nil {

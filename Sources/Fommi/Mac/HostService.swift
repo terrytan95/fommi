@@ -210,6 +210,7 @@ final class HostService {
                     channel.send(Packet(type: .availabilityReply, control: desktop.inputAllowed), thenClose: true)
                     return
                 }
+                var deviceName: String?
                 let byCode = first.type == .codeStart
                 if byCode {
                     do {
@@ -218,7 +219,7 @@ final class HostService {
                             model.controlCode?.release(lease)
                             refreshCode(at: .now)
                         }
-                        try await verifyCode(first, on: channel, peers: Comparison(host: local, controller: peer), lease: lease)
+                        deviceName = try await verifyCode(first, on: channel, peers: Comparison(host: local, controller: peer), lease: lease)
                         guard candidates[id] === channel, channel.closed == nil, canShowCode,
                               model.controlCode?.current(lease, at: .now) == true else { throw Problem.invalidCode }
                         // Consume before making the channel the active stream, with no suspension in between.
@@ -237,25 +238,28 @@ final class HostService {
                 }
                 candidates[id] = nil
                 video = first.video.map { VideoEncoder.preferred(for: $0) }
-                beginRequest(channel, local: local, peer: peer, model: model, byCode: byCode, trust: first.trust == true)
+                beginRequest(channel, local: local, peer: peer, model: model, byCode: byCode, trust: first.trust == true, deviceName: deviceName)
             } catch { channel.close() }
         }
     }
 
-    private func verifyCode(_ first: Packet, on channel: Link, peers: Comparison, lease: UUID) async throws {
+    private func verifyCode(_ first: Packet, on channel: Link, peers: Comparison, lease: UUID) async throws -> String? {
         guard let model, let start = first.ticket, let digits = model.controlCode?.digits else {
             throw Problem.invalidCode
         }
         let exchange = CodeExchange()
         let reply = try await exchange.begin(digits, peers: peers, replyingTo: start)
         guard canShowCode, model.controlCode?.current(lease, at: .now) == true else { throw Problem.invalidCode }
-        channel.send(Packet(type: .codeReply, ticket: reply, trust: first.trust))
+        channel.send(Packet(type: .codeReply, ticket: reply, trust: first.trust, acceptsDeviceName: first.trust))
         let response = try await channel.read()
         guard response.type == .codeProof, let proof = response.ticket,
+              response.deviceName == nil || first.trust == true,
               try await exchange.finish(proof).isEmpty else { throw Problem.invalidCode }
+        return response.deviceName
     }
 
-    private func beginRequest(_ channel: Link, local: Fingerprint, peer: Fingerprint, model: Workspace, byCode: Bool, trust: Bool) {
+    private func beginRequest(_ channel: Link, local: Fingerprint, peer: Fingerprint, model: Workspace,
+                              byCode: Bool, trust: Bool, deviceName: String?) {
         stream = channel
         currentController = peer
         channel.onClose = { [weak self, weak channel] _ in
@@ -271,7 +275,7 @@ final class HostService {
                 let immediate = returning || (byCode && !trust)
                 channel.arm(for: .seconds(immediate ? 5 : 60))
                 if !immediate {
-                    model.incoming = Comparison(host: local, controller: peer, requestingTrust: byCode)
+                    model.incoming = Comparison(host: local, controller: peer, requestingTrust: byCode, deviceName: deviceName)
                     if byCode { model.panel = .incoming }
                 }
                 var offer = Packet.offer(desktop.choices)
