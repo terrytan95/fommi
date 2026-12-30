@@ -326,6 +326,11 @@
 "This device can control a computer. It can’t share its own screen." = "此裝置可以控制電腦，無法分享自己的螢幕。";
 "USB pairing needs a physical iPhone or iPad connected to the Mac." = "USB 配對需要將 iPhone 或 iPad 實機連接到 Mac。";
 "The invitation ended or the Mac is unreachable. Start a new invitation on the same network." = "邀請已失效或無法連線到 Mac。請確認兩台裝置使用相同網路，然後重新發出邀請。";
+"Mac access recognized · Input inactive" = "已辨識系統授權 · 遠端輸入尚未生效";
+"Remote input inactive" = "遠端輸入尚未生效";
+"Restart Fommi after granting access. If input stays inactive, check the allowed apps and use Show Fommi in Finder to confirm this copy." = "授權後，請重新啟動 Fommi。若遠端輸入仍未生效，請檢查允許控制的 App，並在 Finder 中確認授權的是目前版本。";
+"Fommi couldn’t restart. Quit and reopen this copy, then check remote input again." = "Fommi 無法重新啟動。請結束並重新開啟目前版本，再檢查遠端輸入。";
+"Restart and check again" = "重新啟動並再次檢查";
 "Signing required" = "需要簽章";
 "USB cable" = "USB 連接線";
 "USB pairing ended. Check the cable, unlock the device and try again on both devices." = "USB 配對已結束。請檢查連接線、解鎖裝置，然後在兩台裝置上再試一次。";

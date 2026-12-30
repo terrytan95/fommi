@@ -34,7 +34,7 @@ struct SetupCard: View {
                                 HStack {
                                     Label(capability.title, systemImage: capability.icon)
                                     Spacer()
-                                    Text((model.host.permissions[capability] ?? .unchecked).title)
+                                    Text(model.permissionStatus(capability))
                                 }.frame(width: 410)
                             }
                             Button(L("Check again")) { model.recheck() }
@@ -128,6 +128,15 @@ struct PermissionCard: View {
     let model: Workspace
     let capability: Capability
     @State private var feedback: MacPermissions.Feedback?
+    @State private var restarting = false
+
+    private var guidance: MacPermissions.Feedback? {
+        let result = model.host.permissions[capability]
+        guard result != .available else { return nil }
+        if capability == .input && feedback != .restartFailed && feedback != .manual,
+           result == .limited || feedback == .verify { return .restart }
+        return feedback
+    }
 
     var body: some View {
         let result = model.host.permissions[capability] ?? .unchecked
@@ -163,7 +172,7 @@ struct PermissionCard: View {
                 Button(L("Open System Settings")) {
                     feedback = MacPermissions.open(capability)
                 }.buttonStyle(PrimaryButton())
-                if result != .available {
+                if result != .available && !(capability == .input && result == .limited) {
                     Button(L("Request access")) {
                         feedback = model.requestAccess(capability)
                     }
@@ -174,9 +183,9 @@ struct PermissionCard: View {
                     model.recheck(capability)
                     feedback = model.host.permissions[capability] == .available ? nil : .verify
                 }.buttonStyle(.glass).controlSize(.large)
-            }.disabled(model.demo)
-            if let feedback {
-                Label(feedback.message, systemImage: feedback == .settings ? "gearshape" : "info.circle")
+            }.disabled(model.demo || restarting)
+            if let guidance {
+                Label(guidance.message, systemImage: guidance == .settings ? "gearshape" : "info.circle")
                     .font(.callout.weight(.medium))
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 14).padding(.vertical, 9)
@@ -190,8 +199,20 @@ struct PermissionCard: View {
                         NSWorkspace.shared.activateFileViewerSelecting([url])
                     }
                 }.disabled(MacPermissions.applicationURL == nil || model.demo)
-                Label(result.title, systemImage: result == .available ? "checkmark.circle" : "circle.dashed")
-                    .foregroundStyle(.secondary)
+                Label(model.permissionStatus(capability), systemImage: result == .available ? "checkmark.circle" : "circle.dashed")
+                    .foregroundStyle(.secondary).accessibilityIdentifier("permission.status")
+            }
+            if guidance == .restart && model.canRestartForInput {
+                Button(L("Restart and check again")) {
+                    guard !restarting else { return }
+                    restarting = true
+                    Task {
+                        if !(await FommiApp.restartForInput(model)) { feedback = .restartFailed }
+                        restarting = false
+                    }
+                }
+                .buttonStyle(PrimaryButton()).disabled(restarting || MacPermissions.applicationURL == nil)
+                .accessibilityIdentifier("permission.restart")
             }
             Text(model.demo ? L("Demo never requests or grants permissions.") :
                     L("Preflight cannot verify every app, display or future session."))
@@ -270,7 +291,7 @@ struct MacSettings: View {
                         HStack {
                             Label(item.title, systemImage: item.icon)
                             Spacer()
-                            Text((model.host.permissions[item] ?? .unchecked).title).foregroundStyle(.secondary)
+                            Text(model.permissionStatus(item)).foregroundStyle(.secondary)
                             Button(L("Review")) { model.panel = .permission(item) }
                         }
                     }

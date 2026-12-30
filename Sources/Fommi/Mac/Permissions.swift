@@ -1,11 +1,18 @@
 import AppKit
+import ApplicationServices
 import CoreGraphics
 
 enum MacPermissions {
+    // macOS can recognize the Accessibility grant before this process can post events.
+    static func inputAccess(canPost: Bool, trusted: @autoclosure () -> Bool) -> Access {
+        if canPost { return .available }
+        return trusted() ? .limited : .unknown
+    }
+
     static func preflight(_ capability: Capability) -> Access {
         switch capability {
         case .screen: CGPreflightScreenCaptureAccess() ? .available : .unknown
-        case .input: CGPreflightPostEventAccess() ? .available : .unknown
+        case .input: inputAccess(canPost: CGPreflightPostEventAccess(), trusted: AXIsProcessTrusted())
         case .localNetwork, .monitor: .unchecked
         }
     }
@@ -39,7 +46,7 @@ enum MacPermissions {
     }
 
     enum Feedback {
-        case settings, manual, verify
+        case settings, manual, verify, restart, restartFailed
 
         var message: String {
             switch self {
@@ -49,6 +56,10 @@ enum MacPermissions {
                 L("Open System Settings manually and follow the path above.")
             case .verify:
                 L("Access is still unverified. If no prompt appears, open System Settings and select Fommi.")
+            case .restart:
+                L("Restart Fommi after granting access. If input stays inactive, check the allowed apps and use Show Fommi in Finder to confirm this copy.")
+            case .restartFailed:
+                L("Fommi couldn’t restart. Quit and reopen this copy, then check remote input again.")
             }
         }
     }
@@ -96,7 +107,8 @@ extension Workspace {
         guard !demo, library.roles.permissions.contains(capability) else { return nil }
         let accepted = prompt(capability)
         recheck(capability, using: check)
-        guard host.permissions[capability] != .available else { return nil }
+        guard host.permissions[capability] != .available,
+              !(capability == .input && host.permissions[capability] == .limited) else { return nil }
         return accepted ? .verify : fallback(capability)
     }
 
@@ -106,6 +118,25 @@ extension Workspace {
             host.permissions[item] = check(item)
         }
         service?.permissionChanged()
+    }
+
+    func permissionStatus(_ capability: Capability) -> String {
+        let access = host.permissions[capability] ?? .unchecked
+        if capability == .input && access == .limited { return L("Mac access recognized · Input inactive") }
+        if capability == .input && access == .unknown { return L("Remote input inactive") }
+        return access.title
+    }
+
+    var canRestartForInput: Bool {
+        guard !demo, !storageError, library.roles.host, !needsQuitConfirmation, !host.accepting,
+              !startingHost, incoming == nil, !pairingByCode, host.permissions[.input] != .available else { return false }
+        return panel == .permission(.input) || (panel == nil && setup == .permission(.input))
+    }
+
+    func restoreInputReview() {
+        guard !demo, library.roles.host else { return }
+        if setup != nil { setup = .permission(.input) }
+        else { navigate(.settings); panel = .permission(.input) }
     }
 
     var sharingStatus: String {

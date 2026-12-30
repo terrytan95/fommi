@@ -326,6 +326,11 @@
 "This device can control a computer. It can’t share its own screen." = "This device can control a computer. It can’t share its own screen.";
 "USB pairing needs a physical iPhone or iPad connected to the Mac." = "USB pairing needs a physical iPhone or iPad connected to the Mac.";
 "The invitation ended or the Mac is unreachable. Start a new invitation on the same network." = "The invitation ended or the Mac is unreachable. Start a new invitation on the same network.";
+"Mac access recognized · Input inactive" = "Mac access recognized · Input inactive";
+"Remote input inactive" = "Remote input inactive";
+"Restart Fommi after granting access. If input stays inactive, check the allowed apps and use Show Fommi in Finder to confirm this copy." = "Restart Fommi after granting access. If input stays inactive, check the allowed apps and use Show Fommi in Finder to confirm this copy.";
+"Fommi couldn’t restart. Quit and reopen this copy, then check remote input again." = "Fommi couldn’t restart. Quit and reopen this copy, then check remote input again.";
+"Restart and check again" = "Restart and check again";
 "Signing required" = "Signing required";
 "USB cable" = "USB cable";
 "USB pairing ended. Check the cable, unlock the device and try again on both devices." = "USB pairing ended. Check the cable, unlock the device and try again on both devices.";

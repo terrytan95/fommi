@@ -143,6 +143,66 @@ import Testing
     #expect(!model.host.accepting && model.host.guests.isEmpty)
 }
 
+@MainActor @Test func inputTrustAndEventPostingAreSeparate() {
+    #expect(MacPermissions.inputAccess(canPost: false, trusted: false) == .unknown)
+    #expect(MacPermissions.inputAccess(canPost: false, trusted: true) == .limited)
+    for trusted in [true, false] {
+        #expect(MacPermissions.inputAccess(canPost: true, trusted: trusted) == .available)
+    }
+}
+
+@MainActor @Test func restartReturnsToTheCorrectCardOnlyWhenIdle() throws {
+    let suite = "dev.terrytan.Fommi.restart." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let model = Workspace(storage: defaults)
+    model.restoreInputReview()
+    #expect(model.setup == .welcome && !model.canRestartForInput)
+    model.library.roles.host = true
+    model.host.permissions[.input] = .limited
+    model.restoreInputReview()
+    #expect(model.setup == .permission(.input) && model.canRestartForInput)
+    #expect(model.permissionStatus(.input) == L("Mac access recognized · Input inactive"))
+    model.panel = .computer(nil)
+    #expect(!model.canRestartForInput)
+    model.panel = nil
+    model.host.accepting = true
+    #expect(!model.canRestartForInput)
+    model.host.accepting = false
+    model.host.guests.append(.init(name: "Test", canControl: false))
+    #expect(!model.canRestartForInput)
+    model.host.guests = []
+    let key = try #require(model.session.begin(UUID(), preferences: Picture()))
+    #expect(!model.canRestartForInput)
+    model.session.finish(key)
+    model.endSetup()
+    let restored = Workspace(storage: defaults)
+    restored.restoreInputReview()
+    #expect(restored.setup == nil && restored.section == .settings && restored.panel == .permission(.input))
+    #expect(restored.canRestartForInput && !restored.host.accepting)
+    restored.recheck(.input) { _ in .available }
+    #expect(!restored.canRestartForInput)
+    let demo = Workspace(demoAt: .now)
+    demo.library.roles.host = true
+    demo.restoreInputReview()
+    #expect(!demo.canRestartForInput && demo.panel == nil && demo.setup == nil)
+}
+
+@MainActor @Test func recognizedTrustDoesNotRepeatTheSystemSettingsLoop() throws {
+    let suite = "dev.terrytan.Fommi.grant." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let model = Workspace(storage: defaults)
+    model.library.roles.host = true
+    var opens = 0
+    let feedback = model.requestAccess(.input, prompt: { _ in false }, check: { _ in .limited },
+                                       fallback: { _ in opens += 1; return .settings })
+    #expect(opens == 0 && feedback == nil)
+    #expect(model.host.permissions[.input] == .limited && model.host.missing.contains(.input))
+    model.recheck(.input) { _ in .available }
+    #expect(!model.host.missing.contains(.input) && !model.host.accepting)
+}
+
 @MainActor @Test func demoAndControllerCannotTriggerPermissionUI() throws {
     let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
     let model = Workspace(storage: defaults)

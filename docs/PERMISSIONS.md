@@ -4,14 +4,16 @@
 
 Controllers can connect without local capture or event-posting grants. Hosts select the role, use **Request access** or the matching system pane, then **Check again**. Fommi checks on entry and on activation. Pressing a button never proves permission.
 
-A request can return without a visible prompt. If the request returns false and preflight still cannot verify remote input, Fommi tries to open the matching Privacy & Security pane when active and free of an app-modal window. Screen capture keeps its own system prompt. An unresolved check shows instructions in the card, including a manual path when the settings link fails. A successful URL open does not identify the pane or authorize input.
+A request can return without a visible prompt. When neither access check succeeds and the request returns false, Fommi tries to open the matching Privacy & Security pane while active and free of an app-modal window. Screen capture keeps its own system prompt. An unresolved check shows instructions in the card, including a manual path when the settings link fails. A successful URL open does not identify the pane or authorize input.
 
 On macOS 27.3 or later, look under **System & App Protection Override**. Select the running Fommi app, or use the add button if offered. If you choose to allow specific apps, limit the selection to those you need. Return to Fommi and use **Check again**. Fommi leaves remote input unavailable if the event-posting check still fails. See [Apple’s permission guidance](https://support.apple.com/en-us/149699).
+
+If you already granted control and the page still shows **Input inactive**, select **Check again** and then **Restart and check again**. The same process can keep an earlier event-posting result. Fommi opens the running copy with the input review selected and exits the old process once the replacement launches. The action is available only while idle, with sharing off and no editor open. You can also quit and reopen the same bundle manually. If input stays inactive, check which apps the grant covers and use **Show Fommi in Finder** to verify the copy. A new [ad hoc build can have a different code identity](https://developer.apple.com/forums/thread/751658).
 
 | Capability | What the application verifies |
 | --- | --- |
 | Screen | CGPreflightScreenCaptureAccess gates listening. Sharing requires a local grant for the main display and successful ScreenCaptureKit capture. |
-| Input | CGPreflightPostEventAccess gates the control choice. A negative or unverifiable result leaves view-only access available when capture is authorized. Input Monitoring is separate and is never requested. |
+| Input | CGPreflightPostEventAccess gates the control choice. AXIsProcessTrusted only identifies Accessibility trust when event posting is inactive. That state still allows view-only access when capture is authorized. Input Monitoring is separate and is never requested. |
 | Network | A connection or listener is started only on a user action. The local network usage description is localized. Network.framework can report local network denial, DNS failure, refused port or missing route. A timeout gives no specific policy verdict. |
 | Other | No microphone, camera, Full Disk Access, global input tap or automatic system approval. |
 
