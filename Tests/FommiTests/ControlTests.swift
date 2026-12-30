@@ -92,6 +92,74 @@ private func touch(_ controls: ControlPreferences, mode: ControlPreferences.Touc
     #expect(pinch.pinch(by: 0.5, at: .zero, physical: true) == RemoteInput.chord(45, modifiers: [227]))
 }
 
+@Test func fullscreenKeepsAspectAndMapsCornersAfterPanningAndRotation() throws {
+    let desktop = CGSize(width: 1920, height: 1080)
+    for size in [CGSize(width: 390, height: 844), CGSize(width: 844, height: 390),
+                 CGSize(width: 820, height: 1180), CGSize(width: 1180, height: 820)] {
+        let viewport = Viewport(size: size, pixels: desktop, fill: true)
+        #expect(viewport.bounds.size == size)
+        var picture = PictureTransform().fitting(viewport.coverage)
+        let zoom = picture.magnification
+        #expect(abs(size.width * zoom.width / (size.height * zoom.height) - 16.0 / 9) < 0.00001)
+        #expect(picture.canPan && picture.scale == 1)
+        picture.pan(by: CGPoint(x: 10, y: 10))
+        let corner = picture.imagePoint(.zero)
+        #expect(corner.x < 0.00001 && corner.y < 0.00001)
+        picture.pan(by: CGPoint(x: -10, y: -10))
+        let opposite = picture.imagePoint(.init(x: 1, y: 1))
+        #expect(opposite.x > 0.99999 && opposite.y > 0.99999)
+        picture.center(on: CGPoint(x: 0.5, y: 0.5))
+        #expect(abs(picture.offset.x) < 0.00001 && abs(picture.offset.y) < 0.00001)
+        picture.center(on: .zero)
+        #expect(picture.imagePoint(.zero).x < 0.00001 && picture.imagePoint(.zero).y < 0.00001)
+        picture.reveal(.zero)
+        let cursor = picture.viewPoint(.zero)
+        #expect(cursor.x > -0.00001 && cursor.y > -0.00001)
+        let anchor = CGPoint(x: 0.35, y: 0.42)
+        let target = picture.imagePoint(anchor)
+        picture.zoom(by: 1.8, at: anchor)
+        let actual = picture.imagePoint(anchor)
+        #expect(hypot(target.x - actual.x, target.y - actual.y) < 0.00001)
+        let fit = Viewport(size: size, pixels: desktop)
+        #expect(PictureTransform().fitting(fit.coverage) == PictureTransform())
+    }
+}
+
+@Test func fullscreenTouchUsesTheDrawnCropAndTwoFingersPanLocally() throws {
+    let picture = PictureTransform().fitting(CGSize(width: 3, height: 1))
+    let prefs = ControlPreferences()
+    var direct = touch(prefs, mode: .direct, picture: picture)
+    let click = try #require(direct.update([]).first)
+    let horizontal = try #require(click.x)
+    #expect(abs(horizontal - 0.4) < 0.00001)
+    var pad = touch(prefs, mode: .trackpad, picture: picture)
+    let moved = pad.update([Finger(id: 1, position: .init(x: 50, y: 30))])
+    #expect(moved.count == 1 && abs(pad.pointer.point.x - 0.6) < 0.00001)
+    var pan = touch(prefs, mode: .direct, picture: picture)
+    let fingers = [firstFinger, Finger(id: 2, position: .init(x: 70, y: 30))]
+    #expect(pan.update(fingers).isEmpty)
+    let drag = fingers.map { Finger(id: $0.id, position: .init(x: $0.position.x + 20, y: 50)) }
+    #expect(pan.update(drag).isEmpty)
+    #expect(pan.picture.offset == CGPoint(x: 0.2, y: 0))
+    #expect(pan.update([]).isEmpty)
+
+    var hidden = picture
+    hidden.center(on: .zero)
+    var offscreen = touch(prefs, mode: .trackpad, picture: hidden)
+    #expect(offscreen.update([]).isEmpty)
+    #expect(offscreen.picture.viewPoint(offscreen.pointer.point).x <= 1)
+    var scroll = touch(prefs, mode: .trackpad, picture: picture)
+    _ = scroll.update(fingers)
+    let vertical = fingers.map { Finger(id: $0.id, position: .init(x: $0.position.x, y: $0.position.y + 25)) }
+    #expect(scroll.update(vertical).first?.kind == .wheel)
+    #expect(scroll.picture == picture)
+    let croppedVertically = PictureTransform().fitting(CGSize(width: 1, height: 1.3))
+    var landscape = touch(prefs, mode: .trackpad, picture: croppedVertically)
+    _ = landscape.update(fingers)
+    #expect(landscape.update(vertical).first?.kind == .wheel)
+    #expect(landscape.picture == croppedVertically)
+}
+
 @Test func zoomKeepsAnchorAndMapsTouchBackToTheImage() throws {
     var picture = PictureTransform()
     let anchor = CGPoint(x: 0.3, y: 0.7)

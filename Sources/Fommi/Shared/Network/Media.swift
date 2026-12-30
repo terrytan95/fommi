@@ -80,14 +80,20 @@ enum FrameCodec {
 struct FrameMeter {
     private var start: ContinuousClock.Instant?
     private var count = 0
+    private var last: ContinuousClock.Instant?
+    private var interrupted = false
+    private(set) var continuous = false
 
     mutating func receive(at now: ContinuousClock.Instant) -> Double? {
+        if let last, now - last > .milliseconds(200) { interrupted = true }
+        last = now
         guard let start else { self.start = now; return nil }
         count += 1
         let elapsed = now - start
         guard elapsed >= .seconds(1) else { return nil }
         let interval = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
-        defer { self.start = now; count = 0 }
+        continuous = !interrupted
+        defer { self.start = now; count = 0; interrupted = false }
         return Double(count) / interval
     }
 }

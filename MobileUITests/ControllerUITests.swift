@@ -2,6 +2,73 @@ import XCTest
 
 final class ControllerUITests: XCTestCase {
     @MainActor
+    func testFullscreenAndRotation() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let device = XCUIDevice.shared
+        let original = device.orientation
+        defer { app.terminate(); device.orientation = original }
+        device.orientation = .portrait
+        app.launchArguments = ["--demo", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        func tap(_ id: String) {
+            let target = app.buttons[id].firstMatch
+            XCTAssertTrue(target.waitForExistence(timeout: 10), "Missing \(id)")
+            XCTAssertTrue(target.isHittable, "Unreachable \(id)")
+            target.tap()
+        }
+        func checkScreen(_ name: String) {
+            let canvas = app.descendants(matching: .any)["session.fullscreen.canvas"].firstMatch
+            XCTAssertTrue(canvas.waitForExistence(timeout: 8))
+            let screen = app.windows.firstMatch.frame
+            XCTAssertGreaterThanOrEqual(canvas.frame.width, screen.width - 2)
+            XCTAssertGreaterThanOrEqual(canvas.frame.height, screen.height - 2)
+            XCTAssertTrue(app.staticTexts["demo.label"].firstMatch.exists)
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        tap("featured.connect.mini")
+        tap("session.picture")
+        XCTAssertTrue(app.staticTexts["session.picture.heading"].waitForExistence(timeout: 5))
+        let normal = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        normal.name = "10-Session-Tools"
+        normal.lifetime = .keepAlways
+        add(normal)
+        tap("session.fullscreen")
+        XCTAssertFalse(app.staticTexts["session.picture.heading"].exists)
+        let overview = app.descendants(matching: .any)["session.overview"].firstMatch
+        XCTAssertTrue(overview.waitForExistence(timeout: 6))
+        checkScreen("11-Fullscreen-Portrait")
+        let originalPosition = try XCTUnwrap(overview.value as? String)
+        overview.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        let moved = expectation(for: NSPredicate(format: "value != %@", originalPosition), evaluatedWith: overview)
+        wait(for: [moved], timeout: 4)
+        XCTAssertTrue(overview.isHittable)
+        XCTAssertNotEqual(overview.value as? String, originalPosition)
+        tap("session.fit")
+        XCTAssertTrue(overview.waitForNonExistence(timeout: 3))
+        tap("session.fill")
+        device.orientation = .landscapeLeft
+        XCTAssertTrue(app.buttons["session.exitFullscreen"].waitForExistence(timeout: 8))
+        checkScreen("12-Fullscreen-Landscape")
+        tap("session.fit")
+        checkScreen("13-Fullscreen-Fit")
+        tap("session.toolbar")
+        XCTAssertFalse(app.buttons["session.exitFullscreen"].exists)
+        tap("session.toolbar")
+        tap("session.fullscreen.more")
+        tap("session.fullscreen.picture")
+        XCTAssertTrue(app.staticTexts["session.picture.heading"].waitForExistence(timeout: 5))
+        tap("Close picture settings")
+        tap("session.exitFullscreen")
+        XCTAssertTrue(app.staticTexts["session.landscape"].waitForExistence(timeout: 8))
+        tap("session.disconnect")
+        XCTAssertTrue(app.buttons["library.add"].firstMatch.waitForExistence(timeout: 8))
+    }
+
+    @MainActor
     func testControllerFlow() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

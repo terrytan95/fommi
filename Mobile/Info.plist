@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>CADisableMinimumFrameDurationOnPhone</key>
+    <true/>
     <key>NSMicrophoneUsageDescription</key>
     <string>Dictate a draft on this device. Fommi sends text only when you choose Send.</string>
     <key>NSSpeechRecognitionUsageDescription</key>

@@ -1,0 +1,154 @@
+import CoreVideo
+import Foundation
+import ScreenCaptureKit
+import Testing
+@testable import Fommi
+
+func testScreenPixels(width: Int = 640, height: Int = 360) throws -> CVPixelBuffer {
+    var buffer: CVPixelBuffer?
+    let properties = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
+    let status = CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, properties, &buffer)
+    try #require(status == kCVReturnSuccess)
+    let pixels = try #require(buffer)
+    try #require(CVPixelBufferLockBaseAddress(pixels, []) == kCVReturnSuccess)
+    defer { CVPixelBufferUnlockBaseAddress(pixels, []) }
+    let base = try #require(CVPixelBufferGetBaseAddress(pixels))
+    memset(base, 255, CVPixelBufferGetBytesPerRow(pixels) * height)
+    return pixels
+}
+
+@Test func screenFeedKeepsOnlyTheNewestFrameAndStopsOnLostDisplay() async throws {
+    let feed = ScreenFeed()
+    let a = try testScreenPixels()
+    let b = try testScreenPixels()
+    feed.receive(.started, pixels: a)
+    feed.receive(.complete, pixels: b)
+    feed.receive(.idle, pixels: nil)
+    let current = try #require(await feed.next())
+    #expect(current.pixels === b)
+    let data = try await current.jpeg()
+    let decoded = try await FrameCodec.decode(data, resolution: .r640x360)
+    #expect(decoded.width == 640 && decoded.height == 360)
+    feed.receive(.idle, pixels: nil)
+    let idle = try await feed.next()
+    #expect(idle == nil)
+    for state in [SCFrameStatus.blank, .suspended, .stopped] {
+        let closed = ScreenFeed()
+        closed.receive(.complete, pixels: a)
+        closed.receive(state, pixels: nil)
+        closed.receive(.complete, pixels: b)
+        #expect(!closed.active)
+        await #expect(throws: Problem.capture) { _ = try await closed.next() }
+    }
+    feed.close()
+    await #expect(throws: Problem.capture) { _ = try await feed.next() }
+}
+
+@Test func mobileAutoFitsTheViewportAndOnlyRespondsToSustainedMotion() {
+    var auto = MobilePictureTarget()
+    let portrait = CGSize(width: 1179, height: 663)
+    let landscape = CGSize(width: 2532, height: 1170)
+    let full = Picture(resolution: .fullHD, rate: .sixty)
+    func request(_ size: CGSize) -> Fommi.Picture {
+        auto.request(Picture(), choices: .jpeg, viewport: size, aspect: 16.0 / 9)
+    }
+    #expect(request(landscape) == full)
+    #expect(request(portrait) == Picture(resolution: .hd, rate: .sixty))
+    #expect(auto.request(Picture(), choices: .legacy, viewport: portrait, aspect: 16.0 / 9).rate == .auto)
+    #expect(auto.request(Picture(), choices: .jpeg, viewport: landscape, aspect: 1.6).resolution == .r1920x1200)
+    #expect(auto.request(Picture(), choices: .jpeg, viewport: landscape, aspect: 4.0 / 3).resolution == .r2048x1536)
+    for _ in 0..<5 { auto.observe(fps: 2, applied: full, continuous: false) }
+    auto.observe(fps: 15, applied: full, continuous: true)
+    #expect(request(landscape) == full)
+    auto.observe(fps: 20, applied: full, continuous: true)
+    let reduced = request(landscape)
+    #expect(reduced == Picture(resolution: .r1600x900, rate: .sixty))
+    let manual = Picture(resolution: .qhd, rate: .oneTwenty)
+    #expect(auto.request(manual, choices: .jpeg, viewport: portrait, aspect: 1.5) == manual)
+    #expect(auto.request(Picture(rate: .twenty), choices: .jpeg, viewport: portrait, aspect: 1.7).rate == .twenty)
+    for _ in 0..<7 { auto.observe(fps: 56, applied: reduced, continuous: true) }
+    #expect(request(landscape) == reduced)
+    auto.observe(fps: 56, applied: reduced, continuous: true)
+    #expect(request(landscape) == full)
+
+    var meter = FrameMeter()
+    let start = ContinuousClock.now
+    _ = meter.receive(at: start)
+    #expect(meter.receive(at: start + .seconds(1)) == 1 && !meter.continuous)
+    for i in 1...50 { _ = meter.receive(at: start + .seconds(1) + .milliseconds(20 * i)) }
+    #expect(meter.continuous)
+}
+
+@Test func videoRejectsMissingKeyframesTruncationAndInBandParameterChanges() throws {
+    let key = Data([0, 0, 0, 2, 0x65, 0xff])
+    let delta = Data([0, 0, 0, 2, 0x41, 0xff])
+    try VideoParameters.validate(key, codec: .h264, requireKey: true)
+    try VideoParameters.validate(delta, codec: .h264, requireKey: false)
+    #expect(throws: Problem.incompatible) { try VideoParameters.validate(delta, codec: .h264, requireKey: true) }
+    for bytes in [Data(), key + delta, key.dropLast(), key + Data([0]), Data([0, 0, 0, 0, 5]),
+                  Data([0, 0, 0, 2, 0x67, 1]), Data([0xff, 0xff, 0xff, 0xff, 5])] {
+        #expect(throws: Problem.incompatible) { try VideoParameters.validate(bytes, codec: .h264, requireKey: false) }
+    }
+    #expect(!VideoParameters(sequence: Data(), picture: Data([0x68, 0])).valid)
+    #expect(!VideoParameters(sequence: Data(repeating: 0x67, count: 1025), picture: Data([0x68, 0])).valid)
+}
+
+@Test func negotiatedVideoOnlyDowngradesAndRejectsInBandHEVCFormats() throws {
+    #expect(Packet.Video.hevc.fallback == .h264 && Packet.Video.h264.fallback == .jpeg)
+    #expect(Packet.Video.jpeg.fallback == nil && !Packet.Video.jpeg.supports(.h264))
+    #expect(Packet.Video.hevc.supports(.jpeg) && !Packet.Video.h264.supports(.hevc))
+    let key = Data([0, 0, 0, 3, 38, 1, 80])
+    try VideoParameters.validate(key, codec: .hevc, requireKey: true)
+    for type in [0, 1, 32, 33, 34, 45] {
+        let nal = Data([0, 0, 0, 3, UInt8(type * 2), 1, 80])
+        #expect(throws: Problem.incompatible) { try VideoParameters.validate(nal, codec: .hevc, requireKey: true) }
+        if type < 2 {
+            try VideoParameters.validate(nal, codec: .hevc, requireKey: false)
+        } else {
+            #expect(throws: Problem.incompatible) { try VideoParameters.validate(key + nal, codec: .hevc, requireKey: false) }
+        }
+    }
+}
+
+@Test func unsupportedVideoGeometryFallsBackToJPEG() async throws {
+    let encoder = VideoEncoder(rate: .sixty)
+    await encoder.prepare(width: 639, height: 359, preferred: .hevc)
+    let frame = ScreenFrame(pixels: try testScreenPixels(width: 639, height: 359), received: .now)
+    let sample = try await frame.encode(using: encoder)
+    #expect(!encoder.available && sample.parameters == nil)
+    let image = try await FrameCodec.decode(sample.bytes, resolution: .r640x360)
+    #expect(image.width == 639 && image.height == 359)
+}
+
+@Test(.enabled(if: VideoEncoder.preferred(for: .h264) == .h264 && VideoDecoder.preferred.supports(.h264),
+               "Requires a Mac with hardware H.264"))
+func videoEncodesAndDecodesKeyAndDeltaFramesAndValidatesBounds() async throws {
+    try await checkCodec(.h264)
+}
+
+@Test(.enabled(if: VideoEncoder.preferred(for: .hevc) == .hevc && VideoDecoder.preferred == .hevc,
+               "Requires a Mac with hardware HEVC"))
+func videoEncodesAndDecodesHEVCWithFormatChanges() async throws {
+    try await checkCodec(.hevc)
+}
+
+private func checkCodec(_ codec: Packet.Video) async throws {
+    let decoder = VideoDecoder()
+    for (w, h) in [(1280, 720), (800, 600)] {
+        let frame = ScreenFrame(pixels: try testScreenPixels(width: w, height: h), received: .now)
+        let encoder = VideoEncoder(rate: .sixty)
+        let early = try await frame.encode(using: encoder)
+        #expect(early.parameters == nil)
+        await encoder.prepare(width: w, height: h, preferred: codec)
+        for _ in 0..<4 {
+            let sample = try await frame.encode(using: encoder)
+            let params = try #require(sample.parameters)
+            try #require(params.codec == codec)
+            let image = try await decoder.decode(sample.bytes, parameters: params, resolution: .hd)
+            #expect(image.width == w && image.height == h)
+            await #expect(throws: Problem.incompatible) {
+                _ = try await decoder.decode(sample.bytes, parameters: params, resolution: .r640x360)
+            }
+        }
+    }
+}

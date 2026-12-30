@@ -30,7 +30,8 @@ For a smaller local build, run `./scripts/build-mac.sh --optimized`. Both config
 - In Apple settings choose **Follow System**, **Light** or **Dark**. Demo changes disappear on exit. The light mark is 01 and the dark mark is 09. The running Mac Dock icon follows Fommi. The mobile Home Screen uses the system icon setting. Windows follows system app appearance.
 - Choose **Open Fommi at login** on Mac or **Open at sign-in** on Windows to start after signing in. Startup is optional. Unlock the computer using the operating system before requesting access.
 - **[Mobile controls](docs/MOBILE.md#controls)** lets you choose direct touch or trackpad, hold actions, tracking and scroll speeds, zoom, keyboard, voice and external display settings. Use the hand button to change them during a session. Window fitting and text field detection require an approved control session on a compatible Mac.
-- **Picture** offers 28 fixed sizes up to 3840 × 2160 and 17 independent frame-rate ceilings up to 165 fps, plus Auto for each. The host fits the source within the selected size. Read **Measured frame rate** for observed performance.
+- **Picture** offers 28 fixed sizes up to 3840 × 2160 and 17 independent frame-rate ceilings up to 165 fps, plus Auto for each. The host fits the source within the selected size. Auto aims for 60 fps when supported. Apple peers prefer H.265 and fall back to H.264 or JPEG. Read **Measured frame rate** during motion for observed performance.
+- **Full screen** on iPhone and iPad keeps input active under the same grant. Use **Fit picture** for the whole desktop or **Fill screen** to cover the device. Drag the overview to see cropped edges. [Picture and controls](docs/MOBILE.md#full-screen)
 
 ## Tailscale
 

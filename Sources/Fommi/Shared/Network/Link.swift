@@ -58,6 +58,7 @@ final class Link {
     private var deadline = ContinuousClock.now
     private var expiry = Problem.timeout
     private var queued = 0
+    private var queuedImages = 0
     private(set) var closed: Problem?
     var onClose: ((Problem) -> Void)?
 
@@ -154,12 +155,16 @@ final class Link {
 
     func send(_ header: Packet, body: Data? = nil, thenClose: Bool = false) {
         guard closed == nil else { return }
-        guard queued < 96, let data = try? header.encode(body: body) else { close(.lost); return }
+        guard queued < 96, body == nil || queuedImages < 2,
+              let data = try? header.encode(body: body) else { close(.lost); return }
+        let image = body != nil
+        if image { queuedImages += 1 }
         queued += 1
         connection.send(content: data, completion: .contentProcessed { [weak self] error in
             Task { @MainActor in
                 guard let self else { return }
                 self.queued -= 1
+                if image { self.queuedImages -= 1 }
                 if error != nil { self.close(.lost) }
                 else if thenClose { self.close() }
             }
@@ -190,6 +195,11 @@ final class Link {
                 }
             }
             guard let chunk, !chunk.isEmpty else { throw closed ?? .lost }
+            if result.isEmpty && chunk.count == count {
+                if let closed { throw closed }
+                return chunk
+            }
+            if result.isEmpty { result.reserveCapacity(count) }
             result.append(chunk)
         }
         if let closed { throw closed }

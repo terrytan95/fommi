@@ -19,6 +19,7 @@ final class TestDesktop: HostDesktop {
     var screenAllowed = true
     var inputAllowed = true
     var choices = PictureCapabilities.jpeg
+    var frameSource: ((Fommi.Picture, Packet.Video?) async throws -> EncodedFrame)?
     var captures = 0
     var stall = false
     var approvals = 0
@@ -32,9 +33,10 @@ final class TestDesktop: HostDesktop {
         options.append(value)
         return value.keyboardForText ? editing : nil
     }
-    func capture(_ settings: Fommi.Picture) async throws -> Data {
+    func capture(_ settings: Fommi.Picture, video: Packet.Video?) async throws -> EncodedFrame {
         captures += 1
         if stall { try await Task.sleep(for: .seconds(8)) }
+        if let frameSource { return try await frameSource(settings, video) }
         let box = settings.resolution.box
         guard let surface = CGContext(data: nil, width: Int(box.width), height: Int(box.height),
                                       bitsPerComponent: 8, bytesPerRow: 0,
@@ -44,7 +46,7 @@ final class TestDesktop: HostDesktop {
         surface.setFillColor(red: 0.3, green: 0.8, blue: 0.6, alpha: 1)
         surface.fill(CGRect(origin: .zero, size: box))
         let image = try #require(surface.makeImage())
-        return try await FrameCodec.encode(image)
+        return try await EncodedFrame(bytes: FrameCodec.encode(image))
     }
     func inject(_ event: RemoteInput) { if held.accept(event) { events.append(event) } }
     func release() { events.append(contentsOf: held.releases()) }
@@ -417,7 +419,102 @@ private final class LocalPair {
     client.send(.init(type: .pull, picture: Picture()))
     let frame = try await client.read()
     _ = try await client.readImage(frame)
+    let applied = try #require(frame.picture)
+    #expect(offer.video == nil && frame.parameters == nil)
+    #expect(offer.choices?.contains(applied) == true)
     client.send(.init(type: .input, input: RemoteInput(kind: .keyDown, code: 4)))
     try await waitFor { pair.host.host.guests.isEmpty }
     #expect(pair.screen.events.isEmpty && pair.screen.held.keys.isEmpty)
+}
+
+@MainActor @Test func mobileWindowTracksAutoAndDrainsBeforeManualChanges() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    try await pair.start()
+    try await pair.grant(control: false)
+    let session = pair.client.session
+    #expect(session.receivedVideo == .jpeg)
+    #expect(session.picture.applied == Picture(resolution: .fullHD, rate: .sixty))
+    session.viewportPixels = CGSize(width: 1179, height: 663)
+    try await waitFor { session.picture.applied?.resolution == .hd }
+    #expect(session.picture.requested == Picture() && session.media.frame?.width == 1280)
+    let manual = Picture(resolution: .r800x600, rate: .twenty)
+    pair.client.applyPicture(manual)
+    session.viewportPixels = CGSize(width: 2532, height: 1170)
+    try await waitFor { session.picture.applied == manual }
+    #expect(session.media.frame?.width == 800 && session.picture.requested == manual)
+    let stored = try #require(pair.client.library.computer(pair.record.id))
+    #expect(stored.picture == pair.record.picture)
+    pair.client.disconnect()
+    #expect(session.viewportPixels == nil && session.media.frame == nil && session.receivedVideo == nil)
+}
+
+@MainActor @Test(.enabled(if: VideoEncoder.preferred(for: .h264) == .h264 && VideoDecoder.preferred.supports(.h264),
+                          "Requires hardware H.264"))
+func approvedVideoSessionUsesH264AndFallsBackToJPEGWithoutNewTrust() async throws {
+    try await verifyVideoSession(.h264)
+}
+
+@MainActor @Test(.enabled(if: VideoEncoder.preferred(for: .hevc) == .hevc && VideoDecoder.preferred == .hevc,
+                          "Requires hardware HEVC"))
+func approvedVideoSessionPrefersHEVCAndPreservesConsent() async throws {
+    try await verifyVideoSession(.hevc)
+}
+
+@MainActor private func verifyVideoSession(_ codec: Packet.Video) async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    let encoder = VideoEncoder(rate: .sixty)
+    await encoder.prepare(width: 1280, height: 720, preferred: codec)
+    let frame = ScreenFrame(pixels: try testScreenPixels(width: 1280, height: 720), received: .now)
+    pair.screen.frameSource = { _, requested in
+        try #require(requested?.supports(codec) == true)
+        return try await frame.encode(using: encoder)
+    }
+    try await pair.start()
+    try await pair.grant(control: true)
+    let session = pair.client.session
+    try await waitFor { pair.screen.captures > 4 }
+    #expect(session.receivedVideo == codec && session.media.frame?.width == 1280)
+    pair.screen.frameSource = nil
+    let next = Picture(resolution: .r800x450, rate: .sixty)
+    pair.client.applyPicture(next)
+    try await waitFor { session.picture.applied == next }
+    #expect(session.receivedVideo == .jpeg && session.media.frame?.width == 800)
+    #expect(pair.screen.approvals == 1 && pair.client.pins.count == 1 && session.canControl)
+    pair.screen.screenAllowed = false
+    pair.service.permissionChanged()
+    try await waitFor { session.target == nil }
+    #expect(session.receivedVideo == nil && !session.canControl)
+}
+
+@MainActor @Test func hostBoundsOrderedPullsAndCancelsExtraWork() async throws {
+    for video: Packet.Video? in [nil, .jpeg] {
+        let pair = try LocalPair()
+        defer { pair.finish() }
+        pair.service.start()
+        try await waitFor { pair.service.port != nil }
+        let client = try Link(address: "127.0.0.1", port: #require(pair.service.port), device: DeviceIdentity())
+        defer { client.close() }
+        _ = try await client.start()
+        client.send(.init(type: .hello, video: video))
+        let offer = try await client.read()
+        #expect(offer.type == .offer && offer.video == video)
+        pair.service.reply(try #require(pair.host.incoming?.id), allowControl: false)
+        let grant = try await client.read()
+        #expect(grant.control == false && pair.screen.captures == 0)
+        let pull = Packet(type: .pull, picture: Picture(resolution: .hd, rate: .sixty))
+        client.send(pull)
+        let first = try await client.read()
+        _ = try await client.readImage(first)
+        #expect(first.parameters == nil)
+        pair.screen.stall = true
+        client.send(pull)
+        try await waitFor { pair.screen.captures == 2 }
+        if video != nil { client.send(pull) }
+        client.send(pull)
+        try await waitFor({ pair.host.host.guests.isEmpty }, seconds: 2)
+        #expect(pair.screen.captures == 2 && pair.screen.events.isEmpty)
+        #expect(pair.host.host.accepting && pair.host.hostIssue == nil)
+    }
 }

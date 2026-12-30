@@ -34,7 +34,7 @@ Apple device identity and controller bindings use separate Keychain records. App
 
 ## Wire protocol
 
-TCP port 49271 carries one ordered TLS stream. Headers are UTF-8 JSON preceded by a four-byte unsigned big-endian byte length in 1…8192. Only a frame may have a body. Its declared byte length is in 1…4194304. Decoders bound the JPEG dimensions by the approved setting before allocating the decoded image.
+TCP port 49271 carries one ordered TLS stream. Headers are UTF-8 JSON preceded by a four-byte unsigned big-endian byte length in 1…8192. Only a frame may have a body. Its declared byte length is in 1…4194304. Decoders check JPEG, H.264 and HEVC dimensions against the approved setting before allocating the decoded image.
 
 | Direction | Message | Effect |
 | --- | --- | --- |
@@ -44,13 +44,17 @@ TCP port 49271 carries one ordered TLS stream. Headers are UTF-8 JSON preceded b
 | Host → controller | offer | Lists supported resolution and rate pairs. Shows the comparison UI. |
 | Host → controller | grant | Records one local view or control decision. The controller must also confirm. |
 | Controller → host | pull | Requests one picture with independent resolution and rate constraints. |
-| Host → controller | frame | Reports the applied pair and sends one JPEG. Only a valid decoded frame opens the canvas. |
+| Host → controller | frame | Reports the applied pair and sends one JPEG or a negotiated H.265 or H.264 sample. Only a valid decoded frame opens the canvas. |
 | Host → controller | unsupported | Rolls back a pending change or fails an unsupported initial choice. |
 | Controller → host | input | Sends a bounded pointer, wheel, USB keyboard usage, Unicode commit or release. |
 | Either | end | Ends the attempt without automatically reconnecting. |
 | Host → controller | denied or captureFailed | Ends the scope and clears media. |
 
-The controller requests another frame after decode. The host caps issuance, and the controller never builds a replay queue of pictures. The jpeg-2 offer advertises the full catalog through a versioned field alongside five original pairs for old readers. This keeps the header below 8 KiB. Peers without the field use only advertised pairs. There are 28 sizes and 17 caps from 10 through 165 fps. A frame that exceeds 4 MiB is retried at lower JPEG quality with the same dimensions. A frame still outside the limit fails closed. An unconstrained pair prefers 1080p with a 30 fps ceiling. Both engines fit the actual source without stretching or upscaling. The UI reports decoded dimensions and an observed rate over at least one second. Display mode remains unchanged.
+The optional video field in hello and offer negotiates ordered delivery. Peers without this field use one outstanding JPEG pull. Current Apple peers can overlap two requests after decoding the first frame. The host captures one frame at a time and queues at most one pull. A settings change drains earlier requests and confirms the new pair with a single decoded frame. Scope changes clear any queued work.
+
+Current Apple peers prefer hardware HEVC (H.265), then hardware H.264, then JPEG. The Mac prepares VideoToolbox alongside capture and uses JPEG during startup. A missing encoder falls back locally. A controller that loses its decoder drains earlier requests and lowers the codec limit on the next pull without changing consent or picture settings. A pull cannot increase that limit. Video frames carry bounded parameter sets in the header and four-byte length-prefixed NAL units in the body. The decoder requires a keyframe on format changes, refuses in-band parameter replacement and discards decoder state on JPEG or disconnect. Only a decoded frame advances the live session.
+
+The jpeg-2 offer advertises the full catalog through a versioned field alongside five original pairs for old readers. This keeps the header below 8 KiB. Peers without the field use only advertised pairs. There are 28 sizes and 17 caps from 10 through 165 fps. A frame that exceeds 4 MiB is retried at lower JPEG quality with the same dimensions. A frame still outside the limit fails closed. Current controllers turn an Auto rate into an explicit 60 fps request when the host advertises support. Hosts resolve legacy wildcard requests within the five original pairs when possible. The mobile controller adapts only Auto resolution to its viewport and sustained delivery rate. Explicit rate and size choices remain independent. Both engines fit the actual source without stretching or upscaling. The UI reports decoded dimensions and an observed rate over at least one second. Display mode remains unchanged.
 
 ## Controller options
 
@@ -60,7 +64,7 @@ Direct input uses the inverse of the local image transform. Trackpad gestures ac
 
 ## Media and input
 
-ScreenCaptureKit captures one fresh main-display image per accepted request. Windows uses GDI on the current interactive desktop. Both use independently decodable JPEGs. This choice provides a common decoder, bounded in-flight work and direct evidence for static desktops. It costs more bandwidth than inter-frame codecs. Hardware video encoders, HDR, virtual displays, multiple displays, audio, file transfer and clipboard sync have no advertised support.
+One ScreenCaptureKit stream belongs to one approved main-display scope and picture configuration. Its single-slot buffer drops superseded images. On quiet desktops the Mac requests a fresh still after 450 ms without a new frame. Blank, suspended or stopped capture invalidates the buffer. Permission, geometry and generation checks also run around capture and before sending. Windows uses GDI on the current interactive desktop and JPEG on the wire. HDR, virtual displays, multiple source displays, audio, file transfer and clipboard sync have no advertised support.
 
 The Apple preview reuses the decoded CGImage. While visible it publishes at most once per 200 ms and expires after three seconds without current media. It owns no socket or capture source. Cancellations and new stream scopes discard old callbacks. A lost active session permits one fresh connection attempt with new consent. Queued input never crosses that boundary.
 

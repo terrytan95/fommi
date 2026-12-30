@@ -76,6 +76,32 @@ import Testing
     #expect(fields.count == 2 && fields["rate"] as? Int == 15)
 }
 
+@Test func legacyAutoPullRemainsInsideTheOriginalOffer() throws {
+    let offer = try #require(Packet.offer(.jpeg).choices)
+    for size in [Picture.Resolution.auto, .hd, .fullHD, .qhd] {
+        let request = Picture(resolution: size)
+        let reply = try #require(PictureCapabilities.jpeg.select(request))
+        #expect(offer.contains(reply))
+        #expect(reply == PictureCapabilities.legacy.select(request))
+    }
+}
+
+@Test func autoRatePrefersSixtyWithoutBreakingOlderHostsOrUserChoices() throws {
+    let defaults = Library().defaults
+    let current = PictureCapabilities.jpeg
+    let legacy = PictureCapabilities.legacy
+    #expect(current.select(current.controllerRequest(defaults)) == Picture(resolution: .fullHD, rate: .sixty))
+    #expect(legacy.select(legacy.controllerRequest(defaults)) == Picture(resolution: .fullHD, rate: .thirty))
+    for size in Picture.Resolution.allCases {
+        let target = Picture(resolution: size)
+        #expect(current.controllerRequest(target) == Picture(resolution: size, rate: .sixty))
+        #expect(legacy.controllerRequest(target) == target)
+    }
+    for rate in [Picture.Rate.fifteen, .thirty, .sixty, .oneTwenty, .oneSixtyFive] {
+        #expect(current.controllerRequest(Picture(rate: rate)) == Picture(rate: rate))
+    }
+}
+
 @Test func extendedPictureOptionsStayIndependentAndCompatible() throws {
     let sizes = Picture.Resolution.allCases.filter { $0 != .auto }
     let rates = Picture.Rate.allCases.filter { $0 != .auto }

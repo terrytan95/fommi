@@ -11,19 +11,30 @@ struct Viewport: Equatable {
     let bounds: CGRect
     let pixels: CGSize
 
-    init(size: CGSize, pixels: CGSize) {
+    let coverage: CGSize
+
+    init(size: CGSize, pixels: CGSize, fill: Bool = false) {
         self.pixels = pixels
-        guard pixels.width > 0, pixels.height > 0, size.width > 0, size.height > 0 else {
+        guard pixels.width > 0, pixels.height > 0, size.width > 0, size.height > 0,
+              pixels.width.isFinite, pixels.height.isFinite, size.width.isFinite, size.height.isFinite else {
+            coverage = CGSize(width: 1, height: 1)
             bounds = .zero
             return
         }
+        if fill {
+            let ratio = (pixels.width / pixels.height) / (size.width / size.height)
+            coverage = CGSize(width: max(1, ratio), height: max(1, 1 / ratio))
+            bounds = CGRect(origin: .zero, size: size)
+            return
+        }
+        coverage = CGSize(width: 1, height: 1)
         let scale = min(size.width / pixels.width, size.height / pixels.height)
         let width = pixels.width * scale, height = pixels.height * scale
         bounds = CGRect(x: (size.width - width) / 2, y: (size.height - height) / 2,
                         width: width, height: height)
     }
 
-    // The input surface occupies just the fitted image, without the canvas bars.
+    // The input surface excludes bars. PictureTransform maps any crop back to the desktop.
     static func normalized(_ point: CGPoint, in bounds: CGRect) -> CGPoint? {
         guard !bounds.isEmpty, bounds.contains(point) else { return nil }
         return CGPoint(x: min(1, (point.x - bounds.minX) / max(1, bounds.width - 1)),
@@ -32,8 +43,11 @@ struct Viewport: Equatable {
 
     func pixel(at point: CGPoint) -> CGPoint? {
         guard !bounds.isEmpty, bounds.contains(point) else { return nil }
-        return CGPoint(x: floor((point.x - bounds.minX) * pixels.width / bounds.width),
-                       y: floor((point.y - bounds.minY) * pixels.height / bounds.height))
+        let unit = CGPoint(x: (point.x - bounds.minX) / bounds.width,
+                           y: (point.y - bounds.minY) / bounds.height)
+        let mapped = PictureTransform().fitting(coverage).imagePoint(unit)
+        return CGPoint(x: min(pixels.width - 1, floor(mapped.x * pixels.width)),
+                       y: min(pixels.height - 1, floor(mapped.y * pixels.height)))
     }
 }
 
@@ -89,6 +103,9 @@ final class Session {
     private(set) var held = Set<Int>()
     private(set) var focused = false
     var transform = PictureTransform()
+    private(set) var receivedVideo: Packet.Video?
+    private(set) var frameAspect: CGFloat = 16.0 / 9
+    @ObservationIgnored var viewportPixels: CGSize?
     var pointer = RemotePointer()
     private(set) var editingText = false
 
@@ -99,6 +116,9 @@ final class Session {
 
     private func clearInteraction() {
         transform = PictureTransform()
+        receivedVideo = nil
+        viewportPixels = nil
+        frameAspect = 16.0 / 9
         pointer = RemotePointer()
         editingText = false
     }
@@ -137,20 +157,25 @@ final class Session {
 
     // A true return value identifies exactly one history write, even after a reconnect.
     func receive(_ image: CGImage, token: StreamKey, identityVerified: Bool,
-                 inputAllowed: Bool, at now: ContinuousClock.Instant = .now) -> Bool {
+                 inputAllowed: Bool, video: Packet.Video? = nil, at now: ContinuousClock.Instant = .now) -> Bool {
         guard token == key, identityVerified, target != nil,
               [.connecting, .waiting, .reconnecting, .connected].contains(phase) else { return false }
         let first = !established
-        established = true
-        phase = .connected
+        if first { established = true }
+        if phase != .connected { phase = .connected }
+        let aspect = CGFloat(image.width) / CGFloat(image.height)
+        if abs(aspect - frameAspect) > 0.001 { frameAspect = aspect }
+        if !media.demo && receivedVideo != video { receivedVideo = video }
         media.receive(image, at: now)
         if previewVisible, media.demo || lastPreview.map({ now - $0 >= .milliseconds(200) }) ?? true {
             thumbnail = image
             lastPreview = now
             previewEvidence = media.evidence
         }
-        canControl = inputAllowed && !media.demo
-        if !canControl { editingText = false; blur() }
+        if canControl != (inputAllowed && !media.demo) {
+            canControl = inputAllowed && !media.demo
+            if !canControl { editingText = false; blur() }
+        }
         return first
     }
 
@@ -185,6 +210,11 @@ final class Session {
 
     func measure(_ fps: Double, token: StreamKey) {
         if key == token, phase == .connected { picture.measure(fps: fps) }
+    }
+
+    func updateAutomatic(_ value: Picture, for token: StreamKey) {
+        guard key == token, phase == .connected else { return }
+        picture.updateAutomatic(value)
     }
 
     func changePicture(_ value: Picture, for token: StreamKey) -> UUID? {

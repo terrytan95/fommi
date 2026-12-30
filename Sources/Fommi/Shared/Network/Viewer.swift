@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Network
 
@@ -70,7 +71,10 @@ final class Viewer {
     private var grant: Bool?
     private var streaming = false
     private var choices = PictureCapabilities.unknown
-    private var outstanding: (requested: Picture, id: UUID?)?
+    private var outstanding: [(requested: Picture, id: UUID?, limit: Packet.Video?)] = []
+    private var video: Packet.Video?
+    private var decoder: VideoDecoder?
+    private var mobileTarget = MobilePictureTarget()
     private var meter = FrameMeter()
     private var firstPull: ContinuousClock.Instant?
 
@@ -135,12 +139,15 @@ final class Viewer {
     }
 
     private func exchange(_ channel: Link, comparison: Comparison) async throws {
-        channel.send(Packet(type: .hello))
+        let preferred = VideoDecoder.preferred
+        channel.send(Packet(type: .hello, video: preferred))
         let offer = try await channel.read()
         if offer.type == .busy { throw Problem.busy }
         if offer.type == .captureFailed { throw Problem.capture }
-        guard let model = active, let caps = offer.pictureOffer else { throw Problem.incompatible }
+        guard let model = active, let caps = offer.pictureOffer, preferred.supports(offer.video ?? .jpeg)
+        else { throw Problem.incompatible }
         choices = caps
+        video = offer.video
         guard choices.supports(model.session.picture.requested) else { throw Problem.pictureUnsupported }
         model.session.waitForApproval(token)
         channel.arm(for: .seconds(65))
@@ -158,16 +165,39 @@ final class Viewer {
                 grant = control
                 beginIfApproved()
             case .unsupported:
-                guard streaming, let id = outstanding?.id, model.session.picture.applied != nil
-                else { throw Problem.pictureUnsupported }
+                guard streaming, outstanding.count == 1, let id = outstanding.first?.id,
+                      model.session.picture.applied != nil else { throw Problem.pictureUnsupported }
+                outstanding.removeAll()
                 model.session.resolvePicture(id, for: token, result: nil)
                 requestFrame()
             case .frame:
-                guard streaming, let grant, let pending = outstanding, let applied = packet.picture,
+                guard streaming, let grant, let pending = outstanding.first, let applied = packet.picture,
+                      (pending.limit ?? .jpeg).supports(packet.parameters?.codec ?? .jpeg),
                       choices.pairs.contains(applied), PictureCapabilities(pairs: [applied]).supports(pending.requested)
                 else { throw Problem.incompatible }
                 let encoded = try await channel.readImage(packet)
-                let image = try await FrameCodec.decode(encoded, resolution: applied.resolution)
+                outstanding.removeFirst()
+                // Drain any earlier request after a decoder downgrade. Never display it.
+                if pending.limit != video { requestFrame(); continue }
+                // First frames and settings changes are barriers. Only overlap steady-state work.
+                if pending.id == nil { requestFrame() }
+                let image: CGImage
+                if let parameters = packet.parameters {
+                    let current = decoder ?? VideoDecoder()
+                    decoder = current
+                    do {
+                        image = try await current.decode(encoded, parameters: parameters, resolution: applied.resolution)
+                    } catch Problem.rendering {
+                        guard let lower = parameters.codec.fallback else { throw Problem.rendering }
+                        decoder = nil
+                        video = lower
+                        requestFrame()
+                        continue
+                    }
+                } else {
+                    decoder = nil
+                    image = try await FrameCodec.decode(encoded, resolution: applied.resolution)
+                }
                 guard active != nil, channel.closed == nil else { return }
                 if let start = firstPull {
                     let duration = (ContinuousClock.now - start).components
@@ -180,14 +210,23 @@ final class Viewer {
                     model.pins[record.id] = comparison.host
                 }
                 let first = model.session.receive(image, token: token, identityVerified: confirmed,
-                                                  inputAllowed: grant)
+                                                  inputAllowed: grant, video: packet.parameters?.codec ?? .jpeg)
                 model.session.updateTextFocus(model.controls.keyboardForText && packet.editingText == true,
                                               token: token)
                 if let id = pending.id {
                     model.session.resolvePicture(id, for: token, result: applied)
                     meter = FrameMeter()
+                    mobileTarget = MobilePictureTarget()
+                } else if model.session.picture.applied != applied && model.session.picture.requestID == nil {
+                    model.session.updateAutomatic(applied, for: token)
+                    meter = FrameMeter()
                 }
-                if let fps = meter.receive(at: .now) { model.session.measure(fps, token: token) }
+                if let fps = meter.receive(at: .now) {
+                    model.session.measure(fps, token: token)
+                    if model.session.viewportPixels != nil, model.session.picture.requested.resolution == .auto {
+                        mobileTarget.observe(fps: fps, applied: applied, continuous: meter.continuous)
+                    }
+                }
                 if first {
                     model.library.update(record.id) { $0.lastUsed = Date() }
                     model.openSession()
@@ -218,12 +257,19 @@ final class Viewer {
     private func requestFrame() {
         guard let model = active else { return }
         let picture = model.session.picture
-        outstanding = (picture.requested, picture.requestID)
+        let requested = mobileTarget.request(picture.requested, choices: choices,
+                                             viewport: model.session.viewportPixels, aspect: model.session.frameAspect)
+        let depth = video != nil && picture.requestID == nil ? 2 : 1
+        guard outstanding.count < depth, outstanding.allSatisfy({ $0.id == nil && $0.requested == requested && $0.limit == video })
+        else { return }
         link?.arm(for: .seconds(3), problem: .lost)
         let settings = model.controls
         let request = model.canvas && model.session.canControl && (settings.keyboardForText || settings.fillWindows)
             ? DesktopOptions(keyboardForText: settings.keyboardForText, fillWindows: settings.fillWindows) : nil
-        link?.send(Packet(type: .pull, picture: picture.requested, desktopOptions: request))
+        while outstanding.count < depth {
+            outstanding.append((requested, picture.requestID, video))
+            link?.send(Packet(type: .pull, picture: requested, desktopOptions: request, video: video))
+        }
     }
 
     // This reports local queue admission only. The peer can still reject input.

@@ -8,7 +8,7 @@ protocol HostDesktop: AnyObject {
     var choices: PictureCapabilities { get }
     func begin()
     func updateControls(_ options: DesktopOptions) -> Bool?
-    func capture(_ settings: Picture) async throws -> Data
+    func capture(_ settings: Picture, video: Packet.Video?) async throws -> EncodedFrame
     func inject(_ event: RemoteInput)
     func release()
     func finish()
@@ -55,6 +55,8 @@ final class HostService {
     private var guest: Host.Guest?
     private var work: Task<Void, Never>?
     private var capture: Task<Void, Never>?
+    private var queuedPull: Packet?
+    private var video: Packet.Video?
     private var lastCapture: ContinuousClock.Instant?
     private var sentFrame = false
     private var inputCount = 0
@@ -142,6 +144,7 @@ final class HostService {
                 }
                 guard first.type == .hello else { throw Problem.incompatible }
                 candidates[id] = nil
+                video = first.video.map { VideoEncoder.preferred(for: $0) }
                 beginRequest(channel, local: local, peer: peer, model: model)
             } catch { channel.close() }
         }
@@ -159,7 +162,9 @@ final class HostService {
                 guard stream === channel, model.host.accepting else { return }
                 channel.arm(for: .seconds(60))
                 model.incoming = Comparison(host: local, controller: peer)
-                channel.send(.offer(desktop.choices))
+                var offer = Packet.offer(desktop.choices)
+                offer.video = video
+                channel.send(offer)
                 while stream === channel {
                     let packet = try await channel.read()
                     guard stream === channel else { return }
@@ -167,18 +172,22 @@ final class HostService {
                     guard let guest else { throw Problem.refused }
                     switch packet.type {
                     case .pull:
-                        guard let picture = packet.picture, capture == nil else { throw Problem.incompatible }
+                        guard packet.picture != nil else { throw Problem.incompatible }
+                        if let limit = packet.video {
+                            guard video?.supports(limit) == true else { throw Problem.incompatible }
+                            video = limit
+                        }
+                        if capture != nil {
+                            guard video != nil, sentFrame, queuedPull == nil else { throw Problem.incompatible }
+                            queuedPull = packet
+                            continue
+                        }
                         if !sentFrame { channel.arm(for: .seconds(4), problem: .lost) }
                         else if let i = model.host.guests.firstIndex(where: { $0.id == guest.id }),
                                 model.host.guests[i].awaitingFrame {
                             model.host.guests[i].awaitingFrame = false
                         }
-                        guard let applied = desktop.choices.select(picture) else {
-                            channel.send(Packet(type: .unsupported))
-                            continue
-                        }
-                        let options = guest.canControl && sentFrame ? packet.desktopOptions : nil
-                        scheduleFrame(applied, channel: channel, options: options)
+                        scheduleFrame(packet, channel: channel)
                     case .input:
                         guard guest.canControl, sentFrame, let input = packet.input, input.valid,
                               validScope(), withinBudget() else { throw Problem.refused }
@@ -220,23 +229,37 @@ final class HostService {
         return inputCount <= 1000
     }
 
-    private func scheduleFrame(_ applied: Picture, channel: Link, options: DesktopOptions?) {
+    private func scheduleFrame(_ packet: Packet, channel: Link) {
+        guard let requested = packet.picture, let applied = desktop.choices.select(requested) else {
+            channel.send(Packet(type: .unsupported))
+            return
+        }
+        let limit = video
+        let options = guest?.canControl == true && sentFrame ? packet.desktopOptions : nil
         capture = Task { [weak self] in
             guard let self else { return }
             do {
                 if let lastCapture {
                     try await Task.sleep(until: lastCapture + .seconds(1.0 / Double(applied.rate.rawValue)),
-                                         clock: .continuous)
+                                         tolerance: .microseconds(100), clock: .continuous)
                 }
-                guard stream === channel, validScope() else { throw Problem.capture }
+                guard stream === channel, guest != nil, model?.library.roles.host == true,
+                      !Task.isCancelled else { throw Problem.capture }
+                // Recheck before any desktop action and immediately before every send.
+                if options != nil && !validScope() { throw Problem.capture }
                 let editing = options.flatMap { desktop.updateControls($0) }
                 lastCapture = .now
-                let bytes = try await desktop.capture(applied)
+                let frame = try await desktop.capture(applied, video: limit)
                 guard stream === channel, validScope(), !Task.isCancelled else { throw Problem.capture }
                 capture = nil
                 sentFrame = true
                 channel.arm(for: .seconds(3), problem: .lost)
-                channel.send(Packet(type: .frame, picture: applied, size: bytes.count, editingText: editing), body: bytes)
+                channel.send(Packet(type: .frame, picture: applied, size: frame.bytes.count,
+                                    editingText: editing, parameters: frame.parameters), body: frame.bytes)
+                if stream === channel, let next = queuedPull {
+                    queuedPull = nil
+                    scheduleFrame(next, channel: channel)
+                }
             } catch {
                 guard stream === channel else { return }
                 model?.hostIssue = .capture
@@ -262,6 +285,8 @@ final class HostService {
         channel?.onClose = nil
         capture?.cancel()
         capture = nil
+        queuedPull = nil
+        video = nil
         work?.cancel()
         work = nil
         desktop.finish()

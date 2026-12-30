@@ -79,6 +79,8 @@ private func frame() throws -> CGImage {
     #expect(workspace.session.key == key && !workspace.canvas && workspace.session.pending == first)
     workspace.deliverDemoFrame()
     #expect(workspace.canvas && workspace.session.established && workspace.session.preview == nil)
+    #expect(workspace.session.picture.applied?.rate == .sixty)
+    #expect(workspace.session.picture.measuredFPS == nil)
     workspace.session.showPreview(true)
     #expect(workspace.session.preview === workspace.session.media.frame && !workspace.session.live)
     workspace.navigate(.all)

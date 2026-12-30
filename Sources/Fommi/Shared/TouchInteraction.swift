@@ -7,7 +7,7 @@ struct TouchInteraction {
         let id: Int
         var position: CGPoint
     }
-    private enum Phase { case tap, moving, holding(Int), two, scroll, pinch, draining, cancelled }
+    private enum Phase { case tap, moving, holding(Int), two, pan, scroll, pinch, draining, cancelled }
     let size: CGSize
     let controls: ControlPreferences
     let mode: ControlPreferences.Touch
@@ -41,8 +41,15 @@ struct TouchInteraction {
         CGPoint(x: point.x / max(1, size.width), y: point.y / max(1, size.height))
     }
 
-    private mutating func target(_ point: CGPoint) {
-        if mode == .direct { pointer.point = picture.imagePoint(unit(point)) }
+    private mutating func target(_ point: CGPoint) -> Bool {
+        if mode == .direct { pointer.point = picture.imagePoint(unit(point)); return true }
+        let location = picture.viewPoint(pointer.point)
+        guard (0...1).contains(location.x), (0...1).contains(location.y) else {
+            picture.reveal(pointer.point)
+            phase = .cancelled
+            return false
+        }
+        return true
     }
 
     private func event(_ kind: RemoteInput.Kind, _ button: Int? = nil) -> RemoteInput {
@@ -53,7 +60,7 @@ struct TouchInteraction {
         guard case .tap = phase else { return [] }
         let button = controls.holdForSecondary ? 1 : 0
         phase = .holding(button)
-        target(start)
+        guard target(start) else { return [] }
         previous = start
         return [event(.down, button)]
     }
@@ -63,12 +70,12 @@ struct TouchInteraction {
             defer { phase = .cancelled }
             switch phase {
             case .tap:
-                target(start)
+                guard target(start) else { return [] }
                 return [event(.down, 0), event(.up, 0)]
             case .holding(let button): return [event(.up, button)]
             case .two, .draining:
                 guard now - began <= .milliseconds(450) else { return [] }
-                target(start)
+                guard target(start) else { return [] }
                 return [event(.down, 1), event(.up, 1)]
             default: return []
             }
@@ -100,7 +107,9 @@ struct TouchInteraction {
                 let drift = hypot(middle.x - start.x, middle.y - start.y)
                 let change = abs(distance - separation)
                 guard max(drift, change) >= 6 else { return [] }
-                phase = change > drift ? .pinch : .scroll
+                let horizontal = abs(middle.x - start.x) >= abs(middle.y - start.y)
+                let pan = picture.scale > 1 || (horizontal && picture.coverage.width > 1)
+                phase = change > drift ? .pinch : pan ? .pan : .scroll
             default: break
             }
             defer { separation = distance; previous = middle }
@@ -108,7 +117,7 @@ struct TouchInteraction {
                 return pinch(by: distance / separation, at: middle, physical: false)
             }
             let delta = CGPoint(x: middle.x - previous.x, y: middle.y - previous.y)
-            if picture.scale > 1 {
+            if case .pan = phase {
                 picture.pan(by: unit(delta))
                 return []
             }
@@ -121,12 +130,12 @@ struct TouchInteraction {
         let position = touches[0].position
         switch phase {
         case .two: phase = .draining
-        case .scroll, .pinch: phase = .cancelled
+        case .pan, .scroll, .pinch: phase = .cancelled
         case .tap:
             guard hypot(position.x - start.x, position.y - start.y) >= 5 else { return [] }
             if mode == .direct {
                 phase = .holding(0)
-                target(start)
+                guard target(start) else { return [] }
                 return [event(.down, 0)] + move(to: position)
             }
             phase = .moving
@@ -141,7 +150,7 @@ struct TouchInteraction {
         guard previous != position else { return [] }
         let delta = CGPoint(x: position.x - previous.x, y: position.y - previous.y)
         previous = position
-        pointer.move(by: unit(delta), speed: mode == .direct ? 1 : controls.trackingSpeed, zoom: picture.scale)
+        pointer.move(by: unit(delta), speed: mode == .direct ? 1 : controls.trackingSpeed, zoom: picture.magnification)
         picture.reveal(pointer.point)
         return [event(.move)]
     }

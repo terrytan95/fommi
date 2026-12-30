@@ -1,6 +1,6 @@
 import Foundation
 
-// One length-prefixed JSON header, then exactly the declared number of JPEG bytes.
+// One length-prefixed JSON header, then exactly the declared number of encoded bytes.
 // Only a controller waiting for a picture may read a binary body.
 struct Packet: Codable, Sendable {
     enum Kind: String, Codable {
@@ -21,6 +21,23 @@ struct Packet: Codable, Sendable {
     var cable: CableOffer?
     var desktopOptions: DesktopOptions?
     var editingText: Bool?
+    // A mutually negotiated video profile permits two ordered requests after the first frame.
+    // Absent on older peers, which always use one outstanding JPEG request.
+    enum Video: String, Codable, Sendable {
+        case jpeg, h264, hevc
+
+        var label: String {
+            switch self { case .jpeg: "JPEG"; case .h264: "H.264"; case .hevc: "H.265" }
+        }
+
+        var fallback: Self? {
+            switch self { case .jpeg: nil; case .h264: .jpeg; case .hevc: .h264 }
+        }
+
+        func supports(_ codec: Self) -> Bool { self == .hevc || self == codec || codec == .jpeg }
+    }
+    var video: Video?
+    var parameters: VideoParameters?
 
     // Compact profile keeps the offer within 8 KiB and readable by older controllers.
     static func offer(_ capabilities: PictureCapabilities) -> Packet {
@@ -50,6 +67,8 @@ struct Packet: Codable, Sendable {
     }
 
     private var validSize: Bool {
+        if video != nil && type != .hello && type != .offer && !(type == .pull && picture != nil) { return false }
+        if let parameters, type != .frame || !parameters.valid { return false }
         if type == .availability || type == .availabilityReply {
             return (type == .availabilityReply) == (control != nil) && size == nil && input == nil
                 && picture == nil && choices == nil && profile == nil && ticket == nil && cable == nil

@@ -73,6 +73,17 @@ func (c *Controller) picture() Picture {
 	return c.requested
 }
 
+// Request 60 explicitly only when the peer advertises it. Keep the saved Auto value.
+func (p Picture) controllerRequest(choices []Picture) Picture {
+	if p.Rate == 0 {
+		sixty := Picture{p.Resolution, 60}
+		if _, ok := sixty.choose(choices); ok {
+			return sixty
+		}
+	}
+	return p
+}
+
 func (c *Controller) Connect(ctx context.Context, addresses []string, port string, id Identity, pin *Fingerprint) error {
 	if len(addresses) < 1 || len(addresses) > 8 {
 		return ErrNetwork
@@ -179,7 +190,8 @@ func (c *Controller) exchange(parent context.Context, conn *tls.Conn, address st
 			c.Rollback(previous)
 			continue
 		}
-		if err = send(conn, packet{Type: "pull", Picture: &requested}, nil); err != nil {
+		target := requested.controllerRequest(choices)
+		if err = send(conn, packet{Type: "pull", Picture: &target}, nil); err != nil {
 			return ErrLost
 		}
 		header, err := read(conn)
@@ -204,7 +216,7 @@ func (c *Controller) exchange(parent context.Context, conn *tls.Conn, address st
 		if header.Type != "frame" || header.Picture == nil {
 			return ErrProtocol
 		}
-		choice, ok := requested.choose([]Picture{*header.Picture})
+		choice, ok := target.choose([]Picture{*header.Picture})
 		if !ok || !slices.Contains(choices, choice) {
 			return ErrProtocol
 		}

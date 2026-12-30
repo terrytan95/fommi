@@ -98,7 +98,8 @@ struct PictureControls: View {
                 Picker(L("Frame rate"), selection: $value.rate) {
                     ForEach(Picture.Rate.allCases, id: \.self) { item in
                         if item == .auto || item == value.rate || capabilities.supports(Picture(rate: item)) {
-                            Text(item.title).tag(item)
+                            let prefersSixty = capabilities.supports(Picture(resolution: value.resolution, rate: .sixty))
+                            Text(item == .auto && prefersSixty ? L("Auto · 60 fps") : item.title).tag(item)
                                 .disabled(!capabilities.supports(Picture(resolution: value.resolution, rate: item)))
                         }
                     }
@@ -204,7 +205,8 @@ struct SessionPicture: View {
                 Text(model.demo ? L("Demo result") : L("Applied")).font(.headline)
                 Text(applied.resolution.title + " · " + String(format: L("Up to %@"), applied.rate.title))
                 if !model.demo, let frame = model.session.media.frame {
-                    Text(L("Received") + " · \(frame.width) × \(frame.height)")
+                    let codec = model.session.receivedVideo.map { " · " + $0.label } ?? ""
+                    Text(L("Received") + " · \(frame.width) × \(frame.height)" + codec)
                     if let latency = model.firstFrameMS {
                         Text(String(format: L("First frame after approval · %d ms"), latency)).font(.callout)
                     }
@@ -231,6 +233,8 @@ struct SessionPicture: View {
 
 struct SessionCanvas: View {
     let model: Workspace
+    var fill = false
+    var inputSuspended = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -238,9 +242,10 @@ struct SessionCanvas: View {
                 Color.black.opacity(0.94)
                 if model.session.phase == .connected, let frame = model.session.media.current(at: .now) {
                     let viewport = Viewport(size: proxy.size,
-                                            pixels: .init(width: frame.width, height: frame.height))
+                                            pixels: .init(width: frame.width, height: frame.height), fill: fill)
                     #if os(iOS)
-                    MobileFrame(model: model, frame: frame, size: viewport.bounds.size)
+                    MobileFrame(model: model, frame: frame, size: viewport.bounds.size,
+                                coverage: viewport.coverage, inputSuspended: inputSuspended)
                     #else
                     Image(decorative: frame, scale: 1)
                         .resizable()
