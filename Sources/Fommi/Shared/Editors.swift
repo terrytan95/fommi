@@ -382,6 +382,11 @@ struct SessionPicture: View {
                     Image(systemName: "xmark.circle.fill")
                 }.buttonStyle(.plain).accessibilityLabel(L("Close picture settings"))
             }
+            if model.demo || model.session.supportsQuality {
+                Picker(L("Stream quality"), selection: Binding(get: { model.streamQuality }, set: { model.streamQuality = $0 })) {
+                    ForEach(StreamQuality.allCases, id: \.self) { Text($0.title).tag($0) }
+                }.pickerStyle(.menu).accessibilityIdentifier("session.quality")
+            }
             Text(L("Transmission target")).font(.subheadline.weight(.medium))
             PictureControls(value: Binding(get: { model.session.picture.requested },
                                            set: { model.applyPicture($0) }),

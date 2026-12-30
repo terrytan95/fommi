@@ -28,6 +28,7 @@ final class MacDesktop: HostDesktop {
         let stream: SCStream
         let video: Packet.Video
         let encoder: VideoEncoder?
+        let refinement = ScreenRefinement()
     }
     private var current: Capture?
     func restartVideo() {
@@ -36,7 +37,12 @@ final class MacDesktop: HostDesktop {
     }
     private var resetEncoder = false
     private var budget: Int?
-    func tune(_ percent: Int?) { budget = percent }
+    private var quality: StreamQuality?
+    private var hasBase = false
+    func tune(_ percent: Int?, quality: StreamQuality?) {
+        self.quality = quality
+        budget = percent.map { quality?.budget($0) ?? $0 }
+    }
     var cursorPosition: CursorPosition? {
         guard let bounds = scope?.bounds, let point = CGEvent(source: nil)?.location,
               bounds.contains(point) else { return nil }
@@ -83,6 +89,7 @@ final class MacDesktop: HostDesktop {
                 try await old.stream.stopCapture()
             }
             guard token == generation, screenAllowed, !Task.isCancelled else { throw Problem.capture }
+            hasBase = false
             let output = settings.resolution.fitted(scope.pixels)
             let config = SCStreamConfiguration()
             // 4:2:0 chroma subsampling needs even pixel dimensions.
@@ -115,10 +122,13 @@ final class MacDesktop: HostDesktop {
         }
         guard let current else { throw Problem.capture }
         let frame: ScreenFrame
+        let idle: Bool
         if let live = try await current.feed.next() {
+            idle = false
             frame = live
         } else {
             guard token == generation, screenAllowed, !Task.isCancelled else { throw Problem.capture }
+            idle = true
             frame = try await withCheckedThrowingContinuation { result in
                 SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: current.config) { sample, error in
                     guard error == nil, let pixels = sample?.imageBuffer else {
@@ -133,11 +143,23 @@ final class MacDesktop: HostDesktop {
               CVPixelBufferGetWidth(frame.pixels) == current.config.width,
               CVPixelBufferGetHeight(frame.pixels) == current.config.height else { throw Problem.capture }
         if resetEncoder, let encoder = current.encoder {
+            hasBase = false
             resetEncoder = false
             await encoder.prepare(width: current.config.width, height: current.config.height, preferred: codec)
         }
         let start = ContinuousClock.now
-        var result = try await frame.encode(using: current.encoder, percent: budget ?? 100)
+        let patch: EncodedFrame?
+        if let quality, quality != .responsive, current.encoder != nil {
+            patch = await current.refinement.update(frame, enabled: hasBase, idle: idle && quality != .economy)
+        } else { patch = nil }
+        var result: EncodedFrame
+        if let patch {
+            result = patch
+        } else {
+            result = try await frame.encode(using: current.encoder, percent: budget ?? 100)
+        }
+        guard token == generation, current.feed.active, !Task.isCancelled else { throw Problem.capture }
+        hasBase = (result.parameters != nil || result.patch != nil) && quality != .responsive && quality != nil
         result.encodeMS = (ContinuousClock.now - start).streamMS
         return result
     }
@@ -156,6 +178,10 @@ final class MacDesktop: HostDesktop {
         current?.stream.stopCapture { _ in }
         current = nil
         filter = nil
+        budget = nil
+        quality = nil
+        resetEncoder = false
+        hasBase = false
         controls = WindowControls()
         scope = nil
     }

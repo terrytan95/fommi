@@ -6,7 +6,7 @@ protocol HostDesktop: AnyObject {
     var screenAllowed: Bool { get }
     var inputAllowed: Bool { get }
     var choices: PictureCapabilities { get }
-    func tune(_ percent: Int?)
+    func tune(_ percent: Int?, quality: StreamQuality?)
     func restartVideo()
     var cursorPosition: CursorPosition? { get }
     func begin()
@@ -18,7 +18,7 @@ protocol HostDesktop: AnyObject {
 }
 
 extension HostDesktop {
-    func tune(_ percent: Int?) {}
+    func tune(_ percent: Int?, quality: StreamQuality?) {}
     func restartVideo() {}
     var cursorPosition: CursorPosition? { nil }
 }
@@ -292,7 +292,7 @@ final class HostService {
                 var offer = Packet.offer(desktop.choices)
                 if returning { offer.trust = true }
                 offer.video = video
-                if video != nil { offer.adaptive = true; offer.datagrams = true }
+                if video != nil { offer.adaptive = true; offer.datagrams = true; offer.refinement = true }
                 channel.send(offer)
                 if immediate { admit(peer, allowControl: true) }
                 while stream === channel {
@@ -428,7 +428,7 @@ final class HostService {
                     lane?.close()
                     desktop.restartVideo()
                 }
-                desktop.tune(packet.budget)
+                desktop.tune(packet.budget, quality: packet.quality)
                 if packet.budget != nil { trackCursor(channel) }
                 let frame = try await desktop.capture(applied, video: limit)
                 guard stream === channel, validScope(), !Task.isCancelled else { throw Problem.capture }
@@ -437,7 +437,7 @@ final class HostService {
                 channel.arm(for: .seconds(3), problem: .lost)
                 let header = Packet(type: .frame, picture: applied, size: frame.bytes.count,
                                     editingText: editing, parameters: frame.parameters,
-                                    encodeMS: packet.budget != nil ? frame.encodeMS : nil)
+                                    encodeMS: packet.budget != nil ? frame.encodeMS : nil, patch: frame.patch)
                 if packet.datagrams == true, let params = frame.parameters, lane?.ready == true,
                    (try? VideoParameters.validate(frame.bytes, codec: params.codec, requireKey: true)) == nil,
                    let burst = lane?.transmit(frame.bytes) {

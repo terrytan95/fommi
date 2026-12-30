@@ -163,14 +163,14 @@ struct MobilePictureTarget {
     private var slow = 0
     private var fast = 0
 
-    func request(_ preference: Picture, choices: PictureCapabilities, viewport: CGSize?, aspect: CGFloat) -> Picture {
+    func request(_ preference: Picture, choices: PictureCapabilities, viewport: CGSize?, aspect: CGFloat, maxTier: Int = 3) -> Picture {
         let result = choices.controllerRequest(preference)
         guard preference.resolution == .auto, let viewport,
               viewport.width > 0, viewport.height > 0, aspect > 0 else { return result }
         let longEdge = max(viewport.width, viewport.height)
         let desired = longEdge <= 1000 ? 0 : longEdge <= 1360 ? 1 : longEdge <= 1640 ? 2 : 3
         let sizes = Self.sizes[aspect >= 1.7 ? 0 : aspect >= 1.5 ? 1 : 2]
-        for resolution in sizes.prefix(min(desired, limit) + 1).reversed() {
+        for resolution in sizes.prefix(min(desired, limit, maxTier) + 1).reversed() {
             let candidate = Picture(resolution: resolution, rate: result.rate)
             if choices.supports(candidate) { return candidate }
         }

@@ -16,8 +16,12 @@ struct StreamReport {
     let roundTripMS: Double?
     let jitterMS: Double?
     var usedDatagrams = false
+    var embedded = false
+    var lostFrames = 0
     var summary: String {
         var parts = [usedDatagrams ? "QUIC + TCP" : "TCP", String(format: "%.2f Mbps", mbps)]
+        if embedded { parts.append("Tailscale") }
+        if lostFrames > 0 { parts.append(String(format: L("Missed video frames %d"), lostFrames)) }
         if let roundTripMS { parts.append(String(format: "RTT %.1f ms", roundTripMS)) }
         if let jitterMS { parts.append(String(format: L("Jitter %.1f ms"), jitterMS)) }
         if let encodeMS { parts.append(String(format: L("Encode %.1f ms"), encodeMS)) }
@@ -34,6 +38,8 @@ struct StreamPolicy {
     private var previousRTT: Double?
     private var jitter: Double?
     var receivedDatagram = false
+    var lostFrames = 0
+    var embedded = false
     private var bytes = 0
     private var count = 0
     private var encode = 0.0
@@ -74,6 +80,37 @@ struct StreamPolicy {
         defer { receivedDatagram = false; self.start = now; bytes = 0; count = 0; encode = 0; decode = 0; encoded = 0 }
         return StreamReport(mbps: Double(bytes) * 0.008 / elapsed,
                             encodeMS: encoded > 0 ? encode / Double(encoded) : nil,
-                            decodeMS: decode / Double(count), roundTripMS: previousRTT, jitterMS: jitter, usedDatagrams: receivedDatagram)
+                            decodeMS: decode / Double(count), roundTripMS: previousRTT, jitterMS: jitter, usedDatagrams: receivedDatagram,
+                            embedded: embedded, lostFrames: lostFrames)
+    }
+}
+
+enum StreamQuality: String, CaseIterable, Codable, Sendable {
+    case responsive, balanced, detail, economy
+
+    var title: String {
+        switch self {
+        case .responsive: L("Low latency")
+        case .balanced: L("Balanced")
+        case .detail: L("Fine detail")
+        case .economy: L("Data saver")
+        }
+    }
+
+    func budget(_ adaptive: Int) -> Int {
+        switch self {
+        case .responsive: max(35, adaptive * 7 / 10)
+        case .balanced: adaptive
+        case .detail: min(150, adaptive * 3 / 2)
+        case .economy: max(35, adaptive / 2)
+        }
+    }
+
+    var maxAutoTier: Int {
+        switch self {
+        case .economy: 1
+        case .responsive: 2
+        default: 3
+        }
     }
 }

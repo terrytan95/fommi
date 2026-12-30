@@ -79,6 +79,7 @@ final class Viewer {
     private var video: Packet.Video?
     private var lane: VideoLane?
     private var datagrams = false
+    private var refinement = false
     private var needSync = false
     private var adaptive = false
     private var policy = StreamPolicy()
@@ -187,7 +188,10 @@ final class Viewer {
         else { throw Problem.incompatible }
         choices = caps
         video = offer.video
+        policy.embedded = channel.embedded
         adaptive = offer.adaptive == true && video != nil
+        refinement = adaptive && offer.refinement == true
+        model.session.supportsQuality = refinement
         datagrams = adaptive && offer.datagrams == true && video != .jpeg
         guard choices.supports(model.session.picture.requested) else { throw Problem.pictureUnsupported }
         model.session.waitForApproval(token)
@@ -258,6 +262,7 @@ final class Viewer {
                     datagrams = false
                     lane?.close()
                     decoder = nil
+                    policy.lostFrames += 1
                     needSync = true
                     requestFrame()
                     continue
@@ -269,7 +274,11 @@ final class Viewer {
                 if pending.id == nil { requestFrame() }
                 let decoding = ContinuousClock.now
                 let image: DisplayFrame
-                if let parameters = packet.parameters {
+                if let patch = packet.patch {
+                    guard refinement, decoder != nil, model.session.picture.applied == applied,
+                          let base = model.session.media.currentDisplay(at: .now) else { throw Problem.incompatible }
+                    image = try await patch.applying(encoded, to: base)
+                } else if let parameters = packet.parameters {
                     let current = decoder ?? VideoDecoder()
                     decoder = current
                     do {
@@ -306,7 +315,7 @@ final class Viewer {
                     model.pins[record.id] = comparison.host
                 }
                 let first = model.session.receive(image, token: token, identityVerified: confirmed,
-                                                  inputAllowed: grant, video: packet.parameters?.codec ?? .jpeg)
+                                                  inputAllowed: grant, video: packet.patch == nil ? packet.parameters?.codec ?? .jpeg : model.session.receivedVideo)
                 model.session.updateTextFocus(model.controls.keyboardForText && packet.editingText == true,
                                               token: token)
                 if let id = pending.id {
@@ -320,7 +329,7 @@ final class Viewer {
                 if let fps = meter.receive(at: .now) {
                     model.session.measure(fps, token: token)
                     if adaptive { policy.observe(fps: fps, target: applied.rate.rawValue, continuous: meter.continuous) }
-                    if model.session.viewportPixels != nil, model.session.picture.requested.resolution == .auto {
+                    if (adaptive || model.session.viewportPixels != nil), model.session.picture.requested.resolution == .auto {
                         mobileTarget.observe(fps: fps, applied: applied, continuous: meter.continuous)
                     }
                 }
@@ -354,10 +363,13 @@ final class Viewer {
     private func requestFrame() {
         guard let model = active else { return }
         let picture = model.session.picture
+        let preset = refinement ? model.streamQuality : .balanced
+        let desktop = adaptive ? CGSize(width: 1920, height: 1080) : nil
         let requested = mobileTarget.request(picture.requested, choices: choices,
-                                             viewport: model.session.viewportPixels, aspect: model.session.frameAspect)
+                                             viewport: model.session.viewportPixels ?? desktop,
+                                             aspect: model.session.frameAspect, maxTier: preset.maxAutoTier)
         guard !needSync || outstanding.isEmpty else { return }
-        let depth = !needSync && video != nil && picture.requestID == nil ? (adaptive ? policy.depth : 2) : 1
+        let depth = !needSync && video != nil && picture.requestID == nil ? (adaptive && preset != .responsive ? policy.depth : 2) : 1
         guard outstanding.count < depth, outstanding.allSatisfy({ $0.id == nil && $0.requested == requested && $0.limit == video })
         else { return }
         link?.arm(for: .seconds(3), problem: .lost)
@@ -368,7 +380,8 @@ final class Viewer {
             outstanding.append((requested, picture.requestID, video))
             link?.send(Packet(type: .pull, picture: requested, desktopOptions: request, video: video,
                               budget: adaptive ? policy.percent : nil,
-                              datagrams: datagrams ? true : nil, resetVideo: needSync ? true : nil))
+                              datagrams: datagrams ? true : nil, resetVideo: needSync ? true : nil,
+                              quality: refinement ? preset : nil))
             needSync = false
         }
     }

@@ -152,3 +152,36 @@ private func checkCodec(_ codec: Packet.Video) async throws {
         }
     }
 }
+
+@Test func tileStreamPreservesUnchangedRowsAndRejectsBadBounds() async throws {
+    let refiner = ScreenRefinement()
+    let original = try testScreenPixels()
+    let updated = try testScreenPixels()
+    try #require(CVPixelBufferLockBaseAddress(updated, []) == kCVReturnSuccess)
+    let ptr = try #require(CVPixelBufferGetBaseAddress(updated))
+    memset(ptr + CVPixelBufferGetBytesPerRow(updated) * 19, 32, 4 * 128)
+    CVPixelBufferUnlockBaseAddress(updated, [])
+    let base = ScreenFrame(pixels: original, received: .now)
+    let step = ScreenFrame(pixels: updated, received: .now)
+    let initial = await refiner.update(base, enabled: false, idle: false)
+    #expect(initial == nil)
+    let next = await refiner.update(step, enabled: true, idle: false)
+    let packet = try #require(next)
+    let strip = try #require(packet.patch)
+    #expect(strip.row == 19 && strip.rows == 1)
+    let image = try await strip.applying(packet.bytes, to: DisplayFrame(original))
+    let result = try #require(image.pixels)
+    try #require(CVPixelBufferLockBaseAddress(result, .readOnly) == kCVReturnSuccess)
+    defer { CVPixelBufferUnlockBaseAddress(result, .readOnly) }
+    let pixels = try #require(CVPixelBufferGetBaseAddress(result))
+    let stride = CVPixelBufferGetBytesPerRow(result)
+    #expect(pixels.load(fromByteOffset: 19 * stride, as: UInt8.self) == 32)
+    #expect(pixels.load(fromByteOffset: 20 * stride, as: UInt8.self) == 255)
+    let still = await refiner.update(step, enabled: true, idle: true)
+    #expect(still?.patch?.rows == 360)
+    #expect(!FramePatch(width: Int.max, height: 360, row: 0, rows: 1).valid)
+    #expect(!FramePatch(width: 640, height: 360, row: 355, rows: 6).valid)
+    await #expect(throws: Problem.incompatible) {
+        _ = try await strip.applying(Data([0]), to: image)
+    }
+}

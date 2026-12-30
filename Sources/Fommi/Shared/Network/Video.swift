@@ -7,6 +7,7 @@ struct EncodedFrame: Sendable {
     let bytes: Data
     var parameters: VideoParameters?
     var encodeMS: Double?
+    var patch: FramePatch?
 }
 
 // Parameter sets travel outside the sample. A format change, including after

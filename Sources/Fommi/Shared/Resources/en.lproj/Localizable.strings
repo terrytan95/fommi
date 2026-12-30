@@ -550,3 +550,9 @@
 "Jitter %.1f ms" = "Jitter %.1f ms";
 "Encode %.1f ms" = "Encode %.1f ms";
 "Decode %.1f ms" = "Decode %.1f ms";
+"Stream quality" = "Stream quality";
+"Balanced" = "Balanced";
+"Fine detail" = "Fine detail";
+"Low latency" = "Low latency";
+"Data saver" = "Data saver";
+"Missed video frames %d" = "Missed video frames %d";

@@ -171,3 +171,25 @@ import Testing
         #expect(samples.count == ColorTheme.allCases.count)
     }
 }
+
+@MainActor @Test func streamSurfaceFitsNativeSessionAndClearsOnDisconnect() throws {
+    let workspace = Workspace(demoAt: .now)
+    let panel = NSHostingView(rootView: SessionPicture(model: workspace).padding(18).frame(width: 282))
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 282, height: 620),
+                          styleMask: .borderless, backing: .buffered, defer: true)
+    window.contentView = panel
+    #expect(panel.fittingSize.width == 282 && !window.isVisible)
+    let frame = DisplayFrame(try testScreenPixels())
+    let view = NSHostingView(rootView: VideoSurface(frame: frame, cursor: .init(x: 0.4, y: 0.5))
+        .frame(width: 640, height: 360))
+    window.contentView = view
+    view.layoutSubtreeIfNeeded()
+    #expect(view.fittingSize == CGSize(width: 640, height: 360))
+    let session = Session(demo: false)
+    let key = try #require(session.begin(UUID(), preferences: Picture()))
+    _ = session.receive(frame, token: key, identityVerified: true, inputAllowed: false, video: .hevc)
+    #expect(session.media.currentDisplay(at: .now) === frame)
+    session.invalidate(key, reason: .revoked)
+    #expect(session.media.display == nil)
+    window.contentView = nil
+}

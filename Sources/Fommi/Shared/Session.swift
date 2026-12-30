@@ -118,6 +118,7 @@ final class Session {
     var pointer = RemotePointer()
     var remoteCursor: CursorPosition?
     var measurements: StreamReport?
+    var supportsQuality = false
     private(set) var editingText = false
 
     func updateTextFocus(_ active: Bool, token: StreamKey) {
@@ -130,6 +131,7 @@ final class Session {
         receivedVideo = nil
         remoteCursor = nil
         measurements = nil
+        supportsQuality = false
         viewportPixels = nil
         frameAspect = 16.0 / 9
         pointer = RemotePointer()

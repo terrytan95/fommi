@@ -65,6 +65,9 @@ func TestRelayToAppleHost(t *testing.T) {
 	local, err := relay(token, func(ctx context.Context) (net.Conn, error) {
 		var d net.Dialer
 		return d.DialContext(ctx, "tcp4", net.JoinHostPort("127.0.0.1", raw))
+	}, func(ctx context.Context) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "udp4", net.JoinHostPort("127.0.0.1", raw))
 	})
 	if err != nil {
 		t.Fatal(err)

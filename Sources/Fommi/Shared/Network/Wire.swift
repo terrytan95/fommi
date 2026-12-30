@@ -25,7 +25,7 @@ struct Packet: Codable, Sendable {
     var cable: CableOffer?
     var desktopOptions: DesktopOptions?
     var editingText: Bool?
-    // A mutually negotiated video profile permits two ordered requests after the first frame.
+    // Legacy video permits two ordered pulls. Adaptive controllers may use up to five.
     // Absent on older peers, which always use one outstanding JPEG request.
     enum Video: String, Codable, Sendable {
         case jpeg, h264, hevc
@@ -51,6 +51,9 @@ struct Packet: Codable, Sendable {
     var laneID: UUID?
     var burst: BurstHeader?
     var resetVideo: Bool?
+    var refinement: Bool?
+    var quality: StreamQuality?
+    var patch: FramePatch?
 
     // Compact profile keeps the offer within 8 KiB and readable by older controllers.
     static func offer(_ capabilities: PictureCapabilities) -> Packet {
@@ -80,6 +83,10 @@ struct Packet: Codable, Sendable {
     }
 
     private var validSize: Bool {
+        if let refinement, !refinement || type != .offer { return false }
+        if quality != nil && (type != .pull || budget == nil) { return false }
+        if let patch, type != .frame || !patch.valid || parameters != nil || picture == nil ||
+            (size ?? 0) > FramePatch.maximum { return false }
         if let datagrams, !datagrams || (type != .offer && type != .pull) { return false }
         if let resetVideo, !resetVideo || type != .pull { return false }
         if (type == .lane) != (laneID != nil) || (type == .burst) != (burst != nil) { return false }

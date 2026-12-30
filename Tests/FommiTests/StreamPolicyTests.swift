@@ -46,3 +46,25 @@ import Testing
     #expect(!BurstHeader(id: 1, bytes: BurstHeader.maximum + 1).valid)
     #expect(!BurstHeader(id: 0, bytes: 3).valid)
 }
+
+@MainActor @Test func qualityPresetPreservesPreferencesAndManualSizes() throws {
+    let suite = "Fommi.tests.stream." + UUID().uuidString
+    let prefs = try #require(UserDefaults(suiteName: suite))
+    defer { prefs.removePersistentDomain(forName: suite) }
+    let workspace = Workspace(storage: prefs)
+    #expect(workspace.streamQuality == .balanced)
+    workspace.streamQuality = .detail
+    let demo = Workspace(demoAt: .now)
+    demo.streamQuality = .economy
+    #expect(Workspace(storage: prefs).streamQuality == .detail)
+    let manual = Picture(resolution: .qhd, rate: .oneTwenty)
+    let target = MobilePictureTarget()
+    for mode in StreamQuality.allCases {
+        #expect(target.request(manual, choices: .jpeg, viewport: CGSize(width: 800, height: 600),
+                               aspect: 1.78, maxTier: mode.maxAutoTier) == manual)
+    }
+    #expect(StreamQuality.detail.budget(100) == 150)
+    #expect(StreamQuality.economy.budget(100) == 50)
+    #expect(target.request(Picture(), choices: .jpeg, viewport: CGSize(width: 2560, height: 1440),
+                           aspect: 1.78, maxTier: StreamQuality.economy.maxAutoTier).resolution == .hd)
+}

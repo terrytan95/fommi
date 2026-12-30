@@ -51,7 +51,7 @@ actor VideoEncoder {
         if percent != lastPercent {
             let base = bitrate(width: CVPixelBufferGetWidth(frame.pixels), height: CVPixelBufferGetHeight(frame.pixels),
                                rate: rate.rawValue)
-            let target = max(750_000, base * min(100, max(35, percent)) / 100)
+            let target = max(750_000, min(35_000_000, base * min(150, max(35, percent)) / 100))
             if VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AverageBitRate,
                                     value: target as CFNumber) == noErr { lastPercent = percent }
         }
