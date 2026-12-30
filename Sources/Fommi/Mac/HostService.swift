@@ -107,7 +107,33 @@ final class HostService {
         }
     }
 
+    private var canShowCode: Bool {
+        guard let model else { return false }
+        return !model.demo && model.panel == .controlCode && model.windowPresented && model.host.accepting
+            && !model.storageError && model.library.roles.host && !model.needsQuitConfirmation && stream == nil
+            && desktop.screenAllowed && desktop.inputAllowed && listener?.port != nil
+    }
+
+    func openCode() {
+        guard canShowCode, model?.controlCode == nil else { return }
+        model?.controlCode = ControlCode(now: .now)
+        let name = PairingInvite.computerName
+        if !loopbackOnly { listener?.advertiseCode(as: name.utf8.count <= 63 ? name : "Fommi Mac") }
+    }
+
+    func refreshCode(at now: ContinuousClock.Instant) {
+        guard model?.controlCode != nil else { return }
+        if !canShowCode || model?.controlCode?.rotate(at: now) != true { closeCode() }
+    }
+
+    func closeCode() {
+        guard model?.controlCode != nil else { return }
+        model?.controlCode = nil
+        if !loopbackOnly { listener?.advertiseCode(as: nil) }
+    }
+
     func stopListening() {
+        closeCode()
         startID = nil
         listener?.stop()
         listener = nil
@@ -142,15 +168,52 @@ final class HostService {
                     channel.send(Packet(type: .availabilityReply, control: desktop.inputAllowed), thenClose: true)
                     return
                 }
-                guard first.type == .hello else { throw Problem.incompatible }
+                let byCode = first.type == .codeStart
+                if byCode {
+                    do {
+                        guard canShowCode, let lease = model.controlCode?.reserve(at: .now) else { throw Problem.invalidCode }
+                        defer {
+                            model.controlCode?.release(lease)
+                            refreshCode(at: .now)
+                        }
+                        try await verifyCode(first, on: channel, peers: Comparison(host: local, controller: peer), lease: lease)
+                        guard candidates[id] === channel, channel.closed == nil, canShowCode,
+                              model.controlCode?.current(lease, at: .now) == true else { throw Problem.invalidCode }
+                        // Consume before making the channel the active stream, with no suspension in between.
+                        closeCode()
+                    } catch {
+                        channel.send(Packet(type: .denied), thenClose: true)
+                        return
+                    }
+                    model.panel = nil
+                } else {
+                    guard first.type == .hello else { throw Problem.incompatible }
+                    if model.controlCode != nil {
+                        channel.send(Packet(type: .busy), thenClose: true)
+                        return
+                    }
+                }
                 candidates[id] = nil
                 video = first.video.map { VideoEncoder.preferred(for: $0) }
-                beginRequest(channel, local: local, peer: peer, model: model)
+                beginRequest(channel, local: local, peer: peer, model: model, byCode: byCode)
             } catch { channel.close() }
         }
     }
 
-    private func beginRequest(_ channel: Link, local: Fingerprint, peer: Fingerprint, model: Workspace) {
+    private func verifyCode(_ first: Packet, on channel: Link, peers: Comparison, lease: UUID) async throws {
+        guard let model, let start = first.ticket, let digits = model.controlCode?.digits else {
+            throw Problem.invalidCode
+        }
+        let exchange = CodeExchange()
+        let reply = try await exchange.begin(digits, peers: peers, replyingTo: start)
+        guard canShowCode, model.controlCode?.current(lease, at: .now) == true else { throw Problem.invalidCode }
+        channel.send(Packet(type: .codeReply, ticket: reply))
+        let response = try await channel.read()
+        guard response.type == .codeProof, let proof = response.ticket,
+              try await exchange.finish(proof).isEmpty else { throw Problem.invalidCode }
+    }
+
+    private func beginRequest(_ channel: Link, local: Fingerprint, peer: Fingerprint, model: Workspace, byCode: Bool) {
         stream = channel
         channel.onClose = { [weak self, weak channel] _ in
             guard let self, self.stream === channel else { return }
@@ -160,11 +223,12 @@ final class HostService {
             guard let self else { return }
             do {
                 guard stream === channel, model.host.accepting else { return }
-                channel.arm(for: .seconds(60))
-                model.incoming = Comparison(host: local, controller: peer)
+                channel.arm(for: .seconds(byCode ? 5 : 60))
+                if !byCode { model.incoming = Comparison(host: local, controller: peer) }
                 var offer = Packet.offer(desktop.choices)
                 offer.video = video
                 channel.send(offer)
+                if byCode { admit(peer, allowControl: true) }
                 while stream === channel {
                     let packet = try await channel.read()
                     guard stream === channel else { return }
@@ -203,10 +267,15 @@ final class HostService {
     }
 
     func reply(_ id: UUID, allowControl: Bool?) {
-        guard let model, let request = model.incoming, request.id == id, let stream else { return }
+        guard let request = model?.incoming, request.id == id else { return }
+        admit(request.controller, allowControl: allowControl)
+    }
+
+    private func admit(_ peer: Fingerprint, allowControl: Bool?) {
+        guard let model, let stream else { return }
         guard let control = allowControl, model.host.accepting, model.library.roles.host,
               desktop.screenAllowed, !control || desktop.inputAllowed else { end(.denied); return }
-        let admitted = Host.Guest(name: String(request.controller.display.prefix(14)), canControl: control, awaitingFrame: true)
+        let admitted = Host.Guest(name: String(peer.display.prefix(14)), canControl: control, awaitingFrame: true)
         desktop.begin()
         guest = admitted
         model.incoming = nil
@@ -276,7 +345,10 @@ final class HostService {
     func permissionChanged() {
         guard let model, !model.demo else { return }
         if !model.library.roles.host || !desktop.screenAllowed { shutdown() }
-        else if guest?.canControl == true && !desktop.inputAllowed { end(.denied) }
+        else if !desktop.inputAllowed {
+            closeCode()
+            if guest?.canControl == true { end(.denied) }
+        }
     }
 
     private func end(_ packet: Packet.Kind?) {

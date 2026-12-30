@@ -8,6 +8,9 @@ enum SetupStep: Hashable { case welcome, roles, permission(Capability), check, r
 enum Panel: Identifiable, Hashable {
     case computer(UUID?), picture(UUID?), permission(Capability), keyboard, pairing, incoming
     case pairingCode
+    #if os(macOS)
+    case controlCode
+    #endif
     #if os(iOS)
     case controls, voice
     #endif
@@ -70,6 +73,7 @@ final class Workspace {
     @ObservationIgnored var service: HostService?
     @ObservationIgnored let invitation = PairingInvite()
     var incoming: Comparison?
+    var controlCode: ControlCode?
     var hostIssue: Problem?
     var startingHost = false
     var windowPresented = true
@@ -87,6 +91,7 @@ final class Workspace {
             #endif
             #if os(macOS)
             if oldValue == .pairingCode && panel != .pairingCode { invitation.stop() }
+            if oldValue == .controlCode && panel != .controlCode { service?.closeCode() }
             #endif
         }
     }

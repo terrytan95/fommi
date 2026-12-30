@@ -59,6 +59,59 @@ func TestWireLimits(t *testing.T) {
 	}
 }
 
+func TestCodePeerConflictSpendsNoAttempt(t *testing.T) {
+	host, err := NewIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewer, err := NewIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	done := make(chan error, 1)
+	attempted := false
+	screen := &fixture{}
+	go func() {
+		raw, err := listener.Accept()
+		if err != nil {
+			done <- err
+			return
+		}
+		done <- ServeWithCode(ctx, raw, host, func(context.Context, Comparison) Grant {
+			t.Error("unexpected manual fallback")
+			return Decline
+		}, func(context.Context, Comparison) (string, func() bool) {
+			attempted = true
+			return "", nil
+		}, screen)
+	}()
+	client := Controller{CheckCodePeer: func(peer Fingerprint) error {
+		if peer != host.Fingerprint() {
+			t.Error("unexpected TLS identity")
+		}
+		return ErrChanged
+	}}
+	err = client.ConnectWithCode(ctx, "127.0.0.1", fmt.Sprint(listener.Addr().(*net.TCPAddr).Port), viewer, nil, "000001")
+	if !errors.Is(err, ErrChanged) {
+		t.Fatal("candidate not rejected before pairing", err)
+	}
+	select {
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	case <-done:
+		if attempted || screen.begin || screen.captured {
+			t.Fatal("consumed an attempt or opened the desktop")
+		}
+	}
+}
+
 func TestAttended(t *testing.T) {
 	for _, mode := range []string{"deny", "view", "control", "mismatch"} {
 		t.Run(mode, func(t *testing.T) {

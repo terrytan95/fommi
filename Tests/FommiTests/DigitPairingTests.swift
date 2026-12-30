@@ -1,0 +1,165 @@
+import Foundation
+import Network
+import Testing
+@testable import Fommi
+
+@MainActor @Test func sixDigitsPreferIPv4AndRetryOnlyRouteErrors() async throws {
+    let device = try DeviceIdentity()
+    for failure in [Problem.noRoute, .identity, .changedPeer, .localNetwork, .cancelled, .invalidCode] {
+        var attempts: [NWProtocolIP.Options.Version] = []
+        do {
+            _ = try await PairDigits.dialNearby(device) { parameters in
+                let ip = try #require(parameters.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options)
+                attempts.append(ip.version)
+                throw failure
+            }
+            Issue.record("Unexpected connection")
+        } catch let issue as Problem { #expect(issue == failure) }
+        let expected: [NWProtocolIP.Options.Version] = failure == .noRoute ? [.v4, .v6] : [.v4]
+        #expect(attempts == expected)
+    }
+}
+
+@Test func sixDigitsDiscoveryAndWireRequireSpecificInputs() throws {
+    let selected = NWEndpoint.service(name: "Studio", type: PairDigits.service, domain: "local.", interface: nil)
+    #expect(selected.codeName == "Studio")
+    #expect(NWEndpoint.service(name: "   ", type: PairDigits.service, domain: "local.", interface: nil).codeName == nil)
+    #expect(NWEndpoint.service(name: "Other", type: "_http._tcp", domain: "local.", interface: nil).codeName == nil)
+    #expect(NWEndpoint.service(name: "Studio", type: PairDigits.service, domain: "example.org.", interface: nil).codeName == nil)
+    #expect(NWEndpoint.service(name: "Bad\nname", type: PairDigits.service, domain: "local.", interface: nil).codeName == nil)
+    for kind in [Packet.Kind.codeStart, .codeReply, .codeProof] {
+        for bad in [Packet(type: kind), Packet(type: kind, control: true, ticket: Data([0])),
+                    Packet(type: kind, ticket: Data(repeating: 0, count: 1025))] {
+            #expect(throws: Problem.incompatible) { _ = try bad.encode() }
+        }
+    }
+}
+
+@Test func sixDigitsPreserveLeadingZerosAndExpire() throws {
+    #expect(PairDigits.normalized("001 234") == "001234")
+    #expect(PairDigits.normalized("12-34-56") == "123456")
+    for invalid in ["", "12345", "1234567", "+12345", "９９９９９９", "42a123"] {
+        #expect(!PairDigits.valid(invalid))
+    }
+    let start = ContinuousClock.now
+    var code = ControlCode(now: start)
+    #expect(PairDigits.valid(code.digits))
+    let previous = code.digits
+    let initial = code.reserve(at: start)
+    let lease = try #require(initial)
+    #expect(code.reserve(at: start) == nil)
+    #expect(code.current(lease, at: start + .seconds(59)))
+    #expect(!code.current(lease, at: start + .seconds(60)))
+    let rotated = code.rotate(at: start + .seconds(60))
+    #expect(rotated)
+    #expect(!code.current(lease, at: start + .seconds(61)) && code.digits != previous)
+    for _ in 0..<4 {
+        let next = code.reserve(at: start + .seconds(61))
+        code.release(try #require(next))
+    }
+    #expect(code.reserve(at: start + .seconds(62)) == nil)
+    let renewed = code.rotate(at: start + .seconds(120))
+    #expect(!renewed)
+    var untouched = ControlCode(now: start)
+    let active = untouched.rotate(at: start + .seconds(300))
+    #expect(!active)
+}
+
+@MainActor @Test func sixDigitsAuthorizeOneLiveControlSession() async throws {
+    let suite = "Fommi.test.code." + UUID().uuidString
+    let host = Workspace(storage: try #require(UserDefaults(suiteName: suite + ".host")))
+    let client = Workspace(storage: try #require(UserDefaults(suiteName: suite + ".viewer")))
+    defer {
+        client.shutdown()
+        host.shutdown()
+        for suffix in [".host", ".viewer"] { UserDefaults.standard.removePersistentDomain(forName: suite + suffix) }
+    }
+    host.pairingStore = try TemporaryVault()
+    client.pairingStore = try TemporaryVault()
+    client.endSetup()
+    host.endSetup()
+    host.library.roles.host = true
+    let desktop = TestDesktop()
+    let service = HostService(model: host, desktop: desktop, loopbackOnly: true)
+    host.service = service
+    service.start()
+    try await waitFor { service.port != nil }
+    let port = try #require(service.port)
+    host.panel = .controlCode
+    client.panel = .computer(nil)
+    desktop.inputAllowed = false
+    service.openCode()
+    #expect(host.controlCode == nil)
+    desktop.inputAllowed = true
+    service.openCode()
+    let unused = try #require(host.controlCode?.digits)
+    host.panel = nil
+    #expect(host.controlCode == nil)
+    await #expect(throws: Problem.invalidCode) {
+        try await client.joinWithCode(unused, address: "127.0.0.1", port: port)
+    }
+    host.panel = .controlCode
+    service.openCode()
+    // Withdrawal after the challenge, before the proof, must still revoke it.
+    let withdrawn = try #require(host.controlCode?.digits)
+    let local = try await client.pairingStore.identity()
+    let transport = try Link(address: "127.0.0.1", port: port, device: local)
+    defer { transport.close() }
+    let peer = try await transport.start()
+    let comparison = Comparison(host: peer, controller: try local.credentials().fingerprint)
+    let exchange = CodeExchange()
+    let start = try await exchange.begin(withdrawn, peers: comparison)
+    transport.send(Packet(type: .codeStart, ticket: start))
+    let reply = try await transport.read()
+    let proof = try await exchange.finish(try #require(reply.ticket))
+    host.panel = nil
+    host.panel = .controlCode
+    service.openCode()
+    transport.send(Packet(type: .codeProof, ticket: proof))
+    let denied = try await transport.read()
+    #expect(denied.type == .denied && desktop.approvals == 0 && host.controlCode?.attempts == 0)
+
+    let good = try #require(host.controlCode?.digits)
+    let wrong = good == "000000" ? "000001" : "000000"
+    await #expect(throws: Problem.invalidCode) {
+        try await client.joinWithCode(wrong, address: "127.0.0.1", port: port)
+    }
+    #expect(client.library.computers.isEmpty && client.pins.isEmpty && host.incoming == nil)
+    #expect(try await client.pairingStore.pins().isEmpty)
+    #expect(desktop.approvals == 0 && desktop.captures == 0)
+    try await waitFor { host.controlCode?.attempts == 1 && host.controlCode?.checking == false }
+    let remembered = Computer(name: "My Studio", addresses: ["127.0.0.1"], kind: .mini, nickname: "Work")
+    client.saveComputer(remembered)
+    client.panel = .computer(nil)
+    let other = try DeviceIdentity().credentials().fingerprint
+    try await client.pairingStore.remember(other, for: remembered.id)
+    await #expect(throws: Problem.changedPeer) {
+        try await client.joinWithCode(good, address: "127.0.0.1", port: port)
+    }
+    #expect(try await client.pairingStore.pins()[remembered.id] == other)
+    try await client.pairingStore.forget(remembered.id)
+    try await client.joinWithCode(good, address: "127.0.0.1", port: port)
+    try await waitFor { client.canvas && client.session.canControl }
+    #expect(host.incoming == nil && client.pairing == nil && host.controlCode == nil)
+    #expect(host.panel == nil && desktop.approvals == 1 && desktop.captures > 0)
+    let computer = try #require(client.library.computers.first)
+    #expect(computer.nickname == "Work" && computer.id == remembered.id && client.library.computers.count == 1)
+    #expect(client.pins[computer.id] != nil && client.library.recent.count == 1)
+    client.session.focus()
+    #expect(client.viewer?.send(.init(kind: .text, text: "Hello")) == true)
+    try await waitFor { desktop.events.contains { $0.text == "Hello" } }
+    client.disconnect()
+    try await waitFor { host.host.guests.isEmpty }
+    client.panel = .computer(nil)
+    await #expect(throws: Problem.invalidCode) {
+        try await client.joinWithCode(good, address: "127.0.0.1", port: port)
+    }
+    client.panel = nil
+    let key = try #require(client.session.begin(computer.id, preferences: Picture()))
+    client.startViewer(computer, token: key, port: port)
+    try await waitFor { client.pairing != nil && host.incoming != nil }
+    #expect(desktop.approvals == 1 && !client.canvas)
+    service.reply(try #require(host.incoming?.id), allowControl: nil)
+    try await waitFor { client.session.target == nil }
+    #expect(client.session.problem == .refused)
+}

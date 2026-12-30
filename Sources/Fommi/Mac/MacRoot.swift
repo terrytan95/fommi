@@ -46,10 +46,11 @@ struct MacRoot: View {
                 case .incoming: PairingCard(model: model, incoming: true)
                 case .keyboard: RemoteKeyboard(model: model)
                 case .pairingCode: PairingInviteView(model: model)
+                case .controlCode: ShowControlCode(model: model)
                 }
             }
             .padding(26)
-            .frame(width: panel.isPermission ? 690 : 470)
+            .frame(width: panel.isPermission ? 690 : panel == .computer(nil) ? nil : 470)
             .background(Mist()).onAppear { model.session.blur() }
         }
         .alert(L("Switch computer?"), isPresented: Binding(get: { model.switchTarget != nil },

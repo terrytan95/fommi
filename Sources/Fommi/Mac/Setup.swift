@@ -267,6 +267,12 @@ struct MacSettings: View {
                 LanguagePicker(selection: $model.language).controlSize(.large)
                 if !model.demo {
                     LoginItem()
+                    Button { model.panel = .controlCode } label: {
+                        Label(L("Show a pairing code"), systemImage: "number.square")
+                    }
+                    .controlSize(.large)
+                    .accessibilityIdentifier("settings.showCode")
+                    .disabled(model.storageError || model.needsQuitConfirmation || model.incoming != nil)
                     Button { model.panel = .pairingCode } label: {
                         Label(L("Pair a mobile device"), systemImage: "iphone.and.arrow.forward")
                     }

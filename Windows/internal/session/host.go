@@ -27,6 +27,11 @@ type Desktop interface {
 
 func Serve(ctx context.Context, socket net.Conn, id Identity,
 	approve func(context.Context, Comparison) Grant, desktop Desktop) error {
+	return ServeWithCode(ctx, socket, id, approve, nil, desktop)
+}
+
+func ServeWithCode(ctx context.Context, socket net.Conn, id Identity,
+	approve func(context.Context, Comparison) Grant, access CodeAccess, desktop Desktop) error {
 	defer socket.Close()
 	config, err := id.config(true, nil)
 	if err != nil {
@@ -71,16 +76,28 @@ func Serve(ctx context.Context, socket net.Conn, id Identity,
 		}
 		return send(conn, packet{Type: "availabilityReply", Control: &canRequest}, nil)
 	}
-	if h.Type != "hello" {
+	byCode := h.Type == "codeStart"
+	if byCode {
+		if err := verifyCode(ctx, conn, comparison, h, access); err != nil {
+			send(conn, packet{Type: "denied"}, nil)
+			return ErrDenied
+		}
+	} else if h.Type != "hello" {
 		return ErrProtocol
 	}
 	until := time.Now().Add(time.Minute)
+	if byCode {
+		until = time.Now().Add(5 * time.Second)
+	}
 	conn.SetDeadline(until)
 	if err = send(conn, packet{Type: "offer", Choices: basicModes, Profile: "jpeg-2"}, nil); err != nil {
 		return err
 	}
 	request, stop := context.WithDeadline(ctx, until)
-	grant := approve(request, comparison)
+	grant := Control
+	if !byCode {
+		grant = approve(request, comparison)
+	}
 	approved := request.Err() == nil && (grant == ViewOnly || grant == Control)
 	stop()
 	if !approved {

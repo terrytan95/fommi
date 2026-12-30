@@ -25,7 +25,7 @@ struct SharingControls: View {
             } else if model.host.permissions[.screen] != .available {
                 Text(L("Check screen permission before accepting requests. Input is optional."))
             } else {
-                Text(L("Other Fommi devices can check whether requests are enabled. You approve each session. Turning this off keeps current guests connected."))
+                Text(L("Approve requests individually or show a code for one control session. Turning this off keeps current guests connected."))
             }
             if let issue = model.hostIssue {
                 Label(issue.message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)

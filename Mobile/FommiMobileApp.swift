@@ -69,6 +69,7 @@ private struct PrimaryController: View {
                 VoicePanel(model: model).preferredColorScheme(model.appearance.scheme)
             } else {
                 ScrollView { panelContent(panel) }
+                    .scrollDismissesKeyboard(.interactively)
                     .padding(22).background(Mist())
                     .presentationDetents(panel == .computer(nil) || panel == .pairing || panel == .pairingCode
                                          ? [.large] : [.medium, .large])
@@ -234,7 +235,7 @@ private struct Welcome: View {
                     DeviceArt(kind: .laptop, width: 110)
                 }.padding(.vertical, 12).accessibilityHidden(true)
                 Text(L("This device is a controller only.")).font(.headline)
-                Text(L("Pair with your Mac, scan a QR code or enter an address. Each session needs approval."))
+                Text(L("Pair with your Mac, scan a QR code or enter an address. A six-digit code authorizes one control session."))
                     .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 Button(L("Continue")) { model.endSetup() }
                     .buttonStyle(PrimaryButton(wide: true)).accessibilityIdentifier("welcome.continue")

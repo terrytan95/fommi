@@ -185,6 +185,10 @@ func (h packet) pictureOffer() ([]Picture, error) {
 }
 
 func (h packet) validSize() bool {
+	if h.Type == "codeStart" || h.Type == "codeReply" || h.Type == "codeProof" {
+		return len(h.Ticket) > 0 && len(h.Ticket) <= 1024 && h.Size == 0 && h.Picture == nil &&
+			h.Input == nil && h.Control == nil && h.Choices == nil && h.Profile == ""
+	}
 	if h.Type == "availability" || h.Type == "availabilityReply" {
 		return (h.Type == "availabilityReply") == (h.Control != nil) && h.Size == 0 &&
 			h.Picture == nil && h.Input == nil && h.Choices == nil && h.Ticket == nil && h.Profile == ""

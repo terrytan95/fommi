@@ -50,7 +50,7 @@ func TestApplePeer(t *testing.T) {
 		if err = inv.Serve(ctx, listener, id); err != nil {
 			t.Fatal(err)
 		}
-	case "server":
+	case "server", "codeHost":
 		l, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 		if err != nil {
 			t.Fatal(err)
@@ -73,12 +73,21 @@ func TestApplePeer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = Serve(ctx, raw, id, func(_ context.Context, c Comparison) Grant {
+		var access CodeAccess
+		if role == "codeHost" {
+			access = func(_ context.Context, c Comparison) (string, func() bool) {
+				return "001204", func() bool { return c.Controller == expected }
+			}
+		}
+		err = ServeWithCode(ctx, raw, id, func(_ context.Context, c Comparison) Grant {
+			if role == "codeHost" {
+				t.Error("code triggered a manual prompt")
+			}
 			if c.Controller != expected {
 				return Decline
 			}
 			return Control
-		}, screen)
+		}, access, screen)
 		if !screen.closed || !screen.captured {
 			t.Fatalf("server %v", err)
 		}
@@ -88,7 +97,7 @@ func TestApplePeer(t *testing.T) {
 			}
 		}
 		t.Fatal("missing Unicode text")
-	case "client":
+	case "client", "codeClient":
 		got, control, err := Availability(ctx, netip.MustParseAddr("127.0.0.1"), os.Getenv("FOMMI_TEST_PORT"), &expected)
 		if err != nil || !control || got != expected {
 			t.Fatal("availability from Swift host", err)
@@ -114,7 +123,34 @@ func TestApplePeer(t *testing.T) {
 				cancel()
 			}
 		}
-		err = c.Connect(ctx, []string{"127.0.0.1"}, os.Getenv("FOMMI_TEST_PORT"), id, &expected)
+		if role == "codeClient" {
+			var digits string
+			if _, err = fmt.Scanln(&digits); err != nil {
+				t.Fatal(err)
+			}
+			c.Approve = func(context.Context, Comparison, string) bool { t.Error("unexpected approval"); return false }
+			checked, saved := false, false
+			c.CheckCodePeer = func(peer Fingerprint) error {
+				if peer != expected {
+					return ErrChanged
+				}
+				checked = true
+				return nil
+			}
+			c.Remember = func(peer Fingerprint) error {
+				if !checked || peer != expected {
+					return ErrIdentity
+				}
+				saved = true
+				return nil
+			}
+			err = c.ConnectWithCode(ctx, "127.0.0.1", os.Getenv("FOMMI_TEST_PORT"), id, nil, digits)
+			if !checked || !saved {
+				t.Error("missing code peer verification or first-frame save")
+			}
+		} else {
+			err = c.Connect(ctx, []string{"127.0.0.1"}, os.Getenv("FOMMI_TEST_PORT"), id, &expected)
+		}
 		if frames < 4 {
 			t.Fatal("client", frames, err)
 		}

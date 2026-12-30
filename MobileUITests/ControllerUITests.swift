@@ -2,6 +2,69 @@ import XCTest
 
 final class ControllerUITests: XCTestCase {
     @MainActor
+    func testQuickAddAndCodeEntry() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-Fommi.language", "en", "-Fommi.appearance", "dark"]
+        app.launch()
+        defer { app.terminate() }
+        func tap(_ identifier: String) {
+            let button = app.buttons[identifier].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            XCTAssertTrue(button.isHittable)
+            button.tap()
+        }
+        #if targetEnvironment(simulator)
+        if app.buttons["welcome.continue"].waitForExistence(timeout: 2) { tap("welcome.continue") }
+        #endif
+        func capture(_ label: String) {
+            let image = XCTAttachment(screenshot: app.screenshot())
+            image.name = label
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        tap("library.add")
+        XCTAssertTrue(app.buttons["computer.save"].waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["computer.save"].isEnabled)
+        let address = app.textFields["computer.addresses"]
+        XCTAssertTrue(address.waitForExistence(timeout: 4))
+        capture("Quick-Add")
+        address.tap()
+        address.typeText("studio-mac.local")
+        let name = app.textFields["computer.name"]
+        XCTAssertEqual(name.value as? String, "Studio Mac")
+        XCTAssertTrue(app.buttons["computer.save"].isEnabled)
+        XCTAssertFalse(app.textFields["computer.nickname"].exists)
+        XCTAssertTrue(app.buttons["computer.scan"].exists && app.buttons["computer.tailnet"].exists)
+        if !app.buttons["computer.code"].isHittable { app.swipeUp() }
+        tap("computer.code")
+        let field = app.textFields["code.digits"]
+        XCTAssertTrue(field.waitForExistence(timeout: 4))
+        XCTAssertFalse(app.buttons["code.continue"].isEnabled)
+        capture("Six-Digits")
+        field.tap()
+        field.typeText("00345")
+        XCTAssertFalse(app.buttons["code.continue"].isEnabled)
+        field.typeText("6")
+        XCTAssertTrue(app.buttons["code.continue"].isEnabled)
+        field.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertFalse(app.buttons["code.continue"].isEnabled)
+        if !app.buttons["code.cancel"].isHittable { app.swipeDown() }
+        if app.buttons["code.cancel"].exists { tap("code.cancel") }
+        XCTAssertTrue(app.buttons["library.add"].firstMatch.waitForExistence(timeout: 5))
+        tap("Tailscale")
+        let login = app.buttons["tailnet.login"].firstMatch
+        let refresh = app.buttons["tailnet.refresh"].firstMatch
+        XCTAssertTrue(login.waitForExistence(timeout: 3) || refresh.waitForExistence(timeout: 3))
+        tap("Settings")
+        tap("Tailscale")
+        XCTAssertTrue(login.waitForExistence(timeout: 3) || refresh.waitForExistence(timeout: 3))
+        if login.exists && !refresh.exists && !app.secureTextFields["tailnet.secret"].exists {
+            capture("Tailscale-Return")
+        }
+    }
+
+    @MainActor
     func testFullscreenAndRotation() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -157,6 +220,7 @@ final class ControllerUITests: XCTestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()
         name.typeText("Local test")
+        button("computer.more").tap()
         let nickname = app.textFields["computer.nickname"]
         XCTAssertTrue(nickname.exists)
         nickname.tap()

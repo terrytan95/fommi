@@ -14,21 +14,6 @@ import (
 
 // DPAPI uses the current Windows user's profile. No machine-scope key,
 // unencrypted secret file, elevated service or external password is needed.
-type computer struct {
-	Name      string
-	Nickname  string `json:",omitempty"`
-	Addresses []string
-	Pin       *session.Fingerprint
-	Picture   session.Picture
-}
-
-func (c computer) displayName() string {
-	if c.Nickname != "" {
-		return c.Nickname
-	}
-	return c.Name
-}
-
 type vault struct {
 	Tailnet   *tailnetBinding `json:",omitempty"`
 	Language  string          `json:",omitempty"`

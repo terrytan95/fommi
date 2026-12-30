@@ -38,6 +38,15 @@ struct Computer: Identifiable, Codable, Equatable {
         self.kind = kind
     }
 
+    static func suggestedName(for input: String) -> String {
+        guard let host = endpoints(input)?.first else { return "" }
+        if IPv4Address(host) != nil || IPv6Address(host) != nil { return host }
+        let label = host.prefix { $0 != "." }
+        return label.split(separator: "-").map {
+            switch $0 { case "pc": "PC"; case "imac": "iMac"; case "macbook": "MacBook"; default: $0.capitalized }
+        }.joined(separator: " ")
+    }
+
     // An address is a candidate only. Pairing must bind a verified peer separately.
     static func endpoints(_ input: String) -> [String]? {
         let values = input.split(omittingEmptySubsequences: false) { $0 == "," || $0.isNewline }

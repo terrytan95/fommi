@@ -4,6 +4,32 @@ import Foundation
 import Testing
 @testable import Fommi
 
+@MainActor @Test func addAndCodeFitNativeSheets() throws {
+    let suite = "Fommi.test.layout." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let model = Workspace(storage: defaults)
+    model.endSetup()
+    model.panel = .computer(nil)
+    // Use a closed window and a test address so no discovery or session starts.
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 520),
+                          styleMask: .borderless, backing: .buffered, defer: true)
+    for scheme in [ColorScheme.light, .dark] {
+        let add = ComputerEditor(model: model, computer: nil)
+        let enter = CodeEntry(model: model, initial: "studio-mac.local", back: {}).frame(width: 610)
+        let show = ShowControlCode(model: model).frame(width: 418)
+        for sheet in [AnyView(add), AnyView(enter), AnyView(show)] {
+            let root = NSHostingView(rootView: sheet.padding(26).background(Mist()).environment(\.colorScheme, scheme))
+            window.contentView = root
+            let size = root.fittingSize
+            #expect((450...680).contains(size.width))
+            #expect((220...570).contains(size.height))
+        }
+    }
+    window.contentView = nil
+    #expect(model.session.target == nil && model.controlCode == nil && !window.isVisible)
+}
+
 @MainActor
 @Test func brandArtworkFollowsAppearance() throws {
     for scheme in [ColorScheme.light, .dark] {

@@ -17,6 +17,7 @@ import (
 	"time"
 	"unsafe"
 
+	_ "github.com/terrytan95/fommi/paircode/bridge"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tsnet"
 	"tailscale.com/types/logger"

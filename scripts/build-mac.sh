@@ -45,6 +45,7 @@ for package in swift-certificates swift-asn1 swift-crypto; do
     mkdir -p "$resources/Notices/$package"
     cp ".build/checkouts/$package/"{LICENSE,NOTICE}.txt "$resources/Notices/$package/"
 done
+(cd PairCode && bash ../scripts/go-notices.sh ./mac) > "$resources/Notices/PairCode.txt"
 for locale in "$app"/Contents/Resources/*.lproj/InfoPlist.strings; do
     plutil -lint "$locale"
 done

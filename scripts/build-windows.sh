@@ -6,8 +6,11 @@ root="$PWD"
 mkdir -p .build/windows
 stage=$(mktemp -d "$root/.build/windows/package.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
-cp -R Windows/{go.mod,go.sum,*.go,internal} "$stage/"
-cd "$stage"
+mkdir "$stage/Windows"
+cp -R Windows/{go.mod,go.sum,*.go,internal} "$stage/Windows/"
+mkdir "$stage/PairCode"
+cp PairCode/{go.mod,go.sum,code.go} "$stage/PairCode/"
+cd "$stage/Windows"
 go mod verify
 helper="resources$(go env GOEXE)"
 go build -mod=readonly -o "$helper" ./internal/resources
@@ -19,19 +22,5 @@ for arch in amd64 arm64; do
     "./$helper" verify "$arch" "$exe" "$app_version"
     echo "$arch · Fommi $app_version, PE GUI, both icons and standard-user manifest verified"
 done
-{
-    echo "Go runtime"
-    goroot=$(go env GOROOT)
-    if [[ -f "$goroot/LICENSE" ]]; then
-        cat "$goroot/LICENSE"
-    else
-        # Homebrew installs Go in libexec and keeps the license one directory above.
-        cat "$goroot/../LICENSE"
-    fi
-    for module in github.com/rodrigocfd/windigo github.com/skip2/go-qrcode golang.org/x/sys; do
-        go list -m "$module"
-        dir=$(go list -m -f '{{.Dir}}' "$module")
-        cat "$dir"/LICENSE*
-    done
-} > ThirdPartyNotices.txt
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 bash "$root/scripts/go-notices.sh" . > ThirdPartyNotices.txt
 mv Fommi-*.exe ThirdPartyNotices.txt "$root/.build/windows/"

@@ -6,6 +6,7 @@ struct Packet: Codable, Sendable {
     enum Kind: String, Codable {
         case hello, offer, grant, pull, frame, input, unsupported, end, denied, captureFailed, busy
         case pair, paired, cableOffer, availability, availabilityReply
+        case codeStart, codeReply, codeProof
     }
     static let port: UInt16 = 49271
     static let maxHeader = 8192
@@ -67,6 +68,11 @@ struct Packet: Codable, Sendable {
     }
 
     private var validSize: Bool {
+        if type == .codeStart || type == .codeReply || type == .codeProof {
+            return (1...1024).contains(ticket?.count ?? 0) && (type == .codeStart || video == nil)
+                && size == nil && input == nil && picture == nil && choices == nil && profile == nil
+                && cable == nil && desktopOptions == nil && editingText == nil && control == nil && parameters == nil
+        }
         if video != nil && type != .hello && type != .offer && !(type == .pull && picture != nil) { return false }
         if let parameters, type != .frame || !parameters.valid { return false }
         if type == .availability || type == .availabilityReply {
