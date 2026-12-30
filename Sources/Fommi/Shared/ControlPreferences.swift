@@ -1,0 +1,134 @@
+import CoreGraphics
+import Foundation
+import Observation
+import enum SwiftUI.ScenePhase
+
+// Multiple display scenes must never create concurrent control or library writers.
+@MainActor @Observable
+final class ControllerStore {
+    static let shared = ControllerStore(model: CommandLine.arguments.contains("--demo")
+                                       ? Workspace(demoAt: .now) : Workspace())
+    var model: Workspace
+    private(set) var inputOwner: UUID?
+
+    init(model: Workspace) { self.model = model }
+
+    func update(_ id: UUID, phase: ScenePhase, disappearing: Bool = false) {
+        if phase == .active, !disappearing, inputOwner == nil { inputOwner = id }
+        // A scanner can cover an active scene. An inactive scene can close before backgrounding.
+        guard inputOwner == id, phase == .background || (disappearing && phase != .active) else { return }
+        model.session.blur()
+        if !model.demo, model.session.target != nil { model.disconnect() }
+        if model.panel == .pairingCode { model.panel = nil }
+        inputOwner = nil
+    }
+}
+
+struct ControlPreferences: Codable, Equatable, Sendable {
+    enum Touch: String, Codable { case direct, trackpad }
+    enum Pinch: String, Codable { case picture, application }
+    enum Voice: String, CaseIterable, Codable { case ask, here, mac, skydive }
+    enum Skydive: String, Codable { case mac, here }
+    enum Shortcut: String, CaseIterable, Codable {
+        case unset, controlSpace, optionSpace, commandShiftSpace, doubleControl, doubleRightCommand
+
+        var events: [RemoteInput] {
+            switch self {
+            case .unset: []
+            case .controlSpace: RemoteInput.chord(44, modifiers: [224])
+            case .optionSpace: RemoteInput.chord(44, modifiers: [226])
+            case .commandShiftSpace: RemoteInput.chord(44, modifiers: [227, 225])
+            case .doubleControl: RemoteInput.chord(224) + RemoteInput.chord(224)
+            case .doubleRightCommand: RemoteInput.chord(231) + RemoteInput.chord(231)
+            }
+        }
+    }
+
+    var touch = Touch.direct
+    var directWithPointer = false
+    var holdForSecondary = true
+    var trackingSpeed = 1.0
+    var scrollingSpeed = 1.0
+    var naturalScrolling = true
+    var pinch = Pinch.picture
+    var keyboardForText = false
+    var showEscape = true
+    var fillWindows = false
+    var externalDisplay = false
+    var skydiveInput = Skydive.mac
+    var voice = Voice.ask
+    var dictationShortcut = Shortcut.unset
+    var skydiveShortcut = Shortcut.unset
+
+    static let speedRange = 0.25...2.5
+    var valid: Bool { Self.speedRange.contains(trackingSpeed) && Self.speedRange.contains(scrollingSpeed) }
+
+    func touchMode(pointerConnected: Bool, external: Bool) -> Touch {
+        if external { return .trackpad }
+        return directWithPointer && pointerConnected ? .direct : touch
+    }
+
+    func wheel(_ delta: CGFloat) -> RemoteInput? {
+        guard delta.isFinite, valid else { return nil }
+        let amount = delta * scrollingSpeed * (naturalScrolling ? 1 : -1)
+        let pixels = Int(max(-1200, min(1200, amount.rounded())))
+        return pixels == 0 ? nil : RemoteInput(kind: .wheel, code: pixels)
+    }
+}
+
+extension RemoteInput {
+    static func chord(_ key: Int, modifiers: [Int] = []) -> [RemoteInput] {
+        let keys = modifiers + [key]
+        return keys.map { RemoteInput(kind: .keyDown, code: $0) }
+            + keys.reversed().map { RemoteInput(kind: .keyUp, code: $0) }
+    }
+}
+
+// Offsets and the pointer use fractions of the fitted image so rotation preserves the target.
+struct PictureTransform: Equatable {
+    private(set) var scale: CGFloat = 1
+    private(set) var offset = CGPoint.zero
+
+    func imagePoint(_ point: CGPoint) -> CGPoint {
+        CGPoint(x: min(1, max(0, (point.x - 0.5 - offset.x) / scale + 0.5)),
+                y: min(1, max(0, (point.y - 0.5 - offset.y) / scale + 0.5)))
+    }
+
+    func viewPoint(_ point: CGPoint) -> CGPoint {
+        CGPoint(x: (point.x - 0.5) * scale + 0.5 + offset.x,
+                y: (point.y - 0.5) * scale + 0.5 + offset.y)
+    }
+
+    mutating func zoom(by factor: CGFloat, at anchor: CGPoint) {
+        guard factor.isFinite, factor > 0, anchor.x.isFinite, anchor.y.isFinite else { return }
+        let image = imagePoint(anchor)
+        scale = min(5, max(1, scale * factor))
+        let current = viewPoint(image)
+        pan(by: CGPoint(x: anchor.x - current.x, y: anchor.y - current.y))
+    }
+
+    mutating func pan(by delta: CGPoint) {
+        guard delta.x.isFinite, delta.y.isFinite else { return }
+        let limit = (scale - 1) / 2
+        offset.x = min(limit, max(-limit, offset.x + delta.x))
+        offset.y = min(limit, max(-limit, offset.y + delta.y))
+    }
+
+    mutating func reveal(_ cursor: CGPoint) {
+        guard scale > 1 else { return }
+        let point = viewPoint(cursor)
+        pan(by: CGPoint(x: min(0.98, max(0.02, point.x)) - point.x,
+                        y: min(0.98, max(0.02, point.y)) - point.y))
+    }
+}
+
+struct RemotePointer {
+    var point = CGPoint(x: 0.5, y: 0.5)
+
+    mutating func move(by delta: CGPoint, speed: Double, zoom: CGFloat) {
+        guard ControlPreferences.speedRange.contains(speed), zoom >= 1,
+              delta.x.isFinite, delta.y.isFinite else { return }
+        point.x = min(1, max(0, point.x + delta.x * speed / zoom))
+        point.y = min(1, max(0, point.y + delta.y * speed / zoom))
+    }
+}

@@ -1,90 +1,226 @@
+import GameController
 import SwiftUI
 import UIKit
 
 struct RemoteSurface: UIViewRepresentable {
     let model: Workspace
+    var externalTrackpad = false
 
     func makeUIView(context: Context) -> TouchSurface {
         let view = TouchSurface()
-        view.model = model
         view.isMultipleTouchEnabled = true
         view.installGestures()
         return view
     }
 
-    func updateUIView(_ view: TouchSurface, context: Context) { view.model = model }
-    static func dismantleUIView(_ view: TouchSurface, coordinator: ()) { view.model?.session.blur() }
+    func updateUIView(_ view: TouchSurface, context: Context) {
+        view.bind(model, external: externalTrackpad)
+    }
+
+    static func dismantleUIView(_ view: TouchSurface, coordinator: ()) { view.cancelInput() }
 }
 
-final class TouchSurface: UIView {
-    weak var model: Workspace?
+final class TouchSurface: UIView, UIGestureRecognizerDelegate {
+    private weak var model: Workspace?
+    private var external = false
+    private var stream: StreamKey?
+    private var touchesByID: [Int: CGPoint] = [:]
+    private var gesture: TouchInteraction?
+    private var hold: Task<Void, Never>?
+    private var pointerButton: Int?
+    private var physicalPinch: TouchInteraction?
+    private var acquiredFocus = false
+    private var lastSize = CGSize.zero
     override var canBecomeFirstResponder: Bool { true }
 
+    func bind(_ model: Workspace, external: Bool) {
+        let focused = model.session.focused
+        if (acquiredFocus && !focused) || self.model !== model || self.external != external || stream != model.session.key ||
+            model.panel != nil || model.session.phase != .connected {
+            cancelInput()
+        }
+        self.model = model
+        self.external = external
+        stream = model.session.key
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if bounds.size != lastSize {
+            if lastSize != .zero { cancelInput() }
+            lastSize = bounds.size
+        }
+    }
+
     func installGestures() {
-        let tap = UITapGestureRecognizer(target: self, action: #selector(click(_:)))
-        let right = UILongPressGestureRecognizer(target: self, action: #selector(secondary(_:)))
-        let drag = UIPanGestureRecognizer(target: self, action: #selector(TouchSurface.drag(_:)))
-        drag.maximumNumberOfTouches = 1
-        let scroll = UIPanGestureRecognizer(target: self, action: #selector(TouchSurface.scroll(_:)))
-        scroll.minimumNumberOfTouches = 2
-        tap.require(toFail: right)
-        for gesture in [tap, right, drag, scroll] { addGestureRecognizer(gesture) }
+        let hover = UIHoverGestureRecognizer(target: self, action: #selector(hover(_:)))
+        hover.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
+        let wheel = UIPanGestureRecognizer(target: self, action: #selector(wheel(_:)))
+        wheel.allowedScrollTypesMask = .all
+        wheel.delegate = self
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinch(_:)))
+        pinch.delegate = self
+        [hover, wheel, pinch].forEach { addGestureRecognizer($0) }
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive event: UIEvent) -> Bool {
+        if gestureRecognizer is UIPinchGestureRecognizer { return event.type == .transform }
+        return event.type == .scroll
+    }
+
+    private var active: Workspace? {
+        guard window?.windowScene?.activationState == .foregroundActive,
+              let model, model.panel == nil, model.canvas, model.session.key == stream,
+              model.session.phase == .connected, model.session.media.current(at: .now) != nil else { return nil }
+        return model
     }
 
     private func focus() {
-        guard model?.panel == nil else { return }
-        _ = becomeFirstResponder()
-        model?.session.focus()
+        guard let model = active, model.session.canControl else { return }
+        if acquiredFocus && !model.session.focused { cancelInput() }
+        guard isFirstResponder || becomeFirstResponder() else { return }
+        model.session.focus()
+        acquiredFocus = model.session.focused
     }
 
-    private func send(_ kind: RemoteInput.Kind, at point: CGPoint, button: Int? = nil) {
-        guard let mapped = Viewport.normalized(point, in: bounds) else {
-            model?.session.blur()
-            return
+    func cancelInput() {
+        acquiredFocus = false
+        hold?.cancel()
+        hold = nil
+        gesture = nil
+        physicalPinch = nil
+        touchesByID.removeAll()
+        pointerButton = nil
+        if let model, stream == model.session.key, model.session.focused { model.session.blur() }
+    }
+
+    private func start(_ point: CGPoint, id: Int, model: Workspace) -> TouchInteraction {
+        let mode = model.controls.touchMode(pointerConnected: !GCMouse.mice().isEmpty, external: external)
+        return TouchInteraction(first: .init(id: id, position: point), size: bounds.size, controls: model.controls,
+                                mode: mode, windows: model.library.computer(model.session.target)?.kind == .pc,
+                                pointer: model.session.pointer, picture: model.session.transform)
+    }
+
+    private func apply(_ events: [RemoteInput], state: TouchInteraction) {
+        guard let model = active else { cancelInput(); return }
+        if state.picture != model.session.transform { model.session.transform = state.picture }
+        guard model.session.canControl, model.session.focused else { return }
+        model.session.pointer = state.pointer
+        if !model.session.held.isEmpty && events.contains(where: { $0.kind == .keyDown }) { return }
+        for event in events { model.viewer?.send(event) }
+    }
+
+    private func update() {
+        guard var state = gesture else { return }
+        let fingers = touchesByID.map { TouchInteraction.Finger(id: $0.key, position: $0.value) }
+        let events = state.update(fingers)
+        gesture = fingers.isEmpty ? nil : state
+        apply(events, state: state)
+        if fingers.isEmpty { hold?.cancel(); hold = nil }
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let model = active, physicalPinch == nil else { return }
+        focus()
+        for touch in touches {
+            let point = touch.location(in: self)
+            if touch.type == .indirectPointer {
+                guard gesture == nil, pointerButton == nil, model.session.focused else { continue }
+                let button = event?.buttonMask.contains(.secondary) == true ? 1 : 0
+                pointerButton = button
+                mouse(.down, at: point, button: button)
+                continue
+            }
+            guard pointerButton == nil else { continue }
+            let id = Int(bitPattern: ObjectIdentifier(touch))
+            touchesByID[id] = point
+            if gesture == nil {
+                gesture = start(point, id: id, model: model)
+                hold = Task { [weak self] in
+                    do { try await Task.sleep(for: .milliseconds(450)) } catch { return }
+                    guard !Task.isCancelled, let self, var state = gesture, touchesByID.count == 1 else { return }
+                    let events = state.hold()
+                    gesture = state
+                    apply(events, state: state)
+                }
+            }
         }
-        model?.viewer?.send(.init(kind: kind, x: mapped.x, y: mapped.y, code: button))
+        update()
     }
 
-    @objc private func click(_ gesture: UITapGestureRecognizer) {
-        guard gesture.state == .ended else { return }
-        focus()
-        let point = gesture.location(in: self)
-        send(.down, at: point, button: 0)
-        send(.up, at: point, button: 0)
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            let point = touch.location(in: self)
+            if touch.type == .indirectPointer {
+                if pointerButton != nil { mouse(.move, at: point) }
+            } else {
+                let id = Int(bitPattern: ObjectIdentifier(touch))
+                if touchesByID[id] != nil { touchesByID[id] = point }
+            }
+        }
+        update()
     }
 
-    @objc private func secondary(_ gesture: UILongPressGestureRecognizer) {
-        guard gesture.state == .began else { return }
-        focus()
-        let point = gesture.location(in: self)
-        send(.down, at: point, button: 1)
-        send(.up, at: point, button: 1)
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches {
+            if touch.type == .indirectPointer, let pointerButton {
+                mouse(.up, at: touch.location(in: self), button: pointerButton)
+                self.pointerButton = nil
+            } else {
+                touchesByID[Int(bitPattern: ObjectIdentifier(touch))] = nil
+            }
+        }
+        update()
     }
 
-    @objc private func drag(_ gesture: UIPanGestureRecognizer) {
-        let point = gesture.location(in: self)
-        switch gesture.state {
-        case .began:
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { cancelInput() }
+
+    private func mouse(_ kind: RemoteInput.Kind, at point: CGPoint, button: Int? = nil) {
+        guard let model = active, model.session.canControl, model.session.focused,
+              let unit = Viewport.normalized(point, in: bounds) else { cancelInput(); return }
+        let mapped = model.session.transform.imagePoint(unit)
+        model.session.pointer.point = mapped
+        model.viewer?.send(.init(kind: kind, x: mapped.x, y: mapped.y, code: button))
+    }
+
+    @objc private func hover(_ recognizer: UIHoverGestureRecognizer) {
+        guard gesture == nil, pointerButton == nil, physicalPinch == nil,
+              recognizer.state == .began || recognizer.state == .changed,
+              let model = active, model.session.canControl else { return }
+        let point = recognizer.location(in: self)
+        guard bounds.contains(point) else { return }
+        if !model.session.focused || !isFirstResponder { focus() }
+        if model.session.focused { mouse(.move, at: point) }
+    }
+
+    @objc private func wheel(_ recognizer: UIPanGestureRecognizer) {
+        guard let model = active, gesture == nil, physicalPinch == nil else { return }
+        if recognizer.state == .began { focus() }
+        let delta = recognizer.translation(in: self).y
+        recognizer.setTranslation(.zero, in: self)
+        // UIKit already applies the hardware device's scrolling direction.
+        let pixels = Int(min(1200, max(-1200, delta.rounded())))
+        if pixels != 0 { model.viewer?.send(.init(kind: .wheel, code: pixels)) }
+    }
+
+    @objc private func pinch(_ recognizer: UIPinchGestureRecognizer) {
+        guard let model = active, gesture == nil, pointerButton == nil else { return }
+        let point = recognizer.location(in: self)
+        if recognizer.state == .began {
             focus()
-            let delta = gesture.translation(in: self)
-            send(.down, at: CGPoint(x: point.x - delta.x, y: point.y - delta.y), button: 0)
-        case .changed: send(.move, at: point)
-        case .ended: send(.up, at: point, button: 0)
-        case .failed, .cancelled: model?.session.blur()
-        default: break
+            physicalPinch = start(point, id: 0, model: model)
         }
-    }
-
-    @objc private func scroll(_ gesture: UIPanGestureRecognizer) {
-        if gesture.state == .began { focus() }
-        if gesture.state == .cancelled { model?.session.blur(); return }
-        let delta = gesture.translation(in: self).y
-        gesture.setTranslation(.zero, in: self)
-        model?.viewer?.send(.init(kind: .wheel, code: Int(max(-1200, min(1200, delta.rounded())))))
+        guard var state = physicalPinch else { return }
+        if recognizer.state == .changed {
+            let events = state.pinch(by: recognizer.scale, at: point, physical: true)
+            recognizer.scale = 1
+            physicalPinch = state
+            apply(events, state: state)
+        } else if recognizer.state != .began { physicalPinch = nil }
     }
 
     private func keys(_ presses: Set<UIPress>, down: Bool) -> Bool {
-        guard let model, model.session.focused else { return false }
+        guard let model = active, model.session.focused else { return false }
         var handled = false
         for press in presses {
             guard let usage = press.key?.keyCode.rawValue else { continue }
@@ -104,11 +240,11 @@ final class TouchSurface: UIView {
         if !keys(presses, down: false) { super.pressesEnded(presses, with: event) }
     }
     override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        model?.session.blur()
+        cancelInput()
         super.pressesCancelled(presses, with: event)
     }
     override func resignFirstResponder() -> Bool {
-        model?.session.blur()
+        cancelInput()
         return super.resignFirstResponder()
     }
 }

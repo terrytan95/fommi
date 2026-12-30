@@ -1,9 +1,19 @@
+import Combine
+import GameController
 import SwiftUI
 
 struct MobileSession: View {
     let model: Workspace
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+    @State private var hardwareKeyboard = GCKeyboard.coalesced != nil
+    private var deviceChanges: some Publisher<Notification, Never> {
+        let events: [Notification.Name] = [.GCKeyboardDidConnect, .GCKeyboardDidDisconnect,
+                                         .GCMouseDidConnect, .GCMouseDidDisconnect]
+        return Publishers.MergeMany(events.map { NotificationCenter.default.publisher(for: $0) })
+            .receive(on: RunLoop.main)
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -19,11 +29,15 @@ struct MobileSession: View {
                     identity(portrait: portrait).padding(.horizontal, 16).padding(.vertical, 8)
                     ViewThatFits(in: .horizontal) {
                         actions.fixedSize(horizontal: true, vertical: false)
-                        actions.labelStyle(.iconOnly)
+                        actions.labelStyle(.iconOnly).fixedSize(horizontal: true, vertical: false)
+                        ScrollView(.horizontal, showsIndicators: false) { actions.labelStyle(.iconOnly) }
                     }
                     .padding(.horizontal, 15).controlGlass(solid, radius: 24).padding(.bottom, 12)
                 }
-                if portrait {
+                if ExternalDisplay.shared.presenting && model.controls.externalDisplay {
+                    externalPad
+                    if model.pictureOpen { ScrollView { SessionPicture(model: model).padding(14) } }
+                } else if portrait {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 20) {
                             SessionCanvas(model: model)
@@ -33,7 +47,8 @@ struct MobileSession: View {
                                 Label(L("Rotate for a larger picture"), systemImage: "rotate.right")
                                     .font(.headline)
                                 Text(model.demo ? L("The demo picture stays on this device. Touch and keyboard input are not forwarded.") :
-                                        model.session.canControl ? L("Tap to click, hold for a right click, drag to move and use two fingers to scroll.") :
+                                        model.session.canControl ? model.controls.touch == .direct ? L("Tap where you want to click. Slide one finger to drag.") :
+                                        L("Slide to move the pointer. Tap to click at the pointer. Use two fingers to scroll.") :
                                         L("The host allowed viewing only."))
                                     .font(.callout).foregroundStyle(.secondary)
                             }
@@ -52,7 +67,33 @@ struct MobileSession: View {
             }
         }
         .background(Mist())
+        .onReceive(deviceChanges) { _ in
+            model.session.blur()
+            hardwareKeyboard = GCKeyboard.coalesced != nil
+        }
+        .onChange(of: phase) { _, value in
+            if value == .active { hardwareKeyboard = GCKeyboard.coalesced != nil }
+        }
+        .onChange(of: model.session.editingText) { _, editing in
+            guard editing, phase == .active, !hardwareKeyboard, model.controls.keyboardForText,
+                  model.session.canControl, model.panel == nil else { return }
+            model.panel = .keyboard
+            model.automaticKeyboard = true
+        }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: model.pictureOpen)
+    }
+
+    private var externalPad: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 25).fill(Color.mintLeaf.opacity(0.09))
+            VStack(spacing: 10) {
+                Image(systemName: "display").font(.title)
+                Text(L("Picture on external display")).font(.headline)
+                Text(model.session.canControl ? L("Slide to move the pointer. Tap to click at the pointer. Use two fingers to scroll.") :
+                        L("The host allowed viewing only.")).foregroundStyle(.secondary)
+            }.padding().multilineTextAlignment(.center).allowsHitTesting(false)
+            if model.session.canControl { RemoteSurface(model: model, externalTrackpad: true) }
+        }.padding(12).accessibilityIdentifier("session.externalPad")
     }
 
     private func identity(portrait: Bool) -> some View {
@@ -72,7 +113,7 @@ struct MobileSession: View {
     }
 
     private var actions: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: 3) {
             Button { model.navigate(.all) } label: {
                 Label(L("Computers"), systemImage: "desktopcomputer").frame(minWidth: 44, minHeight: 44)
             }.accessibilityIdentifier("session.computers")
@@ -81,8 +122,18 @@ struct MobileSession: View {
                     .frame(minWidth: 44, minHeight: 44)
                     .background(Color.mintLeaf.opacity(model.pictureOpen ? 0.21 : 0), in: .capsule)
             }.accessibilityIdentifier("session.picture")
+            Button { model.session.blur(); model.panel = .controls } label: {
+                Label(L("Controls"), systemImage: "hand.tap").labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+            }.accessibilityIdentifier("session.controls")
             if model.session.canControl {
-                Button { model.panel = .keyboard } label: {
+                if hardwareKeyboard && model.controls.showEscape {
+                    Button("Esc") { model.sendControlKeys(RemoteInput.chord(41)) }
+                        .accessibilityLabel(L("Escape key")).frame(minWidth: 40, minHeight: 44)
+                }
+                Button { model.session.blur(); model.panel = .voice } label: {
+                    Label(L("Voice button"), systemImage: "mic").labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                }.accessibilityIdentifier("session.voice")
+                Button { model.session.blur(); model.panel = .keyboard } label: {
                     Label(L("Keyboard"), systemImage: "keyboard").labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
                 }
             }

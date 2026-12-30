@@ -34,6 +34,12 @@ On two signed devices, try **Apple Account** on the same account and network. Ch
 
 On one physical iPhone or iPad, try **USB cable** with sharing off and Wi-Fi disconnected. Check first use, a repeat attempt more than ten minutes after boot and an upgraded Mac. Verify the extra Mac confirmation when required, compare fingerprints and confirm on the controller. Try a charge-only cable, two USB devices, a Wi-Fi-only device, disconnect before confirmation and backgrounding the controller. None may create a pin. After success, reconnect the network and verify that connecting still requires consent. Repeat on both device families.
 
+## Mobile control preferences
+
+Use a disposable document on the approved main display. Try Direct, Trackpad, two-finger tap and scroll, drag handoff, natural direction, both speeds and both pinch modes. At 5× zoom check all four corners and the reset button. Hot-plug a mouse and a keyboard. Compare the on-screen and physical Esc paths. Check an editable field, secure field and read-only label. Verify that no keyboard opens from an unapproved or view-only peer. Check cancellation during a drag and on backgrounding.
+
+Opt into window fitting and switch among two standard windows, a dialog and a second display. Verify that only eligible main-display windows resize and that manual resizing is preserved. Confirm external screen attachment, loss and privacy on backgrounding with HDMI and AirPlay. Check the single input owner with iPad multitasking. Test microphone denial, offline recognition, stopping dictation before sending, wrong shortcuts and app-specific zoom support. Do not use private documents or include live desktop frames in test reports.
+
 ## Checks for each combination
 
 1. Verify both OS versions, Fommi build and the network case. Start with listening off. Cancel a request, reject an unmatched fingerprint and decline a share. None may produce a first frame or advance history.

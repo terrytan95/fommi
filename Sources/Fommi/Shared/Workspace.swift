@@ -8,18 +8,35 @@ enum SetupStep: Hashable { case welcome, roles, permission(Capability), check, r
 enum Panel: Identifiable, Hashable {
     case computer(UUID?), picture(UUID?), permission(Capability), keyboard, pairing, incoming
     case pairingCode
+    #if os(iOS)
+    case controls, voice
+    #endif
     var id: Self { self }
 }
 
 @MainActor @Observable
 final class Workspace {
     static let storageKey = "Fommi.library.v1"
+    static let controlsKey = "Fommi.controls.v1"
     private static let appearanceKey = "Fommi.appearance"
     private static let languageKey = "Fommi.language"
     var language: AppLanguage {
         didSet { storage?.set(language.rawValue, forKey: Self.languageKey) }
     }
     private let storage: UserDefaults?
+    private(set) var controlsError = false
+    var controls = ControlPreferences() {
+        didSet {
+            guard oldValue != controls else { return }
+            session.blur()
+            guard let storage, !controlsError else { return }
+            guard controls.valid, let data = try? JSONEncoder().encode(controls) else {
+                controlsError = true
+                return
+            }
+            storage.set(data, forKey: Self.controlsKey)
+        }
+    }
     var appearance: AppearanceMode {
         didSet { storage?.set(appearance.rawValue, forKey: Self.appearanceKey) }
     }
@@ -57,8 +74,14 @@ final class Workspace {
     var section = SectionID.recent
     var selection: UUID?
     var search = ""
+    #if os(iOS)
+    var automaticKeyboard = false
+    #endif
     var panel: Panel? {
         didSet {
+            #if os(iOS)
+            if panel != .keyboard { automaticKeyboard = false }
+            #endif
             #if os(macOS)
             if oldValue == .pairingCode && panel != .pairingCode { invitation.stop() }
             #endif
@@ -88,6 +111,12 @@ final class Workspace {
             storageError = storage.object(forKey: Self.storageKey) != nil
         }
         setup = library.finishedSetup ? nil : .welcome
+        if let data = storage.data(forKey: Self.controlsKey),
+           let settings = try? JSONDecoder().decode(ControlPreferences.self, from: data), settings.valid {
+            controls = settings
+        } else {
+            controlsError = storage.object(forKey: Self.controlsKey) != nil
+        }
     }
 
     // This initializer has no persistent store, even when entered from a normal launch.
@@ -257,6 +286,9 @@ final class Workspace {
         drawerOpen = false
         switchTarget = nil
         if panel == .pairing || panel == .keyboard { panel = nil }
+        #if os(iOS)
+        if panel == .voice { panel = nil }
+        #endif
     }
 
     func shutdown() {

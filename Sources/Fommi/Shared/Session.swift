@@ -88,6 +88,20 @@ final class Session {
     private(set) var previewVisible = false
     private(set) var held = Set<Int>()
     private(set) var focused = false
+    var transform = PictureTransform()
+    var pointer = RemotePointer()
+    private(set) var editingText = false
+
+    func updateTextFocus(_ active: Bool, token: StreamKey) {
+        guard key == token, phase == .connected else { return }
+        if editingText != (active && canControl) { editingText = active && canControl }
+    }
+
+    private func clearInteraction() {
+        transform = PictureTransform()
+        pointer = RemotePointer()
+        editingText = false
+    }
 
     @ObservationIgnored var onBlur: (() -> Void)?
     private var thumbnail: CGImage?
@@ -136,7 +150,7 @@ final class Session {
             previewEvidence = media.evidence
         }
         canControl = inputAllowed && !media.demo
-        if !canControl { blur() }
+        if !canControl { editingText = false; blur() }
         return first
     }
 
@@ -154,6 +168,7 @@ final class Session {
         thumbnail = nil
         lastPreview = nil
         previewEvidence = nil
+        clearInteraction()
         media.clear()
         picture.cancel()
         picture.measure(fps: nil)
@@ -217,6 +232,7 @@ final class Session {
         thumbnail = nil
         lastPreview = nil
         previewEvidence = nil
+        clearInteraction()
         media.clear()
         picture = PictureState(target: Picture(), capabilities: .unknown)
         problem = reason

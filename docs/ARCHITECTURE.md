@@ -50,6 +50,12 @@ TCP port 49271 carries one ordered TLS stream. Headers are UTF-8 JSON preceded b
 
 The controller requests another frame after decode. The host caps issuance, and the controller never builds a replay queue of pictures. The jpeg-2 offer advertises the full catalog through a versioned field alongside five original pairs for old readers. This keeps the header below 8 KiB. Peers without the field use only advertised pairs. There are 28 sizes and 17 caps from 10 through 165 fps. A frame that exceeds 4 MiB is retried at lower JPEG quality with the same dimensions. A frame still outside the limit fails closed. An unconstrained pair prefers 1080p with a 30 fps ceiling. Both engines fit the actual source without stretching or upscaling. The UI reports decoded dimensions and an observed rate over at least one second. Display mode remains unchanged.
 
+## Controller options
+
+An optional pull field requests text-field focus detection or window fitting. A Mac honors it only after a first picture, while the controller is on the canvas, and with an active control grant, screen and input checks and Accessibility trust. A frame can return an optional focus flag. Older and Windows peers ignore the additional fields. In the host process, window identities remain local to one control session. The field check uses roles and enabled state, excludes secure fields, and sends no text, titles or app names. Turning off options stops new requests. A pull already in flight can still complete.
+
+Direct input uses the inverse of the local image transform. Trackpad gestures accumulate bounded relative deltas. The finger state machine gives each drag a single held button through finger handoffs. Cancellation, blur and scope changes release held input. Hardware pointer events use a separate UIKit path. A second display is presentation-only and never initiates another viewer. External display support, text-field detection and automatic window fitting start off.
+
 ## Media and input
 
 ScreenCaptureKit captures one fresh main-display image per accepted request. Windows uses GDI on the current interactive desktop. Both use independently decodable JPEGs. This choice provides a common decoder, bounded in-flight work and direct evidence for static desktops. It costs more bandwidth than inter-frame codecs. Hardware video encoders, HDR, virtual displays, multiple displays, audio, file transfer and clipboard sync have no advertised support.

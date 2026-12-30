@@ -10,10 +10,37 @@ struct FommiMobileApp: App {
 }
 
 struct ControllerRoot: View {
+    @State private var id = UUID()
+    @Environment(\.scenePhase) private var phase
+    private let store = ControllerStore.shared
+
+    var body: some View {
+        ZStack {
+            if store.inputOwner == id {
+                PrimaryController(store: store)
+            } else if store.inputOwner != nil {
+                ContentUnavailableView(L("Fommi is open in another window"), systemImage: "macwindow.on.rectangle")
+            } else { ProgressView() }
+        }
+        .onChange(of: phase, initial: true) { _, state in
+            store.update(id, phase: state)
+        }
+        .onChange(of: store.inputOwner) { _, owner in
+            if owner == nil { store.update(id, phase: phase) }
+        }
+        .onDisappear { store.update(id, phase: phase, disappearing: true) }
+    }
+}
+
+private struct PrimaryController: View {
+    let store: ControllerStore
+    private var model: Workspace { store.model }
+    private var showExternal: Bool {
+        phase == .active && model.canvas && model.controls.externalDisplay && model.session.phase == .connected
+    }
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var phase
     @Environment(\.colorScheme) private var scheme
-    @State private var model = CommandLine.arguments.contains("--demo") ? Workspace(demoAt: .now) : Workspace()
     @State private var confirmExit = false
 
     var body: some View {
@@ -36,21 +63,17 @@ struct ControllerRoot: View {
         .preferredColorScheme(model.appearance.scheme)
         .tint(scheme == .dark ? Color.mintLeaf : .pine)
         .sheet(item: $workspace.panel) { panel in
-            ScrollView {
-                switch panel {
-                case .computer(let id):
-                    ComputerEditor(model: model, computer: model.library.computer(id))
-                case .picture(let id):
-                    PictureEditor(model: model, computer: model.library.computer(id))
-                case .pairing: PairingCard(model: model)
-                case .pairingCode: PairingInviteView(model: model)
-                case .keyboard: RemoteKeyboard(model: model)
-                case .permission, .incoming:
-                    Text(L("This device is a controller only."))
-                }
+            if panel == .controls {
+                ControlSettings(model: model).preferredColorScheme(model.appearance.scheme)
+            } else if panel == .voice {
+                VoicePanel(model: model).preferredColorScheme(model.appearance.scheme)
+            } else {
+                ScrollView { panelContent(panel) }
+                    .padding(22).background(Mist())
+                    .presentationDetents(panel == .computer(nil) || panel == .pairing || panel == .pairingCode
+                                         ? [.large] : [.medium, .large])
+                    .presentationDragIndicator(.visible)
             }
-            .padding(22).background(Mist()).presentationDetents(panel == .computer(nil) || panel == .pairing || panel == .pairingCode ? [.large] : [.medium, .large])
-            .presentationDragIndicator(.visible)
         }
         .alert(L("Switch computer?"), isPresented: Binding(get: { model.switchTarget != nil },
                                                             set: { if !$0 { model.switchTarget = nil } }),
@@ -71,9 +94,29 @@ struct ControllerRoot: View {
             }
         }
         .task(id: ObjectIdentifier(model)) { await model.refreshPins() }
+        .onChange(of: showExternal, initial: true) { _, enabled in
+            ExternalDisplay.shared.setSource(enabled ? model : nil)
+        }
+        .onDisappear { ExternalDisplay.shared.setSource(nil) }
+        #if FOMMI_SCENE_ACCESSORY
+        .background {
+            if #available(iOS 27, *) { DisplayAccessory(enabled: showExternal).allowsHitTesting(false) }
+        }
+        #endif
         .onChange(of: phase) { _, current in
             if current != .active { model.session.blur() }
-            if current == .background, !model.demo, model.session.target != nil { model.disconnect() }
+        }
+    }
+
+    @ViewBuilder private func panelContent(_ panel: Panel) -> some View {
+        switch panel {
+        case .computer(let id): ComputerEditor(model: model, computer: model.library.computer(id))
+        case .picture(let id): PictureEditor(model: model, computer: model.library.computer(id))
+        case .pairing: PairingCard(model: model)
+        case .pairingCode: PairingInviteView(model: model)
+        case .keyboard: RemoteKeyboard(model: model)
+        case .controls, .voice: EmptyView()
+        case .permission, .incoming: Text(L("This device is a controller only."))
         }
     }
 
@@ -164,7 +207,7 @@ struct ControllerRoot: View {
     private func switchMode() {
         guard model.canToggleDemo else { return }
         model.shutdown()
-        model = model.demo ? Workspace() : Workspace(demoAt: .now, appearance: model.appearance, language: model.language)
+        store.model = model.demo ? Workspace() : Workspace(demoAt: .now, appearance: model.appearance, language: model.language)
     }
 }
 
@@ -216,6 +259,9 @@ private struct ControllerSettings: View {
             Section {
                 AppearancePicker(selection: $model.appearance)
                 LanguagePicker(selection: $model.language)
+                Button { model.panel = .controls } label: {
+                    Label(L("Controls"), systemImage: "hand.tap")
+                }.accessibilityIdentifier("settings.controls")
                 Button(L("Default picture settings")) { model.panel = .picture(nil) }
                 Button(L("Clear recent connections…")) { clearing = true }
                     .disabled(model.library.recent.isEmpty)

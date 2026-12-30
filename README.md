@@ -29,6 +29,7 @@ For a smaller local build, run `./scripts/build-mac.sh --optimized`. Both config
 - **Language** supports the system language, English, 简体中文 and 繁體中文. Pick it in Fommi Settings on Apple devices or beside the pairing button on Windows. On Apple devices the system controls the language of OS permission prompts.
 - In Apple settings choose **Follow System**, **Light** or **Dark**. Demo changes disappear on exit. The light mark is 01 and the dark mark is 09. The running Mac Dock icon follows Fommi. The mobile Home Screen uses the system icon setting. Windows follows system app appearance.
 - Choose **Open Fommi at login** on Mac or **Open at sign-in** on Windows to start after signing in. Startup is optional. Unlock the computer using the operating system before requesting access.
+- **[Mobile controls](docs/MOBILE.md#controls)** lets you choose direct touch or trackpad, hold actions, tracking and scroll speeds, zoom, keyboard, voice and external display settings. Use the hand button to change them during a session. Window fitting and text field detection require an approved control session on a compatible Mac.
 - **Picture** offers 28 fixed sizes up to 3840 × 2160 and 17 independent frame-rate ceilings up to 165 fps, plus Auto for each. The host fits the source within the selected size. Read **Measured frame rate** for observed performance.
 
 ## Connect two authorized devices

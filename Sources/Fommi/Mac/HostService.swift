@@ -7,6 +7,7 @@ protocol HostDesktop: AnyObject {
     var inputAllowed: Bool { get }
     var choices: PictureCapabilities { get }
     func begin()
+    func updateControls(_ options: DesktopOptions) -> Bool?
     func capture(_ settings: Picture) async throws -> Data
     func inject(_ event: RemoteInput)
     func release()
@@ -153,7 +154,8 @@ final class HostService {
                             channel.send(Packet(type: .unsupported))
                             continue
                         }
-                        scheduleFrame(applied, channel: channel)
+                        let options = guest.canControl && sentFrame ? packet.desktopOptions : nil
+                        scheduleFrame(applied, channel: channel, options: options)
                     case .input:
                         guard guest.canControl, sentFrame, let input = packet.input, input.valid,
                               validScope(), withinBudget() else { throw Problem.refused }
@@ -195,7 +197,7 @@ final class HostService {
         return inputCount <= 1000
     }
 
-    private func scheduleFrame(_ applied: Picture, channel: Link) {
+    private func scheduleFrame(_ applied: Picture, channel: Link, options: DesktopOptions?) {
         capture = Task { [weak self] in
             guard let self else { return }
             do {
@@ -204,13 +206,14 @@ final class HostService {
                                          clock: .continuous)
                 }
                 guard stream === channel, validScope() else { throw Problem.capture }
+                let editing = options.flatMap { desktop.updateControls($0) }
                 lastCapture = .now
                 let bytes = try await desktop.capture(applied)
                 guard stream === channel, validScope(), !Task.isCancelled else { throw Problem.capture }
                 capture = nil
                 sentFrame = true
                 channel.arm(for: .seconds(3), problem: .lost)
-                channel.send(Packet(type: .frame, picture: applied, size: bytes.count), body: bytes)
+                channel.send(Packet(type: .frame, picture: applied, size: bytes.count, editingText: editing), body: bytes)
             } catch {
                 guard stream === channel else { return }
                 model?.hostIssue = .capture

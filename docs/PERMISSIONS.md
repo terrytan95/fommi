@@ -31,6 +31,12 @@ iPhone and iPad can initiate sessions and have no host role. Backgrounding the c
 
 [Apple local network privacy](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy) · [Apple permission change announcement](https://developer.apple.com/news/?id=oqng0zjk) · [Mac screen recording settings](https://support.apple.com/guide/mac-help/control-access-screen-system-audio-recording-mchld6aa7d23/mac) · [ScreenCaptureKit](https://developer.apple.com/documentation/screencapturekit/capturing-screen-content-in-macos) · [Windows SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) · [Windows data protection](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata)
 
+## Mobile controls
+
+On Mac, approving control also permits an opted-in controller to request fitting a standard window on the shared display or checking text-field focus. Fommi reads role and geometry metadata only for these features. It sends a Boolean focus result and never copies field contents. View-only access cannot request these actions.
+
+On iPhone and iPad, **Start dictation** requests microphone and speech-recognition access. The user controls these permissions. The app requires local recognition, keeps the draft in memory and sends only explicitly submitted text. A Mac shortcut relies on the Mac’s own settings and microphone. The external display option can show remote content on a connected screen, including via AirPlay. Check who can see it.
+
 ## Pairing and sign-in
 
 QR pairing uses local network access and the mobile camera. [Apple Account pairing](MOBILE.md#apple-account) uses a signed shared Keychain group and network access. USB pairing requires a data cable and any OS device trust decisions. No Fommi flow grants OS trust or changes account settings. Open TCP 49272 only within an authorized path and while pairing. Never publish either port. The temporary ticket is sensitive. Protect it from screenshots and screen sharing. A saved computer must still be approved for each session.
