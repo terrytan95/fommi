@@ -21,7 +21,8 @@ struct ControlSettings: View {
                 if matches(L("Trackpad"), L("Tracking speed"), L("Scrolling speed"), L("Natural scrolling")) { trackpad }
                 if matches(L("Pinch"), L("Mac app"), L("Picture")) { pinch }
                 if matches(L("Keyboard"), L("Show for text fields"), L("Physical keyboard"), L("Escape key")) { keyboard }
-                if matches(L("Voice button"), L("Skydive input"), L("Dictate here"), L("Dictate on Mac")) { voice }
+                if matches(L("Voice and typing"), L("Voice button"), L("Skydive input"), L("Dictate here"),
+                           L("Dictate on Mac"), L("Mac dictation shortcut"), L("Skydive shortcut")) { voice }
             }
             .disabled(model.controlsError)
             .scrollContentBackground(.hidden).background(Mist())

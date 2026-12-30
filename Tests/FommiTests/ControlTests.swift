@@ -1,5 +1,6 @@
 import ApplicationServices
 import Foundation
+import IOKit.hidsystem
 import Testing
 @testable import Fommi
 
@@ -110,6 +111,13 @@ private func touch(_ controls: ControlPreferences, mode: ControlPreferences.Touc
     #expect(picture.offset == CGPoint(x: -2, y: 2))
     picture.zoom(by: 0.01, at: .zero)
     #expect(picture == PictureTransform())
+    for scale in [1.15, 1.38, 4.25] {
+        var edge = PictureTransform()
+        edge.zoom(by: scale, at: .zero)
+        edge.pan(by: CGPoint(x: 10, y: -10))
+        let point = edge.imagePoint(CGPoint(x: -CGFloat.ulpOfOne, y: 1 + CGFloat.ulpOfOne))
+        #expect(RemoteInput(kind: .up, x: point.x, y: point.y, code: 0).valid)
+    }
 }
 
 @MainActor @Test func controlSettingsAreDurableAndDemoDoesNotWrite() throws {
@@ -141,15 +149,44 @@ private func touch(_ controls: ControlPreferences, mode: ControlPreferences.Touc
     let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
     let store = ControllerStore(model: Workspace(storage: defaults))
     let first = UUID(), other = UUID()
-    store.claim(first)
+    store.update(first, phase: .active)
     let token = try #require(store.model.session.begin(UUID(), preferences: Picture()))
-    store.claim(other)
-    store.release(other)
+    store.update(other, phase: .active)
+    store.update(other, phase: .background)
     #expect(store.inputOwner == first && store.model.session.key == token)
-    store.release(first)
+    store.update(first, phase: .active, disappearing: true)
+    store.update(first, phase: .inactive)
+    #expect(store.inputOwner == first && store.model.session.key == token)
+    store.update(first, phase: .inactive, disappearing: true)
     #expect(store.inputOwner == nil && store.model.session.key == nil)
-    store.claim(other)
+    store.update(other, phase: .active)
     #expect(store.inputOwner == other)
+    store.update(other, phase: .background)
+    #expect(store.inputOwner == nil)
+}
+
+@Test func macKeyboardShortcutsPreserveBothModifierSides() throws {
+    let source = try #require(CGEventSource(stateID: .privateState))
+    let sides = [NX_DEVICELCTLKEYMASK, NX_DEVICELSHIFTKEYMASK, NX_DEVICELALTKEYMASK, NX_DEVICELCMDKEYMASK,
+                 NX_DEVICERCTLKEYMASK, NX_DEVICERSHIFTKEYMASK, NX_DEVICERALTKEYMASK, NX_DEVICERCMDKEYMASK]
+    var held = HeldInput()
+    for usage in 224...231 {
+        let key = try #require(MacKey.virtual(usage))
+        for input in RemoteInput.chord(usage) {
+            let accepted = held.accept(input)
+            #expect(accepted)
+            let down = input.kind == .keyDown
+            let event = try #require(CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: down))
+            MacKey.configure(event, for: input, keys: held.keys)
+            #expect(event.type == .flagsChanged)
+            let deviceBits = event.flags.rawValue & 0xffff
+            #expect(deviceBits == (down ? UInt64(sides[usage - 224]) : 0))
+        }
+    }
+    let letter = try #require(CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true))
+    MacKey.configure(letter, for: .init(kind: .keyDown, code: 4), keys: [227, 231, 4])
+    #expect(letter.type == .keyDown && letter.flags.contains(.maskCommand))
+    #expect(letter.flags.rawValue & 0xffff == UInt64(NX_DEVICELCMDKEYMASK | NX_DEVICERCMDKEYMASK))
 }
 
 @MainActor @Test func windowScopeAndEditableRolesAreBounded() {

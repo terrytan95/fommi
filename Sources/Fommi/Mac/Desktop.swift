@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import IOKit.hidsystem
 import ScreenCaptureKit
 
 /// Each grant is tied to the main display and its original geometry. A new
@@ -91,7 +92,24 @@ enum MacKey {
         105, 107, 113, 114, 115, 116, 117, 119, 121, 124, 123, 125, 126
     ]
     static let modifiers: [CGKeyCode] = [59, 56, 58, 55, 62, 60, 61, 54]
-    static let flags: [CGEventFlags] = [.maskControl, .maskShift, .maskAlternate, .maskCommand]
+    private static let flags: [CGEventFlags] = [.maskControl, .maskShift, .maskAlternate, .maskCommand]
+    private static let sides = [
+        NX_DEVICELCTLKEYMASK, NX_DEVICELSHIFTKEYMASK, NX_DEVICELALTKEYMASK, NX_DEVICELCMDKEYMASK,
+        NX_DEVICERCTLKEYMASK, NX_DEVICERSHIFTKEYMASK, NX_DEVICERALTKEYMASK, NX_DEVICERCMDKEYMASK
+    ]
+
+    static func configure(_ event: CGEvent, for input: RemoteInput, keys: Set<Int>) {
+        if input.kind == .keyDown || input.kind == .keyUp, let code = input.code, (224...231).contains(code) {
+            event.type = .flagsChanged
+        }
+        // Rebuild from held remote keys only, preserving the side for modifier-only shortcuts.
+        var modifiers = CGEventFlags()
+        for code in keys where (224...231).contains(code) {
+            modifiers.insert(flags[(code - 224) % 4])
+            modifiers.insert(CGEventFlags(rawValue: UInt64(sides[code - 224])))
+        }
+        event.flags = modifiers
+    }
 
     static func virtual(_ usage: Int) -> CGKeyCode? {
         if (224...231).contains(usage) { return modifiers[usage - 224] }
@@ -153,9 +171,8 @@ private struct MacInput {
             return
         case .release: return
         }
-        var flags = CGEventFlags()
-        for code in held.keys where code >= 224 { flags.insert(MacKey.flags[(code - 224) % 4]) }
-        event?.flags = flags
-        event?.post(tap: .cghidEventTap)
+        guard let event else { return }
+        MacKey.configure(event, for: input, keys: held.keys)
+        event.post(tap: .cghidEventTap)
     }
 }

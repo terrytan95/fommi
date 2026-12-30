@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import Observation
+import enum SwiftUI.ScenePhase
 
 // Multiple display scenes must never create concurrent control or library writers.
 @MainActor @Observable
@@ -12,12 +13,10 @@ final class ControllerStore {
 
     init(model: Workspace) { self.model = model }
 
-    func claim(_ id: UUID) {
-        if inputOwner == nil { inputOwner = id }
-    }
-
-    func release(_ id: UUID) {
-        guard inputOwner == id else { return }
+    func update(_ id: UUID, phase: ScenePhase, disappearing: Bool = false) {
+        if phase == .active, !disappearing, inputOwner == nil { inputOwner = id }
+        // A scanner can cover an active scene. An inactive scene can close before backgrounding.
+        guard inputOwner == id, phase == .background || (disappearing && phase != .active) else { return }
         model.session.blur()
         if !model.demo, model.session.target != nil { model.disconnect() }
         if model.panel == .pairingCode { model.panel = nil }
@@ -91,8 +90,8 @@ struct PictureTransform: Equatable {
     private(set) var offset = CGPoint.zero
 
     func imagePoint(_ point: CGPoint) -> CGPoint {
-        CGPoint(x: (point.x - 0.5 - offset.x) / scale + 0.5,
-                y: (point.y - 0.5 - offset.y) / scale + 0.5)
+        CGPoint(x: min(1, max(0, (point.x - 0.5 - offset.x) / scale + 0.5)),
+                y: min(1, max(0, (point.y - 0.5 - offset.y) / scale + 0.5)))
     }
 
     func viewPoint(_ point: CGPoint) -> CGPoint {

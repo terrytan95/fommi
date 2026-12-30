@@ -23,14 +23,12 @@ struct ControllerRoot: View {
             } else { ProgressView() }
         }
         .onChange(of: phase, initial: true) { _, state in
-            if state == .active { store.claim(id) }
-            if state == .background { store.release(id) }
+            store.update(id, phase: state)
         }
         .onChange(of: store.inputOwner) { _, owner in
-            if owner == nil && phase == .active { store.claim(id) }
+            if owner == nil { store.update(id, phase: phase) }
         }
-        // A full-screen QR scanner can also cover this view while the scene stays active.
-        .onDisappear { if phase == .background { store.release(id) } }
+        .onDisappear { store.update(id, phase: phase, disappearing: true) }
     }
 }
 

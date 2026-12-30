@@ -69,7 +69,8 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
     }
 
     private var active: Workspace? {
-        guard let model, model.panel == nil, model.canvas, model.session.key == stream,
+        guard window?.windowScene?.activationState == .foregroundActive,
+              let model, model.panel == nil, model.canvas, model.session.key == stream,
               model.session.phase == .connected, model.session.media.current(at: .now) != nil else { return nil }
         return model
     }
@@ -137,7 +138,7 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
                 gesture = start(point, id: id, model: model)
                 hold = Task { [weak self] in
                     do { try await Task.sleep(for: .milliseconds(450)) } catch { return }
-                    guard let self, var state = gesture, touchesByID.count == 1 else { return }
+                    guard !Task.isCancelled, let self, var state = gesture, touchesByID.count == 1 else { return }
                     let events = state.hold()
                     gesture = state
                     apply(events, state: state)
@@ -183,9 +184,13 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
     }
 
     @objc private func hover(_ recognizer: UIHoverGestureRecognizer) {
-        guard gesture == nil, pointerButton == nil, physicalPinch == nil else { return }
-        if recognizer.state == .began { focus() }
-        if recognizer.state == .changed { mouse(.move, at: recognizer.location(in: self)) }
+        guard gesture == nil, pointerButton == nil, physicalPinch == nil,
+              recognizer.state == .began || recognizer.state == .changed,
+              let model = active, model.session.canControl else { return }
+        let point = recognizer.location(in: self)
+        guard bounds.contains(point) else { return }
+        if !model.session.focused || !isFirstResponder { focus() }
+        if model.session.focused { mouse(.move, at: point) }
     }
 
     @objc private func wheel(_ recognizer: UIPanGestureRecognizer) {

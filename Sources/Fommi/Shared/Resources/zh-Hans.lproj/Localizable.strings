@@ -332,6 +332,7 @@
 "Fommi couldn’t restart. Quit and reopen this copy, then check remote input again." = "Fommi 无法重新启动。请退出并重新打开当前版本，再检查远程输入。";
 "Restart and check again" = "重启并重新检查";
 "Ask each time" = "每次询问";
+"Return to Fommi and tap Start dictation again." = "请回到 Fommi，再点一次“开始听写”。";
 "Check microphone and speech permissions, then try again." = "请检查麦克风和语音识别权限后重试。";
 "Check the destination field on the Mac before sending text." = "发送前，请确认 Mac 上的目标输入框。";
 "Choose the matching shortcut in Controls before using this action." = "请先在「操作偏好」中选择与 Mac 一致的快捷键。";

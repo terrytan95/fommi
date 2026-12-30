@@ -42,10 +42,7 @@ struct TouchInteraction {
     }
 
     private mutating func target(_ point: CGPoint) {
-        if mode == .direct {
-            let value = picture.imagePoint(unit(point))
-            pointer.point = CGPoint(x: min(1, max(0, value.x)), y: min(1, max(0, value.y)))
-        }
+        if mode == .direct { pointer.point = picture.imagePoint(unit(point)) }
     }
 
     private func event(_ kind: RemoteInput.Kind, _ button: Int? = nil) -> RemoteInput {

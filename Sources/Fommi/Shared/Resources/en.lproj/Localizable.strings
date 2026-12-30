@@ -332,6 +332,7 @@
 "Fommi couldn’t restart. Quit and reopen this copy, then check remote input again." = "Fommi couldn’t restart. Quit and reopen this copy, then check remote input again.";
 "Restart and check again" = "Restart and check again";
 "Ask each time" = "Ask each time";
+"Return to Fommi and tap Start dictation again." = "Return to Fommi and tap Start dictation again.";
 "Check microphone and speech permissions, then try again." = "Check microphone and speech permissions, then try again.";
 "Check the destination field on the Mac before sending text." = "Check the destination field on the Mac before sending text.";
 "Choose the matching shortcut in Controls before using this action." = "Choose the matching shortcut in Controls before using this action.";

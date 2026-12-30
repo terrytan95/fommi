@@ -137,7 +137,8 @@ private final class LocalDictation {
         let microphone = allowed ? await AVAudioApplication.requestRecordPermission() : false
         guard generation == id, !Task.isCancelled else { return }
         guard microphone, UIApplication.shared.applicationState == .active else {
-            issue = L("Check microphone and speech permissions, then try again.")
+            issue = microphone ? L("Return to Fommi and tap Start dictation again.")
+                : L("Check microphone and speech permissions, then try again.")
             stop()
             return
         }
