@@ -14,7 +14,7 @@ The build verifies modules, generates the cursor icon and an asInvoker manifest 
 
 ## Use
 
-- **Pair mobile** shows a two-minute code in the idle canvas. It uses TCP 49272 independently of screen capture. Close the code to cancel. Scan in Fommi on iPhone or iPad.
+- **Pair mobile** shows a two-minute code in the idle canvas. It uses TCP 49272 independently of screen capture. Close the code or minimize the window to cancel the invitation. Restoring the window leaves the code closed. Scan in Fommi on iPhone or iPad.
 - **Language** switches between the Windows display language, English, 简体中文 and 繁體中文. It uses the protected local preference file. A failed save restores the previous choice.
 - **Nickname** is local and optional. **Open at sign-in** registers this executable under the current user’s Run key. Check Windows Startup Apps if the OS blocks it. No service or automatic sign-in is installed.
 - Window backgrounds and the running icon follow Windows app appearance. System high contrast takes priority. Stock controls and dialogs retain system rendering.

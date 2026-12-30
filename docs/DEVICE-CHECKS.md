@@ -28,7 +28,7 @@ If DNS lookup fails, compare the numeric address. For a refused port, check the 
 
 ## Invitation checks
 
-On an unlocked test computer with sharing off, show a code. Scan it in Fommi on a mobile device. Confirm only the verified record appears in All computers. Quit and reopen the mobile app. Confirm the saved name and pin are intact. Rescan with a new code, then repeat with a stale code. Confirm the nickname and picture settings stay with the original identity. Cancel another code by closing its panel, sleeping and locking. Record any acceptance of an old code as a failure. Do not include a readable code or personal device details in a report.
+On an unlocked test computer with sharing off, show a code. Scan it in Fommi on a mobile device. Confirm only the verified record appears in All computers. Quit and reopen the mobile app. Confirm the saved name and pin are intact. Rescan with a new code, then repeat with a stale code. Confirm the nickname and picture settings stay with the original identity. Use separate codes to check cancellation on close, minimize, sleep and lock. Restoring the window must not restore a cancelled invitation. Record any acceptance of an old code as a failure. Do not include a readable code or personal device details in a report.
 
 ## Checks for each combination
 

@@ -234,6 +234,11 @@ func (a *application) events() {
 			a.status.Hwnd().SetWindowText(tr("Media expired. Waiting for a new approval."))
 		}
 	})
+	on.WmSize(func(p ui.WmSize) {
+		if p.Request() == co.SIZE_REQ_MINIMIZED {
+			a.stopPairing()
+		}
+	})
 	on.WmActivateApp(func(p ui.WmActivateApp) {
 		if !p.IsBeingActivated() {
 			a.blur()

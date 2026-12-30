@@ -40,8 +40,16 @@
         10000000000000000000000B = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FommiMobileUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+        10000000000000000000000E = {
+            isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+            membershipExceptions = (Info.plist);
+            target = 100000000000000000000008;
+        };
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-        100000000000000000000004 = {isa = PBXFileSystemSynchronizedRootGroup; path = Mobile; sourceTree = "<group>"; };
+        100000000000000000000004 = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (10000000000000000000000E); path = Mobile; sourceTree = "<group>"; };
         100000000000000000000005 = {isa = PBXFileSystemSynchronizedRootGroup; path = Sources/Fommi/Shared; sourceTree = "<group>"; };
         100000000000000000000006 = {isa = PBXFileSystemSynchronizedRootGroup; path = MobileUITests; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -159,7 +167,7 @@
                 INFOPLIST_KEY_CFBundleDisplayName = Fommi;
                 INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing code shown on the computer you choose.";
                 INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to the computer you choose. Verify both devices before sharing.";
-                INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+                INFOPLIST_FILE = Mobile/Info.plist;
                 INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
                 INFOPLIST_KEY_UILaunchScreen_Generation = YES;
                 INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -204,7 +212,7 @@
                 INFOPLIST_KEY_CFBundleDisplayName = Fommi;
                 INFOPLIST_KEY_NSCameraUsageDescription = "Scan the pairing code shown on the computer you choose.";
                 INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect to the computer you choose. Verify both devices before sharing.";
-                INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+                INFOPLIST_FILE = Mobile/Info.plist;
                 INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
                 INFOPLIST_KEY_UILaunchScreen_Generation = YES;
                 INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";

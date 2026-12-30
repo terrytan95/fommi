@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/ui"
 	"github.com/terrytan95/fommi/windows/internal/session"
 	"golang.org/x/sys/windows"
@@ -118,17 +119,24 @@ func TestNativeWindow(t *testing.T) {
 				a.rate.CurrentText() != "165 影格/秒" || a.current.Resolution != "3840x2160" {
 				t.Error("language change lost the open form, settings or selection")
 			}
-			a.image = &bitmap{w: 1920, h: 1080}
+			a.image = &bitmap{w: 192, h: 108, bgra: make([]byte, 192*108*4)}
 			rect := a.fitted()
 			if rect.Empty() || rect.Min.X <= 0 || rect.Min.Y > 1 {
 				t.Error("unexpected fitted canvas", rect)
 			}
 			a.image = nil
-			a.pairing = &pairingView{qr: &bitmap{w: 400, h: 400}, cancel: func() {}}
+			cancelled := false
+			a.pairing = &pairingView{
+				qr:     &bitmap{w: 64, h: 64, bgra: make([]byte, 64*64*4)},
+				cancel: func() { cancelled = true },
+			}
 			if a.fitted().Dx() != a.fitted().Dy() || a.canControl() {
 				t.Error("QR view must be square and cannot capture input")
 			}
-			a.stopPairing()
+			a.hwnd.ShowWindow(co.SW_MINIMIZE)
+			if !a.hwnd.IsIconic() || !cancelled || a.pairing != nil {
+				t.Error("minimizing must cancel the invitation and remove its image")
+			}
 		})
 	})
 	a.window.RunAsMain()

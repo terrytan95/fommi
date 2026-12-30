@@ -2,7 +2,7 @@
 
 [Mobile interface](https://github.com/terrytan95/fommi/issues/7) · [Network acceptance](https://github.com/terrytan95/fommi/issues/4)
 
-The universal iOS 26 and iPadOS 26 target shares Swift transport, certificate handling, preferences, decoding and presentation state with Mac. Only macOS builds the host, permission checks and event posting. The controller never listens for incoming connections.
+The universal iOS 26 and iPadOS 26 target shares Swift transport, certificate handling, preferences, decoding and presentation state with Mac. Only macOS builds the host, permission checks and event posting. The controller never listens for incoming connections. This version uses one Fommi window on iPhone and iPad. Its session, library writes and temporary Demo preferences have a single owner. The iPad layout still adapts to window size.
 
 ## Build and run
 
@@ -27,4 +27,4 @@ xcrun simctl list devices available
 
 The script builds once and runs the shared UI flow on the selected clean simulators. The checks cover first use, an empty library, invalid manual addresses, independent picture controls, Demo, rotation, return, disconnect, dark appearance, all three languages and the return to the empty library. Results are under `.build/mobile`. The real host route, physical gestures, shortcuts, network authorization, Keychain behavior and power transitions need a device.
 
-The development Mac only has Command Line Tools. The [0.3 simulator run](https://github.com/terrytan95/fommi/actions/runs/52661040597) covered the controller flow before the new language assertions. Match the iPhone and iPad check to the current commit before accepting the changes.
+The development Mac only has Command Line Tools. The [0.3 simulator run](https://github.com/terrytan95/fommi/actions/runs/52663989430) covered the controller flow and the three language choices. The script also checks the installed scene configuration in the built app. Match the iPhone and iPad check to the current commit before accepting the changes.
