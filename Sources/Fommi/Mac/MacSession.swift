@@ -54,7 +54,7 @@ struct MacSession: View {
                 SessionCanvas(model: model)
                 if model.pictureOpen {
                     Divider()
-                    ScrollView { SessionPicture(model: model).padding(18) }.frame(width: 282)
+                    ScrollView { SessionPicture(model: model).padding(18) }.frame(width: 334)
                 }
             }
         }.animation(noMotion ? nil : .easeInOut(duration: 0.18), value: model.pictureOpen)

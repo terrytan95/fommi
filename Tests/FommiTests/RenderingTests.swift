@@ -174,11 +174,12 @@ import Testing
 
 @MainActor @Test func streamSurfaceFitsNativeSessionAndClearsOnDisconnect() throws {
     let workspace = Workspace(demoAt: .now)
-    let panel = NSHostingView(rootView: SessionPicture(model: workspace).padding(18).frame(width: 282))
+    workspace.connect(workspace.library.favorites[0])
+    let panel = NSHostingView(rootView: SessionPicture(model: workspace).padding(18).frame(width: 334))
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 282, height: 620),
                           styleMask: .borderless, backing: .buffered, defer: true)
     window.contentView = panel
-    #expect(panel.fittingSize.width == 282 && !window.isVisible)
+    #expect(panel.fittingSize.width == 334 && panel.fittingSize.height < 620 && !window.isVisible)
     let frame = DisplayFrame(try testScreenPixels())
     let view = NSHostingView(rootView: VideoSurface(frame: frame, cursor: .init(x: 0.4, y: 0.5))
         .frame(width: 640, height: 360))
@@ -191,5 +192,31 @@ import Testing
     #expect(session.media.currentDisplay(at: .now) === frame)
     session.invalidate(key, reason: .revoked)
     #expect(session.media.display == nil)
+    window.contentView = nil
+}
+
+@MainActor @Test func pictureSettingsFitCompactAndDesktopLayouts() throws {
+    let model = Workspace(demoAt: .now)
+    let id = try #require(model.library.favorites.first)
+    model.connect(id)
+    let before = model.session.key
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 470, height: 640),
+                          styleMask: .borderless, backing: .buffered, defer: true)
+    for scheme in [ColorScheme.light, .dark] {
+        for preset in StreamQuality.allCases {
+            model.streamQuality = preset
+            let panel = NSHostingView(rootView: SessionPicture(model: model).padding(16)
+                .frame(width: 282).environment(\.colorScheme, scheme))
+            window.contentView = panel
+            #expect((390...620).contains(panel.fittingSize.height))
+        }
+        for item in [nil, model.library.computer(id)] {
+            let sheet = NSHostingView(rootView: PictureEditor(model: model, computer: item)
+                .padding(26).frame(width: 470).environment(\.colorScheme, scheme))
+            window.contentView = sheet
+            #expect((270...580).contains(sheet.fittingSize.height))
+        }
+    }
+    #expect(!window.isVisible && model.session.key == before && model.session.picture.measuredFPS == nil)
     window.contentView = nil
 }

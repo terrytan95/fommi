@@ -18,16 +18,6 @@ struct StreamReport {
     var usedDatagrams = false
     var embedded = false
     var lostFrames = 0
-    var summary: String {
-        var parts = [usedDatagrams ? "QUIC + TCP" : "TCP", String(format: "%.2f Mbps", mbps)]
-        if embedded { parts.append("Tailscale") }
-        if lostFrames > 0 { parts.append(String(format: L("Missed video frames %d"), lostFrames)) }
-        if let roundTripMS { parts.append(String(format: "RTT %.1f ms", roundTripMS)) }
-        if let jitterMS { parts.append(String(format: L("Jitter %.1f ms"), jitterMS)) }
-        if let encodeMS { parts.append(String(format: L("Encode %.1f ms"), encodeMS)) }
-        parts.append(String(format: L("Decode %.1f ms"), decodeMS))
-        return parts.joined(separator: " · ")
-    }
 }
 
 struct StreamPolicy {

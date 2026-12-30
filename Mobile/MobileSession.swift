@@ -78,9 +78,9 @@ struct MobileSession: View {
         .onDisappear { if fullScreen { setFullScreen(false) } }
         .sheet(isPresented: Binding(get: { fullScreen && model.pictureOpen },
                                      set: { if !$0 { model.pictureOpen = false } })) {
-            ScrollView { SessionPicture(model: model).padding(22) }
+            ScrollView { SessionPicture(model: model).padding(20) }
                 .background(Mist())
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.height(610), .large])
                 .presentationDragIndicator(.visible)
         }
         .onReceive(deviceChanges) { _ in
@@ -243,7 +243,7 @@ struct MobileSession: View {
                             SessionCanvas(model: model)
                                 .accessibilityIdentifier("session.canvas")
                                 .aspectRatio(model.session.frameAspect, contentMode: .fit).clipShape(.rect(cornerRadius: 16))
-                            if model.pictureOpen { SessionPicture(model: model) }
+                            if model.pictureOpen { SessionPicture(model: model).frame(maxWidth: 620).frame(maxWidth: .infinity) }
                             else {
                                 Label(L("Rotate for a larger picture"), systemImage: "rotate.right")
                                     .font(.headline)
@@ -261,7 +261,7 @@ struct MobileSession: View {
                         if model.pictureOpen {
                             Divider()
                             ScrollView { SessionPicture(model: model).padding(16) }
-                                .frame(width: min(314, proxy.size.width * 0.46))
+                                .frame(width: min(340, proxy.size.width * 0.46))
                         }
                     }.frame(maxHeight: .infinity)
                 }

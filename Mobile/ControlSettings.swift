@@ -186,7 +186,11 @@ struct ControlSettings: View {
                     .multilineTextAlignment(.center).foregroundStyle(.primary)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .font(.title3).foregroundStyle(selected ? accent : .secondary)
-            }.padding(.vertical, 6).frame(maxWidth: .infinity).contentShape(.rect)
+            }.padding(.vertical, 10).frame(maxWidth: .infinity)
+                .background(theme.soft.opacity(selected ? 0.15 : 0), in: .rect(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(
+                    selected ? accent.opacity(0.55) : Color.primary.opacity(0.08), lineWidth: selected ? 1.5 : 1))
+                .contentShape(.rect)
         }
         .buttonStyle(.plain).accessibilityLabel(item.title)
         .accessibilityAddTraits(selected ? .isSelected : [])

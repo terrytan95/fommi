@@ -90,7 +90,7 @@ struct ColorThemeSetting: View {
     var body: some View {
         Button { showing = true } label: {
             HStack(spacing: 10) {
-                Image(systemName: "paintpalette").foregroundStyle(.tint)
+                SettingSymbol(name: "paintpalette")
                 Text(L("Color theme"))
                 Spacer()
                 Circle().fill(selection.soft.gradient).frame(width: 16, height: 16)
@@ -101,7 +101,7 @@ struct ColorThemeSetting: View {
             #if os(iOS)
             .frame(minHeight: 44)
             #else
-            .frame(maxWidth: 420).padding(12).background(.thinMaterial, in: .rect(cornerRadius: 14))
+            .frame(minHeight: 43)
             #endif
         }
         .buttonStyle(.plain)
