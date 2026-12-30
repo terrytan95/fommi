@@ -30,6 +30,11 @@ final class MacDesktop: HostDesktop {
         let encoder: VideoEncoder?
     }
     private var current: Capture?
+    func restartVideo() {
+        // Keep the active capture so a lost datagram does not change display scope.
+        resetEncoder = true
+    }
+    private var resetEncoder = false
     private var budget: Int?
     func tune(_ percent: Int?) { budget = percent }
     var cursorPosition: CursorPosition? {
@@ -127,6 +132,10 @@ final class MacDesktop: HostDesktop {
         guard token == generation, scope == Scope(), current.feed.active, !Task.isCancelled,
               CVPixelBufferGetWidth(frame.pixels) == current.config.width,
               CVPixelBufferGetHeight(frame.pixels) == current.config.height else { throw Problem.capture }
+        if resetEncoder, let encoder = current.encoder {
+            resetEncoder = false
+            await encoder.prepare(width: current.config.width, height: current.config.height, preferred: codec)
+        }
         let start = ContinuousClock.now
         var result = try await frame.encode(using: current.encoder, percent: budget ?? 100)
         result.encodeMS = (ContinuousClock.now - start).streamMS

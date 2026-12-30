@@ -122,7 +122,7 @@ func FommiNodeRelay(account, peer, address *C.char, secret unsafe.Pointer) C.int
 	if current == nil {
 		return 0
 	}
-	port, err := relay(ticket, func(ctx context.Context) (net.Conn, error) {
+	dial := func(ctx context.Context, network string) (net.Conn, error) {
 		node.Lock()
 		defer node.Unlock()
 		if node.server != current || !node.vault.healthy() {
@@ -132,8 +132,10 @@ func FommiNodeRelay(account, peer, address *C.char, secret unsafe.Pointer) C.int
 		if err != nil || !visiblePeer(s, binding, id, ip) {
 			return nil, net.ErrClosed
 		}
-		return current.Dial(ctx, "tcp", netip.AddrPortFrom(ip, sessionPort).String())
-	})
+		return current.Dial(ctx, network, netip.AddrPortFrom(ip, sessionPort).String())
+	}
+	port, err := relay(ticket, func(ctx context.Context) (net.Conn, error) { return dial(ctx, "tcp") },
+		func(ctx context.Context) (net.Conn, error) { return dial(ctx, "udp") })
 	if err != nil {
 		return 0
 	}

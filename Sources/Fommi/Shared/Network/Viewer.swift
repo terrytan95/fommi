@@ -77,6 +77,9 @@ final class Viewer {
     private var choices = PictureCapabilities.unknown
     private var outstanding: [(requested: Picture, id: UUID?, limit: Packet.Video?)] = []
     private var video: Packet.Video?
+    private var lane: VideoLane?
+    private var datagrams = false
+    private var needSync = false
     private var adaptive = false
     private var policy = StreamPolicy()
     private var probe: (id: UUID, sent: ContinuousClock.Instant)?
@@ -185,6 +188,7 @@ final class Viewer {
         choices = caps
         video = offer.video
         adaptive = offer.adaptive == true && video != nil
+        datagrams = adaptive && offer.datagrams == true && video != .jpeg
         guard choices.supports(model.session.picture.requested) else { throw Problem.pictureUnsupported }
         model.session.waitForApproval(token)
         if approved != nil {
@@ -205,6 +209,15 @@ final class Viewer {
             let packet = try await channel.read()
             guard active != nil else { return }
             switch packet.type {
+            case .lane:
+                guard streaming, datagrams, lane == nil, let id = packet.laneID else { throw Problem.incompatible }
+                let candidate = VideoLane()
+                lane = candidate
+                do {
+                    let device = try await model.pairingStore.identity()
+                    guard active != nil, channel.closed == nil else { return }
+                    try candidate.dial(on: channel, device: device, peer: comparison.host, nonce: id)
+                } catch { candidate.close(); datagrams = false }
             case .cursor:
                 guard streaming, adaptive, let point = packet.cursor else { throw Problem.incompatible }
                 model.session.remoteCursor = point
@@ -225,13 +238,31 @@ final class Viewer {
                 outstanding.removeAll()
                 model.session.resolvePicture(id, for: token, result: nil)
                 requestFrame()
-            case .frame:
+            case .frame, .burst:
                 guard streaming, let grant, let pending = outstanding.first, let applied = packet.picture,
                       (pending.limit ?? .jpeg).supports(packet.parameters?.codec ?? .jpeg),
                       choices.pairs.contains(applied), PictureCapabilities(pairs: [applied]).supports(pending.requested)
                 else { throw Problem.incompatible }
-                let encoded = try await channel.readImage(packet)
+                let bytes: Data?
+                if let burst = packet.burst {
+                    guard lane != nil else { throw Problem.incompatible }
+                    bytes = await lane?.read(burst)
+                } else {
+                    bytes = try await channel.readImage(packet)
+                }
+                guard active != nil, channel.closed == nil else { return }
                 outstanding.removeFirst()
+                // Drain requests that may depend on a lost delta. The next pull forces
+                // a new random-access picture on the original authenticated connection.
+                guard let encoded = bytes, !needSync else {
+                    datagrams = false
+                    lane?.close()
+                    decoder = nil
+                    needSync = true
+                    requestFrame()
+                    continue
+                }
+                if packet.burst != nil { policy.receivedDatagram = true }
                 // Drain any earlier request after a decoder downgrade. Never display it.
                 if pending.limit != video { requestFrame(); continue }
                 // First frames and settings changes are barriers. Only overlap steady-state work.
@@ -325,7 +356,8 @@ final class Viewer {
         let picture = model.session.picture
         let requested = mobileTarget.request(picture.requested, choices: choices,
                                              viewport: model.session.viewportPixels, aspect: model.session.frameAspect)
-        let depth = video != nil && picture.requestID == nil ? (adaptive ? policy.depth : 2) : 1
+        guard !needSync || outstanding.isEmpty else { return }
+        let depth = !needSync && video != nil && picture.requestID == nil ? (adaptive ? policy.depth : 2) : 1
         guard outstanding.count < depth, outstanding.allSatisfy({ $0.id == nil && $0.requested == requested && $0.limit == video })
         else { return }
         link?.arm(for: .seconds(3), problem: .lost)
@@ -335,7 +367,9 @@ final class Viewer {
         while outstanding.count < depth {
             outstanding.append((requested, picture.requestID, video))
             link?.send(Packet(type: .pull, picture: requested, desktopOptions: request, video: video,
-                              budget: adaptive ? policy.percent : nil))
+                              budget: adaptive ? policy.percent : nil,
+                              datagrams: datagrams ? true : nil, resetVideo: needSync ? true : nil))
+            needSync = false
         }
     }
 
@@ -367,6 +401,7 @@ final class Viewer {
     }
 
     func stop() {
+        lane?.close()
         task?.cancel()
         task = nil
         link?.onClose = nil

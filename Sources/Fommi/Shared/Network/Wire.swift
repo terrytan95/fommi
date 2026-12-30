@@ -4,7 +4,7 @@ import Foundation
 // Only a controller waiting for a picture may read a binary body.
 struct Packet: Codable, Sendable {
     enum Kind: String, Codable {
-        case cursor, probe, hello, offer, grant, pull, frame, input, unsupported, end, denied, captureFailed, busy
+        case lane, burst, cursor, probe, hello, offer, grant, pull, frame, input, unsupported, end, denied, captureFailed, busy
         case pair, paired, cableOffer, availability, availabilityReply
         case codeStart, codeReply, codeProof
     }
@@ -47,6 +47,10 @@ struct Packet: Codable, Sendable {
     var cursor: CursorPosition?
     var probe: UUID?
     var encodeMS: Double?
+    var datagrams: Bool?
+    var laneID: UUID?
+    var burst: BurstHeader?
+    var resetVideo: Bool?
 
     // Compact profile keeps the offer within 8 KiB and readable by older controllers.
     static func offer(_ capabilities: PictureCapabilities) -> Packet {
@@ -76,11 +80,15 @@ struct Packet: Codable, Sendable {
     }
 
     private var validSize: Bool {
+        if let datagrams, !datagrams || (type != .offer && type != .pull) { return false }
+        if let resetVideo, !resetVideo || type != .pull { return false }
+        if (type == .lane) != (laneID != nil) || (type == .burst) != (burst != nil) { return false }
+        if let burst, !burst.valid || parameters == nil || picture == nil { return false }
         if let adaptive, !adaptive || type != .offer { return false }
         if let budget, type != .pull || !(35...100).contains(budget) { return false }
         if (type == .cursor) != (cursor != nil) || cursor?.valid == false { return false }
         if (type == .probe) != (probe != nil) { return false }
-        if let encodeMS, type != .frame || !(0...10_000).contains(encodeMS) { return false }
+        if let encodeMS, (type != .frame && type != .burst) || !(0...10_000).contains(encodeMS) { return false }
         if let acceptsDeviceName, !acceptsDeviceName || type != .codeReply || trust != true { return false }
         if let deviceName, type != .codeProof || !PairDigits.validName(deviceName) { return false }
         if let trust, !trust || ![Kind.codeStart, .codeReply, .hello, .offer].contains(type) { return false }
@@ -90,7 +98,7 @@ struct Packet: Codable, Sendable {
                 && cable == nil && desktopOptions == nil && editingText == nil && control == nil && parameters == nil
         }
         if video != nil && type != .hello && type != .offer && !(type == .pull && picture != nil) { return false }
-        if let parameters, type != .frame || !parameters.valid { return false }
+        if let parameters, (type != .frame && type != .burst) || !parameters.valid { return false }
         if type == .availability || type == .availabilityReply {
             return (type == .availabilityReply) == (control != nil) && size == nil && input == nil
                 && picture == nil && choices == nil && profile == nil && ticket == nil && cable == nil

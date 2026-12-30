@@ -15,8 +15,9 @@ struct StreamReport {
     let decodeMS: Double
     let roundTripMS: Double?
     let jitterMS: Double?
+    var usedDatagrams = false
     var summary: String {
-        var parts = ["TCP", String(format: "%.2f Mbps", mbps)]
+        var parts = [usedDatagrams ? "QUIC + TCP" : "TCP", String(format: "%.2f Mbps", mbps)]
         if let roundTripMS { parts.append(String(format: "RTT %.1f ms", roundTripMS)) }
         if let jitterMS { parts.append(String(format: L("Jitter %.1f ms"), jitterMS)) }
         if let encodeMS { parts.append(String(format: L("Encode %.1f ms"), encodeMS)) }
@@ -32,6 +33,7 @@ struct StreamPolicy {
     private var fast = 0
     private var previousRTT: Double?
     private var jitter: Double?
+    var receivedDatagram = false
     private var bytes = 0
     private var count = 0
     private var encode = 0.0
@@ -69,9 +71,9 @@ struct StreamPolicy {
         if let encodeMS { encode += encodeMS; encoded += 1 }
         let elapsed = (now - start).streamMS
         guard elapsed >= 1000 else { return nil }
-        defer { self.start = now; bytes = 0; count = 0; encode = 0; decode = 0; encoded = 0 }
+        defer { receivedDatagram = false; self.start = now; bytes = 0; count = 0; encode = 0; decode = 0; encoded = 0 }
         return StreamReport(mbps: Double(bytes) * 0.008 / elapsed,
                             encodeMS: encoded > 0 ? encode / Double(encoded) : nil,
-                            decodeMS: decode / Double(count), roundTripMS: previousRTT, jitterMS: jitter)
+                            decodeMS: decode / Double(count), roundTripMS: previousRTT, jitterMS: jitter, usedDatagrams: receivedDatagram)
     }
 }

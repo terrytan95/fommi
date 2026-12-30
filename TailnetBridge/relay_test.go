@@ -125,3 +125,60 @@ func TestSingleUseLocalRelay(t *testing.T) {
 		}
 	}
 }
+
+func TestMediaBoundToLoopbackPeerAndParent(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	loop := net.IPv4(127, 0, 0, 1)
+	listen := func() *net.UDPConn {
+		c, e := net.ListenUDP("udp4", &net.UDPAddr{IP: loop})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return c
+	}
+	src, other, reserve := listen(), listen(), listen()
+	defer src.Close()
+	defer other.Close()
+	dst := reserve.LocalAddr().(*net.UDPAddr)
+	reserve.Close()
+	addr := func(port int) *net.TCPAddr { return &net.TCPAddr{IP: loop, Port: port} }
+	client, server := net.Pipe()
+	defer client.Close()
+	defer server.Close()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		relayMedia(ctx, addr(dst.Port), addr(src.LocalAddr().(*net.UDPAddr).Port), func(context.Context) (net.Conn, error) { return client, nil })
+	}()
+	deadline := time.Now().Add(3 * time.Second)
+	server.SetDeadline(deadline)
+	src.SetDeadline(deadline)
+	go func() {
+		for time.Now().Before(deadline) {
+			other.WriteToUDP([]byte("bad"), dst)
+			src.WriteToUDP([]byte("yes"), dst)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+	}()
+	var b [3]byte
+	if _, err := io.ReadFull(server, b[:]); err != nil || string(b[:]) != "yes" {
+		t.Fatal(err, b)
+	}
+	if _, err := server.Write([]byte("ack")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := src.Read(b[:]); err != nil || string(b[:]) != "ack" {
+		t.Fatal(err, b)
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("relay survived TCP cancellation")
+	}
+}

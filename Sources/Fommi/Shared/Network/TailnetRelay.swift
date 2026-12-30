@@ -17,7 +17,9 @@ struct TailnetRelay: Sendable {
         preface["ticket"] = ticket
         // Place the local one-use ticket below TLS. It never reaches the peer.
         parameters.defaultProtocolStack.applicationProtocols.append(preface)
-        return Link(NWConnection(host: "127.0.0.1", port: endpoint, using: parameters))
+        let link = Link(NWConnection(host: "127.0.0.1", port: endpoint, using: parameters))
+        link.embedded = true
+        return link
     }
 }
 

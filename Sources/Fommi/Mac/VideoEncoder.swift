@@ -29,6 +29,7 @@ actor VideoEncoder {
     init(rate: Picture.Rate) { self.rate = rate }
 
     func prepare(width: Int, height: Int, preferred: Packet.Video) {
+        if let session { VTCompressionSessionInvalidate(session); self.session = nil }
         codec = preferred
         index = 0
         lastPercent = 100

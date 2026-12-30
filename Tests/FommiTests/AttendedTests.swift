@@ -20,6 +20,8 @@ final class TestDesktop: HostDesktop {
     var inputAllowed = true
     var choices = PictureCapabilities.jpeg
     var frameSource: ((Fommi.Picture, Packet.Video?) async throws -> EncodedFrame)?
+    var resets = 0
+    func restartVideo() { resets += 1 }
     var captures = 0
     var stall = false
     var approvals = 0
@@ -517,4 +519,62 @@ func approvedVideoSessionPrefersHEVCAndPreservesConsent() async throws {
         #expect(pair.screen.captures == 2 && pair.screen.events.isEmpty)
         #expect(pair.host.host.accepting && pair.host.hostIssue == nil)
     }
+}
+
+@MainActor @Test func quicLaneAuthenticatesAndDeliversVideo() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    pair.service.start()
+    try await waitFor { pair.service.port != nil }
+    let device = try DeviceIdentity()
+    let link = try Link(address: "127.0.0.1", port: #require(pair.service.port), device: device)
+    defer { link.close() }
+    let expected = try await link.start()
+    link.send(.init(type: .hello, video: .hevc))
+    _ = try await link.read()
+    pair.service.reply(try #require(pair.host.incoming?.id), allowControl: false)
+    _ = try await link.read()
+    let client = VideoLane()
+    defer { client.close() }
+    link.send(Packet(type: .pull, picture: Picture(), video: .hevc, budget: 100, datagrams: true))
+    var header = try await link.read()
+    if header.type == .frame {
+        _ = try await link.readImage(header)
+        header = try await link.read()
+    }
+    let server = try #require(pair.service.lane)
+    try client.dial(on: link, device: device, peer: expected, nonce: #require(header.laneID))
+    try await waitFor({ server.ready && client.ready }, seconds: 3)
+    let data = Data(repeating: 39, count: 4100)
+    let burst = try #require(server.transmit(data))
+    let received = await client.read(burst)
+    #expect(received == data)
+}
+
+@MainActor @Test(.enabled(if: VideoEncoder.preferred(for: .hevc) == .hevc && VideoDecoder.preferred == .hevc))
+func quicLossResumesOnTLSWithFreshKeyAndSameConsent() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    let encoder = VideoEncoder(rate: .sixty)
+    let frame = ScreenFrame(pixels: try testScreenPixels(width: 1280, height: 720), received: .now)
+    var generation = -1
+    pair.screen.frameSource = { [weak screen = pair.screen] _, _ in
+        if let screen, generation != screen.resets {
+            generation = screen.resets
+            await encoder.prepare(width: 1280, height: 720, preferred: .hevc)
+        }
+        return try await frame.encode(using: encoder)
+    }
+    try await pair.start()
+    try await pair.grant(control: true)
+    let session = pair.client.session
+    try await waitFor({ session.measurements?.usedDatagrams == true }, seconds: 4)
+    let key = session.key
+    // Omit the reliable descriptor for one sequence number. A graceful socket
+    // close may immediately resume TCP without losing a single coded frame.
+    let lane = try #require(pair.service.lane)
+    _ = try #require(lane.transmit(Data([0x01])))
+    try await waitFor({ pair.screen.resets == 1 && session.measurements?.usedDatagrams == false }, seconds: 5)
+    #expect(session.key == key && session.canControl && pair.screen.approvals == 1)
+    #expect(session.receivedVideo == .hevc && session.media.display?.pixels != nil)
 }

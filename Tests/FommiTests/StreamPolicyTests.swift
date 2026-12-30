@@ -27,3 +27,22 @@ import Testing
     let legacy = try Packet.parse(Data(#"{"type":"pull","picture":{"resolution":"hd","rate":60}}"#.utf8))
     #expect(legacy.budget == nil && legacy.adaptive == nil)
 }
+
+@Test func datagramOrderingAndBounds() throws {
+    var buffer = BurstBuffer()
+    let source = Data(repeating: 7, count: 2530)
+    let header = BurstHeader(id: 1, bytes: source.count)
+    let parts = header.fragments(source)
+    #expect(parts.count == 3)
+    buffer.insert(parts[2]); buffer.insert(parts[0]); buffer.insert(parts[0])
+    let incomplete = buffer.take(header)
+    #expect(incomplete == nil)
+    buffer.insert(parts[1])
+    let result = buffer.take(header)
+    #expect(result == source)
+    parts.forEach { buffer.insert($0) }
+    let replay = buffer.take(header)
+    #expect(replay == nil)
+    #expect(!BurstHeader(id: 1, bytes: BurstHeader.maximum + 1).valid)
+    #expect(!BurstHeader(id: 0, bytes: 3).valid)
+}

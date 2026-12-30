@@ -7,6 +7,7 @@ protocol HostDesktop: AnyObject {
     var inputAllowed: Bool { get }
     var choices: PictureCapabilities { get }
     func tune(_ percent: Int?)
+    func restartVideo()
     var cursorPosition: CursorPosition? { get }
     func begin()
     func updateControls(_ options: DesktopOptions) -> Bool?
@@ -18,6 +19,7 @@ protocol HostDesktop: AnyObject {
 
 extension HostDesktop {
     func tune(_ percent: Int?) {}
+    func restartVideo() {}
     var cursorPosition: CursorPosition? { nil }
 }
 
@@ -105,6 +107,7 @@ final class HostService {
     private var work: Task<Void, Never>?
     private var capture: Task<Void, Never>?
     private var queuedPulls: [Packet] = []
+    private(set) var lane: VideoLane?
     private var cursorTask: Task<Void, Never>?
     private var video: Packet.Video?
     private var lastCapture: ContinuousClock.Instant?
@@ -289,7 +292,7 @@ final class HostService {
                 var offer = Packet.offer(desktop.choices)
                 if returning { offer.trust = true }
                 offer.video = video
-                if video != nil { offer.adaptive = true }
+                if video != nil { offer.adaptive = true; offer.datagrams = true }
                 channel.send(offer)
                 if immediate { admit(peer, allowControl: true) }
                 while stream === channel {
@@ -306,6 +309,15 @@ final class HostService {
                         if let limit = packet.video {
                             guard video?.supports(limit) == true else { throw Problem.incompatible }
                             video = limit
+                        }
+                        if packet.datagrams == true, packet.budget != nil, video != nil, lane == nil {
+                            let candidate = VideoLane()
+                            lane = candidate
+                            if let identity = try? await model.pairingStore.identity(), stream === channel, validScope() {
+                                do { try candidate.listen(on: channel, device: identity, peer: peer, loopback: loopbackOnly) }
+                                catch { candidate.close() }
+                            } else { candidate.close() }
+                            guard stream === channel else { return }
                         }
                         if capture != nil {
                             guard video != nil, sentFrame, queuedPulls.count < (packet.budget == nil ? 1 : 4) else { throw Problem.incompatible }
@@ -412,6 +424,10 @@ final class HostService {
                 if options != nil && !validScope() { throw Problem.capture }
                 let editing = options.flatMap { desktop.updateControls($0) }
                 lastCapture = .now
+                if packet.resetVideo == true {
+                    lane?.close()
+                    desktop.restartVideo()
+                }
                 desktop.tune(packet.budget)
                 if packet.budget != nil { trackCursor(channel) }
                 let frame = try await desktop.capture(applied, video: limit)
@@ -419,9 +435,17 @@ final class HostService {
                 capture = nil
                 sentFrame = true
                 channel.arm(for: .seconds(3), problem: .lost)
-                channel.send(Packet(type: .frame, picture: applied, size: frame.bytes.count,
+                let header = Packet(type: .frame, picture: applied, size: frame.bytes.count,
                                     editingText: editing, parameters: frame.parameters,
-                                    encodeMS: packet.budget != nil ? frame.encodeMS : nil), body: frame.bytes)
+                                    encodeMS: packet.budget != nil ? frame.encodeMS : nil)
+                if packet.datagrams == true, let params = frame.parameters, lane?.ready == true,
+                   (try? VideoParameters.validate(frame.bytes, codec: params.codec, requireKey: true)) == nil,
+                   let burst = lane?.transmit(frame.bytes) {
+                    channel.send(Packet(type: .burst, picture: applied, editingText: editing,
+                                        parameters: params, encodeMS: frame.encodeMS, burst: burst))
+                } else {
+                    channel.send(header, body: frame.bytes)
+                }
                 if stream === channel, !queuedPulls.isEmpty {
                     scheduleFrame(queuedPulls.removeFirst(), channel: channel)
                 }
@@ -455,6 +479,8 @@ final class HostService {
         capture?.cancel()
         capture = nil
         queuedPulls.removeAll()
+        lane?.close()
+        lane = nil
         cursorTask?.cancel()
         cursorTask = nil
         video = nil
