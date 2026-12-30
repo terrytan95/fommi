@@ -39,6 +39,9 @@ final class TestDesktop: HostDesktop {
         captures += 1
         if stall { try await Task.sleep(for: .seconds(8)) }
         if let frameSource { return try await frameSource(settings, video) }
+        return try await jpeg(settings)
+    }
+    func jpeg(_ settings: Fommi.Picture) async throws -> EncodedFrame {
         let box = settings.resolution.box
         guard let surface = CGContext(data: nil, width: Int(box.width), height: Int(box.height),
                                       bitsPerComponent: 8, bytesPerRow: 0,
@@ -577,4 +580,42 @@ func quicLossResumesOnTLSWithFreshKeyAndSameConsent() async throws {
     try await waitFor({ pair.screen.resets == 1 && session.measurements?.usedDatagrams == false }, seconds: 5)
     #expect(session.key == key && session.canControl && pair.screen.approvals == 1)
     #expect(session.receivedVideo == .hevc && session.media.display?.pixels != nil)
+}
+
+@MainActor @Test(.enabled(if: VideoEncoder.preferred(for: .hevc) == .hevc && VideoDecoder.preferred == .hevc))
+func tileStreamAutoResizeKeepsItsBaseAcrossPendingManualChange() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    let encoder = VideoEncoder(rate: .sixty)
+    await encoder.prepare(width: 1280, height: 720, preferred: .hevc)
+    let frame = ScreenFrame(pixels: try testScreenPixels(width: 1280, height: 720), received: .now)
+    let refiner = ScreenRefinement()
+    _ = await refiner.update(frame, enabled: false, idle: false)
+    let patch = await refiner.update(frame, enabled: true, idle: true)
+    let detail = try #require(patch)
+    let manual = Picture(resolution: .r800x600, rate: .twenty)
+    try await pair.start()
+    try await pair.grant(control: false)
+    let session = pair.client.session
+    let original = session.key
+    #expect(session.picture.applied?.resolution == .fullHD)
+    var autoFrames = 0
+    pair.screen.frameSource = { [weak client = pair.client, weak screen = pair.screen] settings, _ in
+        if settings.resolution != .hd {
+            let fallback = try #require(screen)
+            return try await fallback.jpeg(settings)
+        }
+        autoFrames += 1
+        if autoFrames == 1 {
+            // Change the requested target before the first HD response reaches the viewer.
+            client?.applyPicture(manual)
+            return try await frame.encode(using: encoder)
+        }
+        return detail
+    }
+    session.viewportPixels = CGSize(width: 1179, height: 663)
+    try await waitFor { session.picture.applied == manual || session.problem != nil }
+    #expect(autoFrames >= 2 && session.problem == nil)
+    #expect(session.key == original && session.picture.applied == manual)
+    #expect(session.media.display?.width == 800 && pair.screen.approvals == 1)
 }

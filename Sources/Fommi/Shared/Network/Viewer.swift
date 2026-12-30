@@ -84,6 +84,8 @@ final class Viewer {
     private var adaptive = false
     private var policy = StreamPolicy()
     private var probe: (id: UUID, sent: ContinuousClock.Instant)?
+    // The settings UI can have a newer request in flight while earlier pulls drain.
+    private var displayedPicture: Picture?
     private var decoder: VideoDecoder?
     private var mobileTarget = MobilePictureTarget()
     private var meter = FrameMeter()
@@ -275,8 +277,8 @@ final class Viewer {
                 let decoding = ContinuousClock.now
                 let image: DisplayFrame
                 if let patch = packet.patch {
-                    guard refinement, decoder != nil, model.session.picture.applied == applied,
-                          let base = model.session.media.currentDisplay(at: .now) else { throw Problem.incompatible }
+                    guard refinement, decoder != nil, displayedPicture == applied else { throw Problem.incompatible }
+                    guard let base = model.session.media.currentDisplay(at: .now) else { throw Problem.lost }
                     image = try await patch.applying(encoded, to: base)
                 } else if let parameters = packet.parameters {
                     let current = decoder ?? VideoDecoder()
@@ -316,6 +318,7 @@ final class Viewer {
                 }
                 let first = model.session.receive(image, token: token, identityVerified: confirmed,
                                                   inputAllowed: grant, video: packet.patch == nil ? packet.parameters?.codec ?? .jpeg : model.session.receivedVideo)
+                displayedPicture = applied
                 model.session.updateTextFocus(model.controls.keyboardForText && packet.editingText == true,
                                               token: token)
                 if let id = pending.id {
@@ -414,6 +417,7 @@ final class Viewer {
     }
 
     func stop() {
+        displayedPicture = nil
         lane?.close()
         task?.cancel()
         task = nil

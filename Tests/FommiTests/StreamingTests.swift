@@ -146,6 +146,15 @@ private func checkCodec(_ codec: Packet.Video) async throws {
             try #require(params.codec == codec)
             let image = try await decoder.decode(sample.bytes, parameters: params, resolution: .hd)
             #expect(image.width == w && image.height == h)
+            let buffer = try #require(image.pixels)
+            #expect(CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA)
+            let refiner = ScreenRefinement()
+            _ = await refiner.update(frame, enabled: false, idle: false)
+            let update = await refiner.update(frame, enabled: true, idle: true)
+            let strip = try #require(update)
+            let patch = try #require(strip.patch)
+            let refined = try await patch.applying(strip.bytes, to: image)
+            #expect(refined.width == w && refined.height == h)
             await #expect(throws: Problem.incompatible) {
                 _ = try await decoder.decode(sample.bytes, parameters: params, resolution: .r640x360)
             }
