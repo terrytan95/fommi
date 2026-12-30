@@ -1,0 +1,4 @@
+module FommiCode {
+    header "FommiCode.h"
+    export *
+}

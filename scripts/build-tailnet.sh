@@ -28,20 +28,7 @@ for arch in ${ARCHS:?}; do
     archives+=("$stage/$arch.a")
 done
 xcrun lipo -create "${archives[@]}" -output "$stage/libFommiTailnet.a"
-go list -mod=readonly -tags ts_omit_logtail -deps \
-    -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}}|{{.Dir}}{{end}}{{end}}' . |
-    LC_ALL=C sort -u > "$stage/modules"
-{
-    echo "Go runtime"
-    goroot=$(go env GOROOT)
-    if [[ -f "$goroot/LICENSE" ]]; then cat "$goroot/LICENSE"; else cat "$goroot/../LICENSE"; fi
-    while IFS='|' read -r name dir; do
-        [[ -n "$name" ]] || continue
-        printf '\n\n%s\n' "$name"
-        cat "$dir/LICENSE"
-        if [[ -f "$dir/NOTICE" ]]; then cat "$dir/NOTICE"; fi
-    done < "$stage/modules"
-} > "$stage/notices"
+bash ../scripts/go-notices.sh -tags ts_omit_logtail . > "$stage/notices"
 grep -q '^tailscale.com v' "$stage/notices"
 resources="${TARGET_BUILD_DIR:?}/${UNLOCALIZED_RESOURCES_FOLDER_PATH:?}"
 mkdir -p "$resources"

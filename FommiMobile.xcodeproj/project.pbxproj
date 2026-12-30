@@ -139,7 +139,9 @@
             buildActionMask = 2147483647;
             files = ();
             inputPaths = (
-                "$(SRCROOT)/scripts/build-tailnet.sh",
+                "$(SRCROOT)/scripts/build-tailnet.sh", "$(SRCROOT)/scripts/go-notices.sh",
+                "$(SRCROOT)/PairCode/go.mod", "$(SRCROOT)/PairCode/go.sum", "$(SRCROOT)/PairCode/code.go",
+                "$(SRCROOT)/PairCode/bridge/apple.go", "$(SRCROOT)/PairCode/bridge/FommiCode.h",
                 "$(SRCROOT)/TailnetBridge/go.mod", "$(SRCROOT)/TailnetBridge/go.sum",
                 "$(SRCROOT)/TailnetBridge/main.go", "$(SRCROOT)/TailnetBridge/relay.go",
                 "$(SRCROOT)/TailnetBridge/store.go", "$(SRCROOT)/TailnetBridge/state.h",
