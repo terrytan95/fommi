@@ -13,7 +13,7 @@ final class ControllerUITests: XCTestCase {
         app.launch()
         defer { app.terminate() }
         func capture(_ name: String) {
-            let image = XCTAttachment(screenshot: app.screenshot())
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             image.name = name
             image.lifetime = .keepAlways
             add(image)
@@ -79,7 +79,7 @@ final class ControllerUITests: XCTestCase {
         if !control.isHittable { app.swipeUp() }
         XCTAssertTrue(control.isHittable)
         XCTAssertLessThanOrEqual(control.frame.maxX, app.windows.firstMatch.frame.maxX)
-        let image = XCTAttachment(screenshot: app.screenshot())
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         image.name = "26-Large-Text"
         image.lifetime = .keepAlways
         add(image)

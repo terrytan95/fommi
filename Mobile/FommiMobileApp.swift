@@ -270,7 +270,7 @@ private struct ControllerSettings: View {
                     Text(L("Settings")).font(.system(.largeTitle, design: .rounded, weight: .bold))
                         .foregroundStyle(Color(uiColor: .label)).accessibilityAddTraits(.isHeader)
                     Text(L("Personalization"))
-                }.textCase(nil)
+                }
             }
             Section {
                 SettingsLink(title: L("Controls"), icon: "hand.tap") { model.panel = .controls }
@@ -308,7 +308,7 @@ private struct ControllerSettings: View {
             } footer: {
                 Text(L("Demo uses a separate, temporary library. Its sample desktops cannot control a computer."))
             }
-        }.listStyle(.insetGrouped).listSectionSpacing(22)
+        }.listStyle(.insetGrouped).listSectionSpacing(22).textCase(nil)
         .scrollContentBackground(.hidden).background(Mist())
         .alert(L("Clear recent connections?"), isPresented: $clearing) {
             Button(L("Cancel"), role: .cancel) {}

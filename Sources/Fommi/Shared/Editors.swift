@@ -270,6 +270,7 @@ struct ComputerEditor: View {
 }
 
 struct PictureControls: View {
+    @Environment(\.isEnabled) private var enabled
     @Binding var value: Picture
     let capabilities: PictureCapabilities
 
@@ -322,9 +323,11 @@ struct PictureControls: View {
             Menu { picker() } label: {
                 HStack(spacing: 6) {
                     Text(text).font(.callout.weight(.medium)).monospacedDigit()
-                    Image(systemName: "chevron.up.chevron.down").font(.caption2.bold())
+                    if enabled {
+                        Image(systemName: "chevron.up.chevron.down").font(.caption2.bold())
+                    }
                 }
-                .foregroundStyle(theme.accent(scheme))
+                .foregroundStyle(enabled ? theme.accent(scheme) : Color.secondary)
                 #if os(iOS)
                 .frame(minHeight: 44)
                 #else
@@ -334,7 +337,7 @@ struct PictureControls: View {
             }
             .menuIndicator(.hidden).buttonStyle(.plain)
             .accessibilityLabel(title).accessibilityValue(text).accessibilityIdentifier(id)
-        }
+        }.foregroundStyle(enabled ? Color.primary : Color.secondary)
     }
 }
 

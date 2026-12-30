@@ -28,12 +28,13 @@ struct SettingsHeading: View {
 }
 
 struct SettingSymbol: View {
+    @Environment(\.isEnabled) private var enabled
     @Environment(\.fommiTheme) private var theme
     @Environment(\.colorScheme) private var scheme
     let name: String
     var body: some View {
         Image(systemName: name).font(.body.weight(.medium))
-            .foregroundStyle(theme.accent(scheme)).frame(width: 19)
+            .foregroundStyle(enabled ? theme.accent(scheme) : Color.secondary).frame(width: 19)
             .accessibilityHidden(true)
     }
 }
@@ -141,6 +142,7 @@ struct PicturePresetMenu: View {
 }
 
 struct SettingsLink: View {
+    @Environment(\.isEnabled) private var enabled
     let title: String
     let icon: String
     let action: () -> Void
@@ -151,10 +153,13 @@ struct SettingsLink: View {
                 SettingSymbol(name: icon)
                 Text(title).multilineTextAlignment(.leading)
                 Spacer()
-                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
+                if enabled {
+                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
             }
             .frame(minHeight: 44).contentShape(.rect)
+            .foregroundStyle(enabled ? Color.primary : Color.secondary)
         }.buttonStyle(.plain).accessibilityLabel(title)
     }
 }
