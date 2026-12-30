@@ -149,6 +149,7 @@ func (i Input) Valid() bool {
 }
 
 type packet struct {
+	Trust   bool      `json:"trust,omitempty"`
 	Ticket  []byte    `json:"ticket,omitempty"`
 	Profile string    `json:"profile,omitempty"`
 	Type    string    `json:"type"`
@@ -185,6 +186,9 @@ func (h packet) pictureOffer() ([]Picture, error) {
 }
 
 func (h packet) validSize() bool {
+	if h.Trust && h.Type != "hello" && h.Type != "offer" && h.Type != "codeStart" && h.Type != "codeReply" {
+		return false
+	}
 	if h.Type == "codeStart" || h.Type == "codeReply" || h.Type == "codeProof" {
 		return len(h.Ticket) > 0 && len(h.Ticket) <= 1024 && h.Size == 0 && h.Picture == nil &&
 			h.Input == nil && h.Control == nil && h.Choices == nil && h.Profile == ""

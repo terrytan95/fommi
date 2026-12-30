@@ -16,7 +16,7 @@ The universal iOS 26 and iPadOS 26 target shares Swift transport, certificate ha
 
 Paste or type a host name or IP address. Adjust the suggested name and open **More options** for a local nickname, computer type or additional addresses. Saving the address leaves the computer unpaired.
 
-For immediate control, use **Add computer → Pairing code**. Ask the owner to choose **Show code and allow control** on a sharing Mac or PC. Select that computer or enter its address, then enter the current six digits and tap **Continue**. This grants one session. A code cannot locate a computer across the internet on its own. For other methods use **Scan QR code**, **Pair with a Mac** or **Tailscale**.
+For immediate control, use **Add computer → Pairing code**. Ask the owner to choose **Show code and allow control** on a sharing Mac or PC. Select that computer or enter its address, then enter the current six digits and tap **Connect**. **This session only** is selected by default. On 0.0.15 or newer, choose **Long-term trust** to request reusable control. Compare the fingerprints and confirm on the host. Next time select the saved computer. The host can revoke access under **Trusted devices**. A code cannot locate a computer across the internet on its own. For other methods use **Scan QR code**, **Pair with a Mac** or **Tailscale**.
 
 ## Full screen
 

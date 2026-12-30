@@ -1,6 +1,6 @@
 # Fommi
 
-Fommi is an **attended screen sharing development build**. A Mac or Windows computer can control another computer and share its own main display at the same time. iPhone and iPad are controllers. Sharing starts off. Each connection requires a fresh local decision.
+Fommi is a **screen sharing development build**. A Mac or Windows computer can control another computer and share its own main display at the same time. iPhone and iPad are controllers. Sharing starts off. Only controllers explicitly trusted on the host can reconnect without asking.
 
 [Private board](https://github.com/users/terrytan95/projects/3/views/1) · [Issues](https://github.com/terrytan95/fommi/issues) · [Platform matrix](docs/ROADMAP.md) · [Test results](docs/VALIDATION.md)
 
@@ -22,8 +22,10 @@ For a smaller local build, run `./scripts/build-mac.sh --optimized`. Both config
 ## Pairing, appearance and picture settings
 
 - **Add computer** accepts a host name or IP address first. Fommi suggests an editable name. **More options** contains the nickname, type and extra addresses. **Save computer** adds an address only.
-- **Pairing code** authorizes one control session. On the host, enable sharing and allow screen capture and input. In Mac Settings choose **Show a pairing code**. On Windows choose **Pairing code**. Select **Show code and allow control** only when you are ready to share. Anyone who can reach the host and has this code can take control once.
-- On a controller choose **Add computer → Pairing code** or **Pairing code** on Windows. Choose the nearby computer or enter its address. Enter all six digits, including any leading zeros. The code changes each minute and the invitation closes after one use, five attempts or five minutes. The host can cancel at any time. Later connections need fresh approval. Both ends need 0.0.13 or newer for this method.
+- **Pairing code** defaults to **This session only**. On the host, enable sharing and allow screen capture and input. In Mac Settings choose **Show a pairing code**. On Windows choose **Pairing code**. Select **Show code and allow control** only when you are ready to share. Anyone who can reach the host and has this code can take control once.
+- On a controller choose **Add computer → Pairing code** or **Pairing code** on Windows. Choose the nearby computer or enter its address. Enter all six digits, including any leading zeros. The code changes each minute and the invitation closes after one use, five attempts or five minutes. The host can cancel at any time. One-session codes work with 0.0.13 or newer.
+- **Long-term trust** requires 0.0.15 or newer on both devices. Select it below the digits before connecting. Compare both fingerprints on the host and controller. Approve on the host only for a device you control. If you decline, this request ends without starting a session.
+- To reconnect, choose the saved computer while Fommi is running, the host is unlocked, sharing is enabled and screen and input permissions remain available. To disconnect and remove authorization, open **Settings → Trusted devices** on Mac or **Trusted devices** on Windows. Revoke a single controller or all of them. Removing the computer on a controller alone does not revoke the host's authorization.
 - On Mac open **Settings → Pair a mobile device** and choose a method. On iPhone or iPad choose **Pair with a Mac** in the empty library or the link menu. Keep both apps open. Pairing saves the Mac for later connections. It never turns on screen sharing.
 - **Apple Account** automatically redeems one active Mac invitation through iCloud Keychain. Use the same account, a reachable network and [matching development signatures](docs/MOBILE.md#apple-account). The default ad hoc Mac build and the Simulator show that signing is required.
 - **USB cable** works with one attached iPhone or iPad. Review any OS trust prompts yourself. If asked, choose **Allow once** on the Mac. Compare the Mac fingerprint on both screens before confirming on the mobile device. Future sessions still need a network.

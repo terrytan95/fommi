@@ -67,11 +67,14 @@ final class Workspace {
     var pins: [UUID: Fingerprint] = [:]
     var pairing: Comparison?
     var pairingByCode = false
+    var trustChallenge: Comparison?
     var endpoint: String?
     var firstFrameMS: Int?
     #if os(macOS)
     @ObservationIgnored var service: HostService?
     @ObservationIgnored let invitation = PairingInvite()
+    @ObservationIgnored var trustStore: any HostTrustStore = KeychainTrustStore()
+    var trustedDevices: [TrustedDevice] = []
     var incoming: Comparison?
     var controlCode: ControlCode?
     var hostIssue: Problem?

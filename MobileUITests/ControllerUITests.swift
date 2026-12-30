@@ -74,6 +74,12 @@ final class ControllerUITests: XCTestCase {
         let field = app.textFields["code.digits"]
         XCTAssertTrue(field.waitForExistence(timeout: 4))
         XCTAssertFalse(app.buttons["code.continue"].isEnabled)
+        let modes = app.segmentedControls["code.mode"].buttons
+        XCTAssertTrue(modes.element(boundBy: 0).isSelected)
+        modes.element(boundBy: 1).tap()
+        XCTAssertTrue(modes.element(boundBy: 1).isSelected)
+        capture("Trust-Selected")
+        modes.element(boundBy: 0).tap()
         capture("Six-Digits")
         XCTAssertTrue(field.placeholderValue?.isEmpty ?? true, "The field placeholder must not cover the six slots.")
         field.tap()

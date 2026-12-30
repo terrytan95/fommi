@@ -53,6 +53,12 @@ Use a dedicated desktop and test data. Keep real codes, device names and address
 3. Try an incorrect code, a code replaced after a minute and a code from a closed window. No record, picture or input should appear. Confirm that five attempts across rotations close the invitation. Closing the window during verification must also cancel it.
 4. Start a fresh invitation. Enter the current code. Verify a single controller gets a real picture and can type into the test target without another approval. A second controller cannot reuse the code. End control and reconnect normally. Both devices must ask for approval. Check that previous nicknames, favorites and picture choices survive.
 
+## Trusted devices
+
+1. Use two disposable identities with Fommi 0.0.15 or newer. Check that **This session only** is selected on each new code sheet. Choose **Long-term trust**, enter a valid code and decline on the host. Confirm no picture, input or new trust record. Repeat against a 0.0.14 host and check the upgrade guidance.
+2. Repeat on matching builds. Compare fingerprints and approve on the host. Restart both apps, unlock the host and explicitly allow sharing. Connect from the saved computer list without retyping a code. Check that another device still needs approval.
+3. Revoke the active controller, verify that sharing with it ends and confirm that reconnecting now needs approval. Repeat with **Revoke all**. Check lock, missing input access and sharing off separately. Verify local persistence after relaunch on each OS.
+
 ## Mobile control preferences
 
 Use a disposable document on the approved main display. Try Direct, Trackpad, two-finger tap and scroll, drag handoff, natural direction, both speeds and both pinch modes. At 5× zoom check all four corners and the reset button. Hot-plug a mouse and a keyboard. Compare the on-screen and physical Esc paths. Check an editable field, secure field and read-only label. Verify that no keyboard opens from an unapproved or view-only peer. Check cancellation during a drag and on backgrounding.

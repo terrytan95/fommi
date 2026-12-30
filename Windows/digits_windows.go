@@ -28,7 +28,7 @@ func (a *application) codeAccess(guest *incoming) session.CodeAccess {
 		return a.inbound == guest && a.codePanel == panel && panel.visible() &&
 			a.sessionWatch && a.listener != nil && interactive() && a.outgoing == nil
 	}
-	return func(ctx context.Context, peers session.Comparison) (string, func() bool) {
+	return func(ctx context.Context, peers session.Comparison, enroll bool) (string, func() bool) {
 		var code string
 		var expiry time.Time
 		ok := a.onUI(ctx, func() {
@@ -46,9 +46,12 @@ func (a *application) codeAccess(guest *incoming) session.CodeAccess {
 					return
 				}
 				panel.close()
-				guest.approved = true
+				guest.compare = peers
+				guest.approved = !enroll
 				accepted = true
-				a.hostStatus.Hwnd().SetWindowText(tr("Control approved") + "   ·   " + peers.Controller.String()[:14])
+				if !enroll {
+					a.hostStatus.Hwnd().SetWindowText(tr("Control approved") + "   ·   " + peers.Controller.String()[:14])
+				}
 				a.refresh()
 			}) && accepted
 		}
@@ -61,7 +64,7 @@ func (a *application) showCodePanel() {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	w := ui.NewModal(a.window, ui.OptsModal().Title("Fommi · "+tr("Pairing code")).Size(ui.Dpi(566, 393)))
+	w := ui.NewModal(a.window, ui.OptsModal().Title("Fommi · "+tr("Pairing code")).Size(ui.Dpi(566, 443)))
 	label := func(text string, x, y, width, height int) *ui.Static {
 		return ui.NewStatic(w, ui.OptsStatic().Text(tr(text)).Position(ui.Dpi(x, y)).Size(ui.Dpi(width, height)))
 	}
@@ -76,11 +79,13 @@ func (a *application) showCodePanel() {
 	label("Six-digit code", 20, 101, 170, 24)
 	entry := ui.NewEdit(w, ui.OptsEdit().Position(ui.Dpi(194, 98)).Width(ui.DpiX(158)))
 	join := button("Pair and control", 365, 96, 172)
-	status := label("Enter the code shown on the host to start remote control.", 20, 141, 522, 42)
-	show := button("Show code and allow control", 20, 197, 256)
-	display := label("Allow requests first.", 290, 202, 245, 48)
-	label("Anyone with the code can control this PC once. It changes each minute and closes after five attempts or five minutes.", 20, 255, 518, 60)
-	done := button("Done", 423, 330, 114)
+	mode := ui.NewComboBox(w, ui.OptsComboBox().Position(ui.Dpi(194, 140)).Width(ui.DpiX(343)))
+	label("Connection type", 20, 143, 170, 24)
+	status := label("Long-term trust requires approval on the computer. Later connections skip approval.", 20, 182, 522, 48)
+	show := button("Show code and allow control", 20, 240, 256)
+	display := label("Allow requests first.", 290, 245, 245, 48)
+	label("Anyone with the code can control this PC once. It changes each minute and closes after five attempts or five minutes.", 20, 295, 518, 60)
+	done := button("Done", 423, 375, 114)
 	panel := &codePanel{visible: func() bool { return ctx.Err() == nil && w.Hwnd().IsWindowVisible() }}
 	panel.close = func() {
 		if ctx.Err() != nil {
@@ -89,12 +94,16 @@ func (a *application) showCodePanel() {
 		cancel()
 		panel.code = rotatingCode{}
 		entry.SetText("")
+		if a.codePanel == panel {
+			a.codePanel = nil
+		}
 		display.Hwnd().SetWindowText("")
 		w.Hwnd().PostMessage(co.WM_CLOSE, 0, 0)
 	}
 	a.codePanel = panel
 	defer func() { a.codePanel = nil }()
 	var requested, digits string
+	var trust bool
 	rows := map[string]string{}
 	var names []string
 	var suggested string
@@ -117,6 +126,7 @@ func (a *application) showCodePanel() {
 			return
 		}
 		requested, digits = targets[0], entry.Text()
+		trust = mode.SelectedIndex() == 1
 		panel.close()
 	})
 	update := func() {
@@ -139,6 +149,7 @@ func (a *application) showCodePanel() {
 			b.Hwnd().EnableWindow(false)
 		}
 		nearby.Hwnd().EnableWindow(false)
+		mode.Hwnd().EnableWindow(false)
 		entry.Hwnd().EnableWindow(false)
 		address.Hwnd().EnableWindow(false)
 		var addresses []string
@@ -158,6 +169,8 @@ func (a *application) showCodePanel() {
 	})
 	done.On().BnClicked(panel.close)
 	w.On().WmCreate(func(ui.WmCreate) int {
+		mode.AddItem(tr("This session only"), tr("Long-term trust"))
+		mode.SelectIndex(0)
 		entry.LimitText(7)
 		address.LimitText(254)
 		nearby.AddItem(tr("Choose a computer"))
@@ -217,5 +230,5 @@ func (a *application) showCodePanel() {
 	if requested == "" || a.outgoing != nil || a.inbound != nil || !interactive() {
 		return
 	}
-	a.connectTarget(-1, computer{}, false, requested, nil, digits)
+	a.connectTarget(-1, computer{}, false, requested, nil, digits, trust)
 }

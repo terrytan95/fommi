@@ -17,7 +17,7 @@ struct PairingCard: View {
             VStack(alignment: .leading, spacing: 15) {
                 HStack(spacing: 12) {
                     Mascot(size: 42)
-                    Text(incoming ? L("Share the main display?") : L("Verify both devices"))
+                    Text(request.requestingTrust ? L("Trust this device?") : incoming ? L("Share the main display?") : L("Verify both devices"))
                         .font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 }
                 Text(L("Compare both rows on the two devices. Cancel if any group differs."))
@@ -28,7 +28,10 @@ struct PairingCard: View {
                     fingerprint(L("Controller"), request.controller)
                 }
                 .padding().background(Color.mintLeaf.opacity(0.12), in: .rect(cornerRadius: 16))
-                if incoming {
+                if request.requestingTrust {
+                    Text(L("This device can see and control the screen without asking again while sharing is on. Revoke access in Trusted devices."))
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if incoming {
                     Text(L("The guest sees the main display. Control also permits typing, pointer input, text field focus detection and fitting windows to this display."))
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 } else if let address = model.endpoint {
@@ -43,8 +46,10 @@ struct PairingCard: View {
                     HStack {
                         Button(L("Decline"), role: .cancel) { answer(request, nil) }
                         Spacer()
-                        Button(L("View only")) { answer(request, false) }.disabled(matchedID != request.id)
-                        Button(L("Allow control")) { answer(request, true) }
+                        if !request.requestingTrust {
+                            Button(L("View only")) { answer(request, false) }.disabled(matchedID != request.id)
+                        }
+                        Button(request.requestingTrust ? L("Trust and allow control") : L("Allow control")) { answer(request, true) }
                             .disabled(matchedID != request.id || model.host.permissions[.input] != .available)
                     }
                 } else { controllerButtons(request) }
@@ -78,7 +83,7 @@ struct PairingCard: View {
 
     #if os(macOS)
     private func answer(_ request: Comparison, _ control: Bool?) {
-        model.service?.reply(request.id, allowControl: control)
+        model.service?.reply(request.id, allowControl: control, trust: request.requestingTrust && control == true)
         model.panel = nil
     }
     #endif

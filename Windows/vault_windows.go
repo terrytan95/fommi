@@ -15,8 +15,9 @@ import (
 // DPAPI uses the current Windows user's profile. No machine-scope key,
 // unencrypted secret file, elevated service or external password is needed.
 type vault struct {
-	Tailnet   *tailnetBinding `json:",omitempty"`
-	Language  string          `json:",omitempty"`
+	Trusted   []session.Comparison `json:",omitempty"`
+	Tailnet   *tailnetBinding      `json:",omitempty"`
+	Language  string               `json:",omitempty"`
 	Identity  session.Identity
 	Computers []computer
 	path      string
@@ -127,4 +128,14 @@ func (v *vault) save() error {
 		return err
 	}
 	return windows.MoveFileEx(old, dest, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
+}
+
+func (v *vault) replaceTrust(next []session.Comparison) error {
+	old := v.Trusted
+	v.Trusted = next
+	if err := v.save(); err != nil {
+		v.Trusted = old
+		return err
+	}
+	return nil
 }

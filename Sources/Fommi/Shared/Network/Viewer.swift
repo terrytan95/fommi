@@ -6,6 +6,7 @@ struct Comparison: Identifiable {
     let id = UUID()
     let host: Fingerprint
     let controller: Fingerprint
+    var requestingTrust = false
 }
 
 extension Workspace {
@@ -116,7 +117,7 @@ final class Viewer {
                 guard peer != client else { throw Problem.sameDevice }
                 guard !pins.contains(where: { $0.key != record.id && $0.value == peer })
                 else { throw Problem.duplicatePeer }
-                try await exchange(channel, comparison: Comparison(host: peer, controller: client))
+                try await exchange(channel, comparison: Comparison(host: peer, controller: client), pinned: pins[record.id] == peer)
             } catch {
                 failed(link?.closed ?? (error as? Problem ?? .identity))
             }
@@ -165,12 +166,12 @@ final class Viewer {
         throw failure
     }
 
-    private func exchange(_ channel: Link, comparison: Comparison, approved: Packet? = nil) async throws {
+    private func exchange(_ channel: Link, comparison: Comparison, approved: Packet? = nil, pinned: Bool = false) async throws {
         let preferred = VideoDecoder.preferred
         let offer: Packet
         if let approved { offer = approved }
         else {
-            channel.send(Packet(type: .hello, video: preferred))
+            channel.send(Packet(type: .hello, trust: pinned ? true : nil, video: preferred))
             offer = try await channel.read()
         }
         if offer.type == .busy { throw Problem.busy }
@@ -185,6 +186,11 @@ final class Viewer {
             confirmed = true
             grant = true
             beginIfApproved()
+        } else if offer.trust == true {
+            guard pinned else { throw Problem.changedPeer }
+            // The matching pin skips comparison only. Still wait for the host's grant.
+            confirmed = true
+            channel.arm(for: .seconds(10))
         } else {
             channel.arm(for: .seconds(65))
             model.pairing = comparison

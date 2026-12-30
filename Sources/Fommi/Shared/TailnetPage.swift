@@ -158,7 +158,7 @@ struct TailnetPage: View {
 
     private var signIn: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text(L("Find computers on your private network. Each session still needs approval on the host."))
+            Text(L("Find computers on your private network. Trusted devices can reconnect without approval."))
                 .foregroundStyle(.secondary)
             #if os(macOS)
             VStack(alignment: .leading, spacing: 12) {

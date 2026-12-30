@@ -287,6 +287,7 @@ struct MacSettings: View {
                     Text(model.sharingStatus).foregroundStyle(.secondary)
                 }
                 SharingControls(model: model)
+                if !model.demo { TrustedDevices(model: model) }
                 if !model.demo && model.host.accepting {
                     Text(L("Use this Mac’s host name or IP address. Fommi listens on TCP port 49271."))
                         .foregroundStyle(.secondary)

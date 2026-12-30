@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,12 +14,13 @@ import (
 )
 
 type outgoing struct {
-	cancel    context.CancelFunc
-	peer      *session.Controller
-	control   bool
-	address   string
-	connected bool
-	retry     bool
+	showingPins bool
+	cancel      context.CancelFunc
+	peer        *session.Controller
+	control     bool
+	address     string
+	connected   bool
+	retry       bool
 }
 
 type incoming struct {
@@ -90,16 +92,16 @@ func (a *application) connectComputer(retry bool) {
 }
 
 func (a *application) connectRoute(retry bool, address string, expected *session.Fingerprint) {
-	a.connectTarget(a.index, a.db.Computers[a.index], retry, address, expected, "")
+	a.connectTarget(a.index, a.db.Computers[a.index], retry, address, expected, "", false)
 }
 
-func (a *application) connectTarget(idx int, record computer, retry bool, address string, expected *session.Fingerprint, code string) {
+func (a *application) connectTarget(idx int, record computer, retry bool, address string, expected *session.Fingerprint, code string, trust bool) {
 	if address != "" {
 		record.Addresses = []string{address}
 	}
 	identity := a.db.Identity
 	ctx, cancel := context.WithCancel(context.Background())
-	controller := &session.Controller{Expected: expected}
+	controller := &session.Controller{Expected: expected, RequestTrust: trust}
 	attempt := &outgoing{cancel: cancel, peer: controller, retry: retry, address: address}
 	a.outgoing = attempt
 	a.status.Hwnd().SetWindowText(tr("Connecting…"))
@@ -112,6 +114,11 @@ func (a *application) connectTarget(idx int, record computer, retry bool, addres
 					return
 				}
 				idx, record, err = matchCodePeer(a.db.Computers, address, pin)
+				if err == nil && trust {
+					a.status.Hwnd().SetWindowText(tr("Controller") + "  ·  " + identity.Fingerprint().String())
+					a.detail.Hwnd().SetWindowText(tr("Host") + "  ·  " + pin.String())
+					attempt.showingPins = true
+				}
 				if err == nil && !controller.SetPicture(record.Picture) {
 					err = session.ErrPicture
 				}
@@ -199,6 +206,10 @@ func (a *application) connectTarget(idx int, record computer, retry bool, addres
 			attempt.connected = true
 			attempt.control = frame.Control
 			if first {
+				if attempt.showingPins {
+					a.detail.Hwnd().SetWindowText(tr("Unlock using Windows sign-in."))
+					attempt.showingPins = false
+				}
 				if code != "" && idx >= 0 {
 					a.reload(idx)
 				}
@@ -235,7 +246,7 @@ func (a *application) connectTarget(idx int, record computer, retry bool, addres
 			}
 			a.disconnect()
 			if attempt.retry && attempt.connected && errors.Is(result, session.ErrLost) {
-				a.status.Hwnd().SetWindowText(tr("Reconnecting · approval required"))
+				a.status.Hwnd().SetWindowText(tr("Reconnecting…"))
 				a.connectRoute(false, address, expected)
 				return
 			}
@@ -255,6 +266,9 @@ func (a *application) sendText() {
 func (a *application) disconnect() {
 	a.clearFrame()
 	if a.outgoing != nil {
+		if a.outgoing.showingPins {
+			a.detail.Hwnd().SetWindowText(tr("Unlock using Windows sign-in."))
+		}
 		a.outgoing.cancel()
 		a.outgoing = nil
 	}
@@ -276,7 +290,7 @@ func (a *application) toggleHost() {
 		a.refresh()
 		return
 	}
-	if !a.ask("Fommi", tr("Listen on TCP 49271? Approve requests individually or show a code for one control session. Stopping new requests keeps the current guest connected.")) {
+	if !a.ask("Fommi", tr("Listen on TCP 49271? Trusted devices can reconnect without approval. Stopping new requests keeps the current guest connected.")) {
 		return
 	}
 	listener, err := net.Listen("tcp", ":"+session.Port)
@@ -325,7 +339,7 @@ func (a *application) handleGuest(socket net.Conn) {
 	go func() {
 		defer a.workers.Done()
 		defer cancel()
-		result := session.ServeWithCode(ctx, socket, identity, func(request context.Context, c session.Comparison) session.Grant {
+		result := session.ServeWithTrust(ctx, socket, identity, func(request context.Context, c session.Comparison) session.Grant {
 			answer := make(chan session.Grant, 1)
 			if !a.onUI(request, func() {
 				if a.inbound != guest || a.codePanel != nil {
@@ -346,7 +360,34 @@ func (a *application) handleGuest(socket net.Conn) {
 			case out := <-answer:
 				return out
 			}
-		}, access, &localDesktop{})
+		}, access, func(request context.Context, peer session.Comparison, enroll bool) bool {
+			allowed := false
+			return a.onUI(request, func() {
+				valid := func() bool {
+					return request.Err() == nil && a.inbound == guest && a.listener != nil && a.sessionWatch && interactive() && a.codePanel == nil
+				}
+				if !valid() {
+					return
+				}
+				known := slices.Contains(a.db.Trusted, peer)
+				if enroll {
+					if !a.ask(tr("Trust this device?"), tr("This device can see and control the screen without asking again while sharing is on. Revoke access in Trusted devices.")+"\n\n"+comparisonText(peer)) || !valid() {
+						return
+					}
+					if !known && a.db.replaceTrust(append(slices.Clone(a.db.Trusted), peer)) != nil {
+						a.hwnd.MessageBox(tr("Could not save trust settings."), "Fommi", co.MB_OK|co.MB_ICONERROR)
+						return
+					}
+				} else if !known {
+					return
+				}
+				guest.compare = peer
+				guest.approved = true
+				a.hostStatus.Hwnd().SetWindowText(tr("Control approved") + "   ·   " + peer.Controller.String()[:14])
+				a.refresh()
+				allowed = true
+			}) && allowed
+		}, &localDesktop{})
 		a.post(func() {
 			if a.inbound != guest {
 				return

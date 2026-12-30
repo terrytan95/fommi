@@ -14,11 +14,16 @@ import Testing
     // Use a closed window and a test address so no discovery or session starts.
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 520),
                           styleMask: .borderless, backing: .buffered, defer: true)
+    let local = try DeviceIdentity().credentials().fingerprint
+    let controller = try DeviceIdentity().credentials().fingerprint
+    model.trustStore = TestTrust()
+    model.incoming = Comparison(host: local, controller: controller, requestingTrust: true)
     for scheme in [ColorScheme.light, .dark] {
         let add = ComputerEditor(model: model, computer: nil)
         let enter = CodeEntry(model: model, initial: "studio-mac.local", back: {}).frame(width: 610)
         let show = ShowControlCode(model: model).frame(width: 418)
-        for sheet in [AnyView(add), AnyView(enter), AnyView(show)] {
+        let approval = PairingCard(model: model, incoming: true).frame(width: 510)
+        for sheet in [AnyView(add), AnyView(enter), AnyView(show), AnyView(approval)] {
             let root = NSHostingView(rootView: sheet.padding(26).background(Mist()).environment(\.colorScheme, scheme))
             window.contentView = root
             let size = root.fittingSize

@@ -25,12 +25,44 @@ struct SharingControls: View {
             } else if model.host.permissions[.screen] != .available {
                 Text(L("Check screen permission before accepting requests. Input is optional."))
             } else {
-                Text(L("Approve requests individually or show a code for one control session. Turning this off keeps current guests connected."))
+                Text(L("Trusted devices can reconnect without approval. Turning this off keeps current guests connected."))
             }
             if let issue = model.hostIssue {
                 Label(issue.message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
             }
         }
         .font(.callout).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+struct TrustedDevices: View {
+    let model: Workspace
+    @State private var confirming = false
+    @State private var selected: TrustedDevice?
+
+    var body: some View {
+        DisclosureGroup(L("Trusted devices")) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(model.trustedDevices.isEmpty ? L("No trusted devices") :
+                     L("These devices can control this computer without asking while sharing is on."))
+                    .foregroundStyle(.secondary)
+                ForEach(model.trustedDevices, id: \.controller.bytes) { device in
+                    HStack {
+                        Label(device.controller.display, systemImage: "checkmark.shield").font(.callout.monospaced())
+                        Spacer()
+                        Button(L("Revoke")) { selected = device; confirming = true }
+                    }
+                }
+                if !model.trustedDevices.isEmpty {
+                    Button(L("Revoke all"), role: .destructive) { selected = nil; confirming = true }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
+        }
+        .onAppear { model.refreshTrust() }
+        .confirmationDialog(L("Revoke access and end the affected session?"), isPresented: $confirming,
+                            titleVisibility: .visible) {
+            Button(selected == nil ? L("Revoke all") : L("Revoke"), role: .destructive) { model.revokeTrust(selected) }
+        }
     }
 }

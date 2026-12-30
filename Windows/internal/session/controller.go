@@ -13,6 +13,7 @@ import (
 	"github.com/terrytan95/fommi/paircode"
 )
 
+var ErrTrustUnsupported = errors.New("host does not support long-term trust")
 var ErrLost = errors.New("session interrupted")
 
 type Frame struct {
@@ -25,6 +26,7 @@ type Frame struct {
 // Each attempt gets a fresh controller. Its callbacks must not render or store
 // results after the surrounding attempt is cancelled.
 type Controller struct {
+	RequestTrust bool
 	// A short-lived status result constrains this attempt but never replaces a saved pin.
 	Expected      *Fingerprint
 	CheckCodePeer func(Fingerprint) error
@@ -158,10 +160,10 @@ func (c *Controller) exchange(parent context.Context, conn *tls.Conn, address st
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err = authenticateHost(conn, compare, code); err != nil {
+		if err = authenticateHost(conn, compare, code, c.RequestTrust); err != nil {
 			return err
 		}
-	} else if err = send(conn, packet{Type: "hello"}, nil); err != nil {
+	} else if err = send(conn, packet{Type: "hello", Trust: pin != nil}, nil); err != nil {
 		return err
 	}
 	offer, err := read(conn)
@@ -187,7 +189,11 @@ func (c *Controller) exchange(parent context.Context, conn *tls.Conn, address st
 	if endpoint, ok := conn.RemoteAddr().(*net.TCPAddr); ok {
 		address = endpoint.IP.String()
 	}
-	approved := (byCode || c.Approve(prompt, compare, address)) && prompt.Err() == nil
+	if offer.Trust && (byCode || pin == nil || *pin != compare.Host) {
+		stopPrompt()
+		return ErrProtocol
+	}
+	approved := (byCode || offer.Trust || c.Approve(prompt, compare, address)) && prompt.Err() == nil
 	stopPrompt()
 	if !approved {
 		send(conn, packet{Type: "end"}, nil)

@@ -30,6 +30,47 @@ extension Workspace {
         service?.start()
     }
 
+    @discardableResult
+    func refreshTrust() -> Bool {
+        guard !demo else { return false }
+        do {
+            trustedDevices = try trustStore.readTrust()
+            return true
+        } catch {
+            trustedDevices = []
+            hostIssue = .secureStore
+            return false
+        }
+    }
+
+    fileprivate func setTrust(_ device: TrustedDevice?, allowed: Bool) -> Bool {
+        guard refreshTrust() else { return false }
+        var next = trustedDevices.filter { $0 != device }
+        if allowed {
+            guard let device else { return false }
+            next.removeAll { $0.controller == device.controller }
+            next.append(device)
+        } else {
+            for saved in trustedDevices where device == nil || device == saved {
+                service?.disconnectTrusted(saved.controller)
+            }
+            if device == nil { next.removeAll() }
+        }
+        do {
+            try trustStore.writeTrust(next)
+            trustedDevices = next
+            return true
+        } catch {
+            hostIssue = .secureStore
+            return false
+        }
+    }
+
+    func revokeTrust(_ device: TrustedDevice?) {
+        guard !demo else { return }
+        if !setTrust(device, allowed: false) { service?.shutdown() }
+    }
+
     func stopGuest(_ id: UUID) {
         if demo { host.stop(id) }
         else { service?.stopGuest(id) }
@@ -53,6 +94,7 @@ final class HostService {
     private var candidates: [ObjectIdentifier: Link] = [:]
     private var stream: Link?
     private var guest: Host.Guest?
+    private var currentController: Fingerprint?
     private var work: Task<Void, Never>?
     private var capture: Task<Void, Never>?
     private var queuedPull: Packet?
@@ -195,7 +237,7 @@ final class HostService {
                 }
                 candidates[id] = nil
                 video = first.video.map { VideoEncoder.preferred(for: $0) }
-                beginRequest(channel, local: local, peer: peer, model: model, byCode: byCode)
+                beginRequest(channel, local: local, peer: peer, model: model, byCode: byCode, trust: first.trust == true)
             } catch { channel.close() }
         }
     }
@@ -207,14 +249,15 @@ final class HostService {
         let exchange = CodeExchange()
         let reply = try await exchange.begin(digits, peers: peers, replyingTo: start)
         guard canShowCode, model.controlCode?.current(lease, at: .now) == true else { throw Problem.invalidCode }
-        channel.send(Packet(type: .codeReply, ticket: reply))
+        channel.send(Packet(type: .codeReply, ticket: reply, trust: first.trust))
         let response = try await channel.read()
         guard response.type == .codeProof, let proof = response.ticket,
               try await exchange.finish(proof).isEmpty else { throw Problem.invalidCode }
     }
 
-    private func beginRequest(_ channel: Link, local: Fingerprint, peer: Fingerprint, model: Workspace, byCode: Bool) {
+    private func beginRequest(_ channel: Link, local: Fingerprint, peer: Fingerprint, model: Workspace, byCode: Bool, trust: Bool) {
         stream = channel
+        currentController = peer
         channel.onClose = { [weak self, weak channel] _ in
             guard let self, self.stream === channel else { return }
             self.end(nil)
@@ -223,12 +266,19 @@ final class HostService {
             guard let self else { return }
             do {
                 guard stream === channel, model.host.accepting else { return }
-                channel.arm(for: .seconds(byCode ? 5 : 60))
-                if !byCode { model.incoming = Comparison(host: local, controller: peer) }
+                let returning = !byCode && trust && !model.storageError && desktop.inputAllowed &&
+                    model.refreshTrust() && model.trustedDevices.contains(TrustedDevice(host: local, controller: peer))
+                let immediate = returning || (byCode && !trust)
+                channel.arm(for: .seconds(immediate ? 5 : 60))
+                if !immediate {
+                    model.incoming = Comparison(host: local, controller: peer, requestingTrust: byCode)
+                    if byCode { model.panel = .incoming }
+                }
                 var offer = Packet.offer(desktop.choices)
+                if returning { offer.trust = true }
                 offer.video = video
                 channel.send(offer)
-                if byCode { admit(peer, allowControl: true) }
+                if immediate { admit(peer, allowControl: true) }
                 while stream === channel {
                     let packet = try await channel.read()
                     guard stream === channel else { return }
@@ -266,9 +316,22 @@ final class HostService {
         }
     }
 
-    func reply(_ id: UUID, allowControl: Bool?) {
-        guard let request = model?.incoming, request.id == id else { return }
+    func reply(_ id: UUID, allowControl: Bool?, trust: Bool = false) {
+        guard let model, let request = model.incoming, request.id == id,
+              let stream, stream.closed == nil else { return }
+        if request.requestingTrust {
+            guard trust, allowControl == true, model.windowPresented, model.panel == .incoming,
+                  model.host.accepting, model.library.roles.host, !model.storageError,
+                  desktop.screenAllowed, desktop.inputAllowed,
+                  model.setTrust(TrustedDevice(host: request.host, controller: request.controller), allowed: true)
+            else { end(.denied); return }
+        }
         admit(request.controller, allowControl: allowControl)
+    }
+
+    func disconnectTrusted(_ peer: Fingerprint) {
+        guard peer == currentController else { return }
+        end(.end)
     }
 
     private func admit(_ peer: Fingerprint, allowControl: Bool?) {
@@ -354,6 +417,7 @@ final class HostService {
     private func end(_ packet: Packet.Kind?) {
         let channel = stream
         stream = nil
+        currentController = nil
         channel?.onClose = nil
         capture?.cancel()
         capture = nil

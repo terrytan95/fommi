@@ -28,7 +28,7 @@ struct PairingScanner: View {
                         else { issue = L("Camera unavailable. Allow camera access in Settings or add an address manually.") }
                     }
                     .clipShape(.rect(cornerRadius: 24))
-                    Text(L("Pairing saves the computer. Each screen sharing session still requires approval."))
+                    Text(L("Pairing saves the computer. Only trusted devices can reconnect without approval."))
                         .font(.callout).foregroundStyle(.secondary)
                 } else { ProgressView() }
             }

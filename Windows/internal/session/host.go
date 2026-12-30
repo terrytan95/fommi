@@ -32,6 +32,14 @@ func Serve(ctx context.Context, socket net.Conn, id Identity,
 
 func ServeWithCode(ctx context.Context, socket net.Conn, id Identity,
 	approve func(context.Context, Comparison) Grant, access CodeAccess, desktop Desktop) error {
+	return ServeWithTrust(ctx, socket, id, approve, access, nil, desktop)
+}
+
+// TrustPolicy checks an existing binding or asks the local user to enroll a verified code peer.
+type TrustPolicy func(ctx context.Context, peer Comparison, enroll bool) bool
+
+func ServeWithTrust(ctx context.Context, socket net.Conn, id Identity,
+	approve func(context.Context, Comparison) Grant, access CodeAccess, trust TrustPolicy, desktop Desktop) error {
 	defer socket.Close()
 	config, err := id.config(true, nil)
 	if err != nil {
@@ -78,6 +86,9 @@ func ServeWithCode(ctx context.Context, socket net.Conn, id Identity,
 	}
 	byCode := h.Type == "codeStart"
 	if byCode {
+		if h.Trust && trust == nil {
+			return ErrDenied
+		}
 		if err := verifyCode(ctx, conn, comparison, h, access); err != nil {
 			send(conn, packet{Type: "denied"}, nil)
 			return ErrDenied
@@ -86,16 +97,21 @@ func ServeWithCode(ctx context.Context, socket net.Conn, id Identity,
 		return ErrProtocol
 	}
 	until := time.Now().Add(time.Minute)
-	if byCode {
+	if byCode && !h.Trust {
 		until = time.Now().Add(5 * time.Second)
 	}
+	returning := !byCode && h.Trust && trust != nil && trust(ctx, comparison, false)
 	conn.SetDeadline(until)
-	if err = send(conn, packet{Type: "offer", Choices: basicModes, Profile: "jpeg-2"}, nil); err != nil {
+	if err = send(conn, packet{Type: "offer", Choices: basicModes, Profile: "jpeg-2", Trust: returning}, nil); err != nil {
 		return err
 	}
 	request, stop := context.WithDeadline(ctx, until)
 	grant := Control
-	if !byCode {
+	if byCode && h.Trust {
+		if !trust(request, comparison, true) {
+			grant = Decline
+		}
+	} else if !byCode && !returning {
 		grant = approve(request, comparison)
 	}
 	approved := request.Err() == nil && (grant == ViewOnly || grant == Control)
