@@ -434,6 +434,10 @@
 "Stop sharing code" = "Stop sharing code";
 "Use an address instead" = "Use an address instead";
 "Verify identity when connecting." = "Verify identity when connecting.";
+"Enter the six-digit code shown on your computer to control it for one session." = "Enter the six-digit code shown on your computer to control it for one session.";
+"Add without a code" = "Add without a code";
+"Nearby" = "Nearby";
+"Clear address" = "Clear address";
 "Refresh devices" = "Refresh devices";
 "Unlink Tailscale" = "Unlink Tailscale";
 "Unlink Tailscale?" = "Unlink Tailscale?";

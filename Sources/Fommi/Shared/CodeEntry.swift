@@ -8,22 +8,37 @@ struct PairTickets: View {
     }
 }
 
+private extension Color {
+    static func codeSurface(_ scheme: ColorScheme) -> Color {
+        .white.opacity(scheme == .dark ? 0.085 : 0.84)
+    }
+}
+
 struct DigitBoxes: View {
     let value: String
     let focused: Bool
+    var grouped = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let characters = Array(value)
-        HStack(spacing: 7) {
+        let accent: Color = scheme == .dark ? .mintLeaf : .pine
+        HStack(spacing: grouped ? 8 : 7) {
             ForEach(0..<6, id: \.self) { index in
+                if grouped && index == 3 {
+                    Capsule().fill(.secondary.opacity(0.5)).frame(width: 10, height: 3)
+                }
                 let active = focused && index == min(5, characters.count)
                 Text(index < characters.count ? String(characters[index]) : " ")
                     .font(.system(size: 29, weight: .bold, design: .rounded)).monospacedDigit()
-                    .frame(maxWidth: .infinity, minHeight: 54)
-                    .background(Color.mintLeaf.opacity(0.13), in: .rect(cornerRadius: 13))
+                    .frame(maxWidth: .infinity, minHeight: grouped ? 62 : 54)
+                    .background(grouped ? Color.codeSurface(scheme) : Color.mintLeaf.opacity(0.13),
+                                in: .rect(cornerRadius: 13))
+                    .shadow(color: .black.opacity(grouped ? 0.045 : 0), radius: 3, y: 2)
                     .overlay {
                         RoundedRectangle(cornerRadius: 13)
-                            .stroke(Color.mintLeaf.opacity(active ? 1 : 0.35), lineWidth: active ? 2 : 1)
+                            .stroke(active ? accent : grouped ? .primary.opacity(0.13) : Color.mintLeaf.opacity(0.35),
+                                    lineWidth: active ? 2 : 1)
                     }
             }
         }
@@ -75,6 +90,11 @@ struct CodeEntry: View {
     @FocusState private var focused: Bool
     #if os(iOS)
     @State private var scanning = false
+    @FocusState private var editingAddress: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.verticalSizeClass) private var heightClass
+    private var accent: Color { scheme == .dark ? .mintLeaf : .pine }
+    private var compact: Bool { focused || editingAddress || heightClass == .compact }
     @Environment(\.scenePhase) private var phase
     #endif
 
@@ -106,18 +126,38 @@ struct CodeEntry: View {
             #else
             HStack {
                 cancel
-                Text(L("Pairing code")).font(.headline)
                 Spacer()
                 Button { scanning = true } label: {
                     Label(L("Scan QR code"), systemImage: "qrcode.viewfinder")
-                        .font(.subheadline.weight(.medium)).fixedSize(horizontal: false, vertical: true)
-                }.disabled(attempt != nil)
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 15).frame(minHeight: 44)
+                        .background(accent.opacity(0.09), in: .capsule)
+                }
+                .buttonStyle(.plain).foregroundStyle(accent)
+                .accessibilityIdentifier("code.scan").disabled(attempt != nil)
             }
             .fullScreenCover(isPresented: $scanning) { PairingScanner(model: model) }
-            PairTickets().frame(height: focused ? 96 : 158)
+            VStack(spacing: 10) {
+                if !compact {
+                    PairTickets().frame(height: 154)
+                        .shadow(color: Color.mintLeaf.opacity(0.2), radius: 15, y: 8)
+                        .padding(.bottom, 4)
+                }
+                Text(L("Pair a computer"))
+                    .font(.system(compact ? .title2 : .largeTitle, design: .rounded, weight: .bold))
+                    .accessibilityAddTraits(.isHeader)
+                Text(L("Enter the six-digit code shown on your computer to control it for one session."))
+                    .font(.body).foregroundStyle(.primary.opacity(0.66))
+                    .multilineTextAlignment(.center).frame(maxWidth: 348)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.bottom, compact ? 0 : 6)
             fields
-            submit
-            useAddress
+            VStack(spacing: 8) {
+                submit
+                useAddress
+            }
+            .padding(.top, compact ? 0 : 12)
             #endif
         }
         .onAppear {
@@ -136,6 +176,8 @@ struct CodeEntry: View {
             }
         }
         #if os(iOS)
+        .tint(accent)
+        .frame(maxWidth: 440)
         .onChange(of: phase) { _, phase in
             if phase == .background { reset(); model.panel = nil }
         }
@@ -148,40 +190,101 @@ struct CodeEntry: View {
 
     private var fields: some View {
         VStack(alignment: .leading, spacing: 13) {
+            #if os(macOS)
             Text(L("Add computer")).font(.system(.title, design: .rounded, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
             Text(L("Enter the six digits on the host to start remote control."))
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             target
-            ZStack {
-                TextField(L("Pairing code"), text: Binding(get: { code }, set: update))
-                    .accessibilityIdentifier("code.digits")
-                    .textFieldStyle(.plain).font(.title.monospacedDigit())
-                    .disableAutocorrection(true).foregroundStyle(.clear).tint(.clear)
-                    .focused($focused)
-                    .privacySensitive()
-                    #if os(iOS)
-                    .keyboardType(.numberPad)
-                    #endif
-                DigitBoxes(value: code, focused: focused)
-                    .accessibilityHidden(true).allowsHitTesting(false)
+            digitInput
+            #else
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Text(L("Computer")).font(.headline)
+                    Spacer()
+                    if manual {
+                        Button {
+                            editingAddress = false
+                            address = ""
+                            selected = nil
+                            code = ""
+                            issue = nil
+                            manual = false
+                            discovery.start()
+                        } label: {
+                            Label(L("Nearby"), systemImage: "dot.radiowaves.left.and.right")
+                                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+                        }.buttonStyle(.plain).foregroundStyle(accent)
+                        .accessibilityLabel(L("Find nearby computers"))
+                    }
+                }
+                .frame(minHeight: 44)
+                target
+                    .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 56)
+                    .background(Color.codeSurface(scheme), in: .rect(cornerRadius: 16))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 16)
+                            .stroke(editingAddress ? accent : .primary.opacity(0.13), lineWidth: editingAddress ? 2 : 1)
+                    }
             }
-            .contentShape(.rect).onTapGesture { focused = true }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(L("Pairing code")).font(.headline)
+                    Spacer()
+                    paste
+                }.frame(minHeight: 44)
+                digitInput
+            }
+            .padding(.top, compact ? 0 : 6)
+            #endif
             if let issue {
                 Text(issue).font(.callout).foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("code.issue")
             }
+            #if os(macOS)
             HStack {
-                PasteButton(payloadType: String.self) { values in
-                    if let value = values.first { update(value.trimmingCharacters(in: .whitespacesAndNewlines)) }
-                }.buttonStyle(.plain).controlSize(.small)
+                paste
                 Spacer()
-                #if os(macOS)
                 Button(L("Show a pairing code")) { model.panel = .controlCode }
                     .buttonStyle(.link).accessibilityIdentifier("code.host")
-                #endif
             }
+            #endif
         }.disabled(attempt != nil)
+    }
+
+    private var digitInput: some View {
+        ZStack {
+            TextField("", text: Binding(get: { code }, set: update))
+                .accessibilityLabel(L("Pairing code"))
+                .accessibilityIdentifier("code.digits")
+                .textFieldStyle(.plain).font(.title.monospacedDigit())
+                .disableAutocorrection(true).foregroundStyle(.clear).tint(.clear)
+                .focused($focused)
+                .privacySensitive()
+                #if os(iOS)
+                .keyboardType(.numberPad)
+                #endif
+            #if os(iOS)
+            DigitBoxes(value: code, focused: focused, grouped: true)
+                .accessibilityHidden(true).allowsHitTesting(false)
+            #else
+            DigitBoxes(value: code, focused: focused)
+                .accessibilityHidden(true).allowsHitTesting(false)
+            #endif
+        }
+        .contentShape(.rect).onTapGesture { focused = true }
+    }
+
+    private var paste: some View {
+        PasteButton(payloadType: String.self) { values in
+            if let value = values.first { update(value.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        }
+        .buttonStyle(.plain).controlSize(.small)
+        #if os(iOS)
+        .buttonBorderShape(.capsule)
+        .clipShape(.capsule)
+        #endif
+        .accessibilityIdentifier("code.paste")
     }
 
     @ViewBuilder private var target: some View {
@@ -193,24 +296,51 @@ struct CodeEntry: View {
                 Divider()
                 Button(L("Enter an address")) { manual = true; selected = nil; code = ""; discovery.stop() }
             } label: {
-                Label(service?.codeName ?? L("Choose a computer"), systemImage: "desktopcomputer")
+                HStack {
+                    Label(service?.codeName ?? L("Choose a computer"), systemImage: "desktopcomputer")
+                    #if os(iOS)
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down").font(.footnote.bold())
+                    #endif
+                }
             }.accessibilityIdentifier("code.nearby")
         } else {
             HStack {
+                #if os(iOS)
+                Image(systemName: "desktopcomputer").foregroundStyle(accent)
+                    .padding(.trailing, 4).accessibilityHidden(true)
+                #endif
                 TextField(L("Host name or IP address"), text: $address)
-                    .autocorrectionDisabled().textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
                     .accessibilityIdentifier("code.address")
                     #if os(iOS)
                     .keyboardType(.asciiCapable).textInputAutocapitalization(.never)
+                    .textFieldStyle(.plain).focused($editingAddress)
+                    .submitLabel(.next).onSubmit { focused = true }
+                    #else
+                    .textFieldStyle(.roundedBorder)
                     #endif
                     .onChange(of: address) { _, _ in
                         if !address.isEmpty { manual = true; discovery.stop() }
                     }
+                #if os(iOS)
+                if !address.isEmpty {
+                    Button { address = ""; issue = nil; editingAddress = true } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                            .frame(width: 38, height: 44)
+                    }.buttonStyle(.plain).accessibilityLabel(L("Clear address"))
+                }
+                #else
                 Button { address = ""; selected = nil; code = ""; manual = false; discovery.start() } label: {
                     Image(systemName: "dot.radiowaves.left.and.right").frame(width: 32, height: 36)
                 }.buttonStyle(.plain).accessibilityLabel(L("Find nearby computers"))
+                #endif
             }
         }
+    }
+
+    private var canConnect: Bool {
+        PairDigits.valid(code) && (service != nil || destination != nil) && attempt == nil
     }
 
     private var submit: some View {
@@ -219,22 +349,37 @@ struct CodeEntry: View {
             issue = nil
             attempt = Attempt(address: destination ?? "", service: service)
         } label: {
-            if attempt != nil { ProgressView().controlSize(.small) }
-            else { Text(L("Continue")) }
+            Group {
+                if attempt != nil { ProgressView().controlSize(.small) }
+                else {
+                    #if os(iOS)
+                    Text(L("Connect")).font(.headline)
+                    #else
+                    Text(L("Continue"))
+                    #endif
+                }
+            }
+            #if os(iOS)
+            .frame(maxWidth: .infinity, minHeight: 54).contentShape(.capsule)
+            #endif
         }
         #if os(iOS)
-        .buttonStyle(PrimaryButton(wide: true))
+        .buttonStyle(.plain)
+        .foregroundStyle(canConnect ? Color.white : Color.primary.opacity(0.84))
+        .background(canConnect ? Color.pine : Color.mintLeaf.opacity(0.18), in: .capsule)
+        .contentShape(.capsule)
         #else
         .buttonStyle(PrimaryButton())
         #endif
         .keyboardShortcut(.defaultAction).accessibilityIdentifier("code.continue")
-        .disabled(!PairDigits.valid(code) || (service == nil && destination == nil) || attempt != nil)
+        .disabled(!canConnect)
     }
 
     private var cancel: some View {
         Button { reset(); model.panel = nil } label: {
             #if os(iOS)
-            Image(systemName: "xmark").frame(width: 36, height: 36).background(.secondary.opacity(0.13), in: .circle)
+            Image(systemName: "xmark").font(.body.weight(.semibold)).frame(width: 44, height: 44)
+                .background(.secondary.opacity(0.1), in: .circle)
             #else
             Text(L("Cancel"))
             #endif
@@ -247,9 +392,15 @@ struct CodeEntry: View {
     }
 
     private var useAddress: some View {
-        Button(L("Use an address instead")) { reset(); back() }
-            .buttonStyle(.plain).foregroundStyle(.tint).disabled(attempt != nil)
-            .accessibilityIdentifier("code.back")
+        Button { reset(); back() } label: {
+            #if os(iOS)
+            Text(L("Add without a code")).font(.subheadline.weight(.medium)).frame(minHeight: 44)
+            #else
+            Text(L("Use an address instead"))
+            #endif
+        }
+        .buttonStyle(.plain).foregroundStyle(.tint).disabled(attempt != nil)
+        .accessibilityIdentifier("code.back")
     }
 
     private func update(_ value: String) {

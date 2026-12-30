@@ -434,6 +434,10 @@
 "Stop sharing code" = "停止分享配对码";
 "Use an address instead" = "改用地址添加";
 "Verify identity when connecting." = "连接时需验证设备身份。";
+"Enter the six-digit code shown on your computer to control it for one session." = "输入电脑上显示的六位配对码。\n授权仅对本次远控有效。";
+"Add without a code" = "手动添加电脑";
+"Nearby" = "附近电脑";
+"Clear address" = "清除地址";
 "Refresh devices" = "刷新设备";
 "Unlink Tailscale" = "解除 Tailscale 绑定";
 "Unlink Tailscale?" = "解除 Tailscale 绑定？";
