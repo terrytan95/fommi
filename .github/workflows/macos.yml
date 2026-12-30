@@ -3,6 +3,7 @@ name: macOS
 on:
   pull_request:
     paths:
+      - 'Version.xcconfig'
       - 'Package.swift'
       - 'Package.resolved'
       - 'Windows/internal/session/**'

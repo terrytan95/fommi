@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/sdk.sh
+app_version=$(./scripts/version.sh)
 output=.build/app
 optimized=false
 profile=
@@ -32,6 +33,7 @@ if [[ "$optimized" == true ]]; then
     fi
 fi
 cp macOS/Info.plist "$app/Contents/"
+plutil -replace CFBundleShortVersionString -string "$app_version" "$app/Contents/Info.plist"
 cp -R "$bin/Fommi_Fommi.bundle" macOS/Fommi.icns macOS/Fommi-Dark.icns macOS/*.lproj "$app/Contents/Resources/"
 resources="$app/Contents/Resources"
 cp Sources/Fommi/Shared/Resources/PrivacyInfo.xcprivacy "$resources/"
