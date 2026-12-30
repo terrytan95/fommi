@@ -1,6 +1,6 @@
 # Fommi
 
-Fommi 0.3 is an **attended screen sharing development build**. A Mac or Windows computer can control another computer and share its own main display at the same time. iPhone and iPad are controllers. Sharing starts off. Each connection requires a fresh local decision.
+Fommi is an **attended screen sharing development build**. A Mac or Windows computer can control another computer and share its own main display at the same time. iPhone and iPad are controllers. Sharing starts off. Each connection requires a fresh local decision.
 
 [Private board](https://github.com/users/terrytan95/projects/3/views/1) · [Issues](https://github.com/terrytan95/fommi/issues) · [Platform matrix](docs/ROADMAP.md) · [Test results](docs/VALIDATION.md)
 
@@ -31,6 +31,17 @@ For a smaller local build, run `./scripts/build-mac.sh --optimized`. Both config
 - Choose **Open Fommi at login** on Mac or **Open at sign-in** on Windows to start after signing in. Startup is optional. Unlock the computer using the operating system before requesting access.
 - **[Mobile controls](docs/MOBILE.md#controls)** lets you choose direct touch or trackpad, hold actions, tracking and scroll speeds, zoom, keyboard, voice and external display settings. Use the hand button to change them during a session. Window fitting and text field detection require an approved control session on a compatible Mac.
 - **Picture** offers 28 fixed sizes up to 3840 × 2160 and 17 independent frame-rate ceilings up to 165 fps, plus Auto for each. The host fits the source within the selected size. Read **Measured frame rate** for observed performance.
+
+## Tailscale
+
+Open **Tailscale** in the sidebar, tab bar or Windows toolbar.
+
+- **Link current account** on Mac and Windows lists the devices visible to the signed-in Tailscale client, including this computer. Access rules can limit the list. If the network or user changes, unlink before binding the new account.
+- For the **full directory** on Mac, iPhone, iPad or Windows, choose **Sign in to Tailscale**. In [Trust credentials](https://console.tailscale.com/admin/settings/trust-credentials) create a dedicated [OAuth client](https://tailscale.com/docs/features/oauth-clients) with only [devices:core:read](https://tailscale.com/docs/reference/trust-credentials). Enter the client ID and secret directly in Fommi and select **Link device directory**. Read access may require help from a tailnet administrator.
+- **Check Fommi** contacts one selected Mac or Windows host. A positive response means a Fommi endpoint answered. Previously paired hosts must match their saved fingerprint. A missing response can mean the app is closed, outdated, busy or unable to share. Fommi cannot remotely prove an uninstall.
+- The response expires after 30 seconds. **Request control** or **Request view** starts a separate attended request. A new computer is added only on this explicit request. Both sides still verify the fingerprints and the host chooses how much to share. The system Tailscale app remains responsible for VPN login and routing.
+
+See [directory privacy](docs/PERMISSIONS.md#tailscale-directory) and [device checks](docs/DEVICE-CHECKS.md#tailscale-directory).
 
 ## Connect two authorized devices
 

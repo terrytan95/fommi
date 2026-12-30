@@ -9,10 +9,10 @@ struct Comparison: Identifiable {
 
 extension Workspace {
     func startViewer(_ computer: Computer, token: StreamKey, port: UInt16 = Packet.port,
-                     retryAvailable: Bool = true) {
+                     retryAvailable: Bool = true, expectedPeer: Fingerprint? = nil) {
         guard !demo, session.key == token, session.target == computer.id else { return }
         let current = Viewer(workspace: self, record: computer, token: token,
-                             port: port, retryAvailable: retryAvailable)
+                             port: port, retryAvailable: retryAvailable, expectedPeer: expectedPeer)
         viewer = current
         paths[computer.id] = .checking
         session.onBlur = { [weak current] in current?.release() }
@@ -63,6 +63,7 @@ final class Viewer {
     private let token: StreamKey
     private let port: UInt16
     private let retryAvailable: Bool
+    private let expectedPeer: Fingerprint?
     private var link: Link?
     private var task: Task<Void, Never>?
     private var confirmed = false
@@ -73,7 +74,9 @@ final class Viewer {
     private var meter = FrameMeter()
     private var firstPull: ContinuousClock.Instant?
 
-    init(workspace: Workspace, record: Computer, token: StreamKey, port: UInt16, retryAvailable: Bool) {
+    init(workspace: Workspace, record: Computer, token: StreamKey, port: UInt16, retryAvailable: Bool,
+         expectedPeer: Fingerprint? = nil) {
+        self.expectedPeer = expectedPeer
         self.workspace = workspace
         self.record = record
         self.token = token
@@ -117,6 +120,7 @@ final class Viewer {
             do {
                 let peer = try await candidate.start()
                 if let pinned, pinned != peer { throw Problem.changedPeer }
+                if let expectedPeer, expectedPeer != peer { throw Problem.changedPeer }
                 guard active != nil else { throw Problem.cancelled }
                 model.endpoint = candidate.selectedAddress ?? address
                 return (candidate, peer)
@@ -244,7 +248,7 @@ final class Viewer {
             model.endpoint = nil
             model.firstFrameMS = nil
             if let next = model.session.key {
-                model.startViewer(record, token: next, port: port, retryAvailable: false)
+                model.startViewer(record, token: next, port: port, retryAvailable: false, expectedPeer: expectedPeer)
             }
         } else { model.disconnect(problem) }
     }

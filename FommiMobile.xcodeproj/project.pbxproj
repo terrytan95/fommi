@@ -36,6 +36,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+        10000000000000000000000F = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Version.xcconfig; sourceTree = "<group>"; };
         10000000000000000000000A = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Fommi.app; sourceTree = BUILT_PRODUCTS_DIR; };
         10000000000000000000000B = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FommiMobileUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -62,7 +63,7 @@
 /* Begin PBXGroup section */
         100000000000000000000002 = {
             isa = PBXGroup;
-            children = (100000000000000000000004, 100000000000000000000005, 100000000000000000000006, 100000000000000000000003);
+            children = (10000000000000000000000F, 100000000000000000000004, 100000000000000000000005, 100000000000000000000006, 100000000000000000000003);
             sourceTree = "<group>";
         };
         100000000000000000000003 = {
@@ -144,6 +145,7 @@
 /* Begin XCBuildConfiguration section */
         400000000000000000000001 = {
             isa = XCBuildConfiguration;
+            baseConfigurationReference = 10000000000000000000000F;
             buildSettings = {
                 CLANG_ENABLE_MODULES = YES;
                 IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -152,7 +154,6 @@
                 TARGETED_DEVICE_FAMILY = "1,2";
                 GENERATE_INFOPLIST_FILE = YES;
                 CURRENT_PROJECT_VERSION = 3;
-                MARKETING_VERSION = 0.3.0;
                 SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
                 SWIFT_OPTIMIZATION_LEVEL = "-Onone";
                 ENABLE_TESTABILITY = YES;
@@ -194,6 +195,7 @@
         };
         400000000000000000000002 = {
             isa = XCBuildConfiguration;
+            baseConfigurationReference = 10000000000000000000000F;
             buildSettings = {
                 CLANG_ENABLE_MODULES = YES;
                 IPHONEOS_DEPLOYMENT_TARGET = 26.0;
@@ -202,7 +204,6 @@
                 TARGETED_DEVICE_FAMILY = "1,2";
                 GENERATE_INFOPLIST_FILE = YES;
                 CURRENT_PROJECT_VERSION = 3;
-                MARKETING_VERSION = 0.3.0;
                 SWIFT_COMPILATION_MODE = wholemodule;
                 VALIDATE_PRODUCT = YES;
             };

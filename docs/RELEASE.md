@@ -1,6 +1,8 @@
 # Development build and release gates
 
-Version 0.3.0, build 3, is an internal development target. Nothing in these build scripts publishes or installs a product.
+Fommi is an internal development build. The display version is defined in [Version.xcconfig](../Version.xcconfig). Advance only the third number for each new version. For example, running `./scripts/version.sh bump` once at 0.0.10 produces 0.0.11. Rebuilding the same version leaves it unchanged. Apple build numbers, invitation formats and network protocol identifiers are independent.
+
+Both Apple targets use the same display version. Windows embeds matching product and file version text in the executable. The numeric Windows resource uses a trailing zero. Packaging does not publish or install an app.
 
 - macOS defaults to ad hoc signing and a local app bundle. Use [development provisioning](MOBILE.md#apple-account) to test account pairing. Use `./scripts/build-mac.sh --optimized` to omit local source paths and debugging information from a review artifact. Keep the exact build path stable while testing grants. Distribution requires a separate signing identity, hardened-runtime and entitlement review, notarization and installation checks.
 - iPhone and iPad require a full Xcode build and team provisioning for real devices. Test multitasking, background privacy, local network prompts, device-local Keychain storage and both orientations. TestFlight and store distribution need separate approval.

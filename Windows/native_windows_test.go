@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -10,6 +11,7 @@ import (
 	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/ui"
 	"github.com/terrytan95/fommi/windows/internal/session"
+	"github.com/terrytan95/fommi/windows/internal/tailnet"
 	"golang.org/x/sys/windows"
 )
 
@@ -24,6 +26,7 @@ func TestWindowsVault(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := first.Identity.Fingerprint()
+	first.Tailnet = &tailnetBinding{Account: "oauth:fixture", OAuth: &tailnet.Credential{ID: "fixture", Secret: "synthetic-test-value"}}
 	first.Computers = []computer{{Name: "sample-test-name", Nickname: "Studio", Addresses: []string{"test.invalid"}, Picture: session.Auto()}}
 	if err = first.save(); err != nil {
 		t.Fatal(err)
@@ -33,7 +36,7 @@ func TestWindowsVault(t *testing.T) {
 	}
 	windows.CloseHandle(first.lock)
 	saved, err := os.ReadFile(first.path)
-	if err != nil || bytes.Contains(saved, []byte("sample-test-name")) || bytes.Contains(saved, first.Identity.PrivateKey) {
+	if err != nil || bytes.Contains(saved, []byte("sample-test-name")) || bytes.Contains(saved, first.Identity.PrivateKey) || bytes.Contains(saved, []byte("synthetic-test-value")) {
 		t.Fatal("unprotected or missing record")
 	}
 	restored, err := openVault()
@@ -42,6 +45,13 @@ func TestWindowsVault(t *testing.T) {
 	}
 	if restored.Identity.Fingerprint() != id || len(restored.Computers) != 1 || restored.Computers[0].displayName() != "Studio" {
 		t.Fatal("did not restore pairing data")
+	}
+	if restored.Tailnet == nil || restored.Tailnet.OAuth == nil || restored.Tailnet.OAuth.Secret != "synthetic-test-value" {
+		t.Fatal("binding was not restored")
+	}
+	a := application{db: restored}
+	if !a.saveBinding(nil) || restored.Tailnet != nil || len(restored.Computers) != 1 {
+		t.Fatal("unlink must keep paired computers")
 	}
 	windows.CloseHandle(restored.lock)
 	if err = os.WriteFile(filepath.Clean(first.path), []byte{1, 2, 3}, 0600); err != nil {
@@ -63,6 +73,22 @@ func mustStat(t *testing.T, name string) os.FileInfo {
 		t.Fatal(err)
 	}
 	return info
+}
+
+func TestTailnetMatchesAllPinnedAddresses(t *testing.T) {
+	pin, other := session.Fingerprint{1}, session.Fingerprint{2}
+	node := tailnet.Node{Addresses: []netip.Addr{netip.MustParseAddr("100.64.0.2"), netip.MustParseAddr("fd7a:115c:a1e0::2")}}
+	a := &application{db: &vault{Computers: []computer{{Addresses: []string{"fd7a:115c:a1e0:0:0:0:0:2"}, Pin: &pin}}}}
+	if i, err := a.tailnetRecord(node, nil); i != 0 || err != nil {
+		t.Fatal("missed the saved IPv6 pin")
+	}
+	if _, err := a.tailnetRecord(node, &other); err != session.ErrChanged {
+		t.Fatal("accepted changed identity on preferred IPv4 address")
+	}
+	a.db.Computers = append(a.db.Computers, computer{Addresses: []string{node.Address()}})
+	if _, err := a.tailnetRecord(node, &pin); err != session.ErrChanged {
+		t.Fatal("ambiguous addresses")
+	}
 }
 
 func TestWindowsKeyboardAndCandidates(t *testing.T) {
@@ -102,6 +128,20 @@ func TestNativeWindow(t *testing.T) {
 			defer a.hwnd.DestroyWindow()
 			if a.inbound != nil || a.outgoing != nil || a.listener != nil || a.index != -1 || a.canControl() {
 				t.Error("normal startup is not isolated")
+			}
+			if !a.post(func() {
+				if a.closeDirectory == nil {
+					t.Error("directory failed to open")
+					return
+				}
+				a.closeDirectory()
+			}) {
+				t.Error("directory dispatch failed")
+				return
+			}
+			a.showTailnet()
+			if a.closeDirectory != nil || a.db.Tailnet != nil || a.outgoing != nil {
+				t.Error("opening Tailscale should not bind or connect")
 			}
 			a.resolution.SelectIndex(1)
 			a.rate.SelectIndex(len(session.Rates))

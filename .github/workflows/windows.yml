@@ -3,6 +3,8 @@ name: Windows
 on:
   pull_request:
     paths:
+      - 'Version.xcconfig'
+      - 'scripts/version.sh'
       - 'Windows/**'
       - 'Mobile/Assets.xcassets/AppIcon.appiconset/**'
       - 'scripts/build-windows.sh'

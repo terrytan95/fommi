@@ -31,6 +31,7 @@ type incoming struct {
 
 func (a *application) refresh() {
 	active := a.outgoing != nil
+	a.directory.Hwnd().EnableWindow(!active && a.inbound == nil && a.pairing == nil)
 	a.pair.Hwnd().EnableWindow(!active && a.sessionWatch && a.inbound == nil)
 	a.connect.Hwnd().EnableWindow(a.pairing == nil)
 	a.share.Hwnd().EnableWindow(a.sessionWatch && a.pairing == nil)
@@ -84,11 +85,18 @@ func (a *application) toggleController() {
 	a.connectComputer(true)
 }
 func (a *application) connectComputer(retry bool) {
+	a.connectRoute(retry, "", nil)
+}
+
+func (a *application) connectRoute(retry bool, address string, expected *session.Fingerprint) {
 	idx := a.index
 	record := a.db.Computers[idx]
+	if address != "" {
+		record.Addresses = []string{address}
+	}
 	identity := a.db.Identity
 	ctx, cancel := context.WithCancel(context.Background())
-	controller := &session.Controller{}
+	controller := &session.Controller{Expected: expected}
 	attempt := &outgoing{cancel: cancel, peer: controller, retry: retry}
 	a.outgoing = attempt
 	a.status.Hwnd().SetWindowText(tr("Connecting…"))
@@ -182,7 +190,7 @@ func (a *application) connectComputer(retry bool) {
 			a.disconnect()
 			if attempt.retry && attempt.connected && errors.Is(result, session.ErrLost) {
 				a.status.Hwnd().SetWindowText(tr("Reconnecting · approval required"))
-				a.connectComputer(false)
+				a.connectRoute(false, address, expected)
 				return
 			}
 			a.status.Hwnd().SetWindowText(problem(result))
@@ -343,6 +351,9 @@ func (a *application) stopGuest() {
 	}
 }
 func (a *application) stopAll() {
+	if a.closeDirectory != nil {
+		a.closeDirectory()
+	}
 	a.stopPairing()
 	if a.listener != nil {
 		a.listener.Close()

@@ -23,6 +23,14 @@ Use **System Settings → Privacy & Security**. The input guide distinguishes Ac
 
 **Allow new connections** starts a listener on TCP 49271. When enabled, this listener can receive requests on multiple interfaces. Use it only on authorized networks. Compare both device fingerprints for each request. Disabling new requests leaves an approved guest visible in the main window and popover. **Stop control** ends that guest. Session loss, display change, screen sleep and failed access checks cause teardown. Test revocation and lock behavior on each supported OS.
 
+## Tailscale directory
+
+The [desktop CLI](https://tailscale.com/docs/reference/tailscale-cli) reports the signed-in account and its visible devices. [Device visibility](https://tailscale.com/docs/concepts/device-visibility) depends on policy. To read the whole authorized directory, Fommi requests only `devices:core:read` from the official OAuth token endpoint and reads the tailnet's devices over HTTPS. It refuses redirects. Use a separate OAuth client with only this scope for each controller. Never send a secret through a ticket, screenshot or chat.
+
+An Apple controller stores the client secret in a separate, non-synchronizing Keychain item. Windows uses the existing current-user DPAPI vault. Unlink removes the local binding and its credential. Revoke the client in Tailscale as well if it is no longer needed. The device list and availability results stay in memory. Only a deliberate request can add a new computer to the saved list.
+
+Allowing requests also lets a Fommi client check whether the host currently accepts requests. Checks use a separate TLS connection and return no screen data or permissions. The reply indicates whether control can be requested. Offline, not detected and identity mismatch are distinct from authorization. A sign-in, IP address, status reply or previous session never authorizes input.
+
 ## Other platforms
 
 iPhone and iPad can initiate sessions and have no host role. Backgrounding the controller ends a real session and discards pixels. Tailscale use depends on the system's existing routes and access policy. Windows runs as the current interactive user. The host refuses an inaccessible or non-default input desktop, checks the primary geometry and closes sessions on lock or suspend. Protected windows, higher-integrity apps and secure desktop input are outside scope.

@@ -5,7 +5,7 @@ import Foundation
 struct Packet: Codable, Sendable {
     enum Kind: String, Codable {
         case hello, offer, grant, pull, frame, input, unsupported, end, denied, captureFailed, busy
-        case pair, paired, cableOffer
+        case pair, paired, cableOffer, availability, availabilityReply
     }
     static let port: UInt16 = 49271
     static let maxHeader = 8192
@@ -50,7 +50,12 @@ struct Packet: Codable, Sendable {
     }
 
     private var validSize: Bool {
-        type == .frame ? (1...Self.maxImage).contains(size ?? 0) : size == nil
+        if type == .availability || type == .availabilityReply {
+            return (type == .availabilityReply) == (control != nil) && size == nil && input == nil
+                && picture == nil && choices == nil && profile == nil && ticket == nil && cable == nil
+                && desktopOptions == nil && editingText == nil
+        }
+        return type == .frame ? (1...Self.maxImage).contains(size ?? 0) : size == nil
     }
 
     static func parse(_ data: Data) throws -> Self {

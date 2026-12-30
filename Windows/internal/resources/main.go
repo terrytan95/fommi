@@ -4,11 +4,15 @@ package main
 import (
 	"bytes"
 	"debug/pe"
-	"github.com/tc-hib/winres"
 	"image/png"
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/tc-hib/winres"
+	"github.com/tc-hib/winres/version"
 )
 
 func check(err error) {
@@ -18,9 +22,18 @@ func check(err error) {
 }
 
 func main() {
-	if len(os.Args) != 4 {
-		log.Fatal("resources <create|verify> <amd64|arm64> <png|exe>")
+	if len(os.Args) != 5 {
+		log.Fatal("resources <create|verify> <amd64|arm64> <png|exe> <0.0.N>")
 	}
+	display := os.Args[4]
+	patch, err := strconv.ParseUint(strings.TrimPrefix(display, "0.0."), 10, 16)
+	if err != nil || patch == 0 || display != "0.0."+strconv.FormatUint(patch, 10) {
+		log.Fatal("invalid Fommi version")
+	}
+	var info version.Info
+	check(info.Set(version.LangDefault, version.ProductName, "Fommi"))
+	info.SetProductVersion(display)
+	info.SetFileVersion(display)
 	arch := winres.Arch(os.Args[2])
 	file, err := os.Open(os.Args[3])
 	check(err)
@@ -37,6 +50,9 @@ func main() {
 		check(err)
 		rs, err := winres.LoadFromEXE(file)
 		check(err)
+		if !bytes.Equal(rs.Get(winres.RT_VERSION, winres.ID(1), version.LangDefault), info.Bytes()) {
+			log.Fatal("incorrect Fommi version resource")
+		}
 		_, err = rs.GetIcon(winres.ID(101))
 		check(err)
 		_, err = rs.GetIcon(winres.ID(102))
@@ -56,6 +72,7 @@ func main() {
 	icon, err := winres.NewIconFromResizedImage(img, nil)
 	check(err)
 	var rs winres.ResourceSet
+	rs.SetVersionInfo(info)
 	check(rs.SetIcon(winres.ID(101), icon))
 	darkFile, err := os.Open(filepath.Join(filepath.Dir(os.Args[3]), "Fommi-Dark.png"))
 	check(err)

@@ -3,7 +3,7 @@ import Foundation
 import Observation
 
 enum AppearanceMode: String, CaseIterable { case system, light, dark }
-enum SectionID: String, CaseIterable { case recent, all, favorites, settings }
+enum SectionID: String, CaseIterable { case recent, all, favorites, tailscale, settings }
 enum SetupStep: Hashable { case welcome, roles, permission(Capability), check, ready }
 enum Panel: Identifiable, Hashable {
     case computer(UUID?), picture(UUID?), permission(Capability), keyboard, pairing, incoming
@@ -41,6 +41,8 @@ final class Workspace {
         didSet { storage?.set(appearance.rawValue, forKey: Self.appearanceKey) }
     }
     let demo: Bool
+    let tailnet: TailnetDirectory
+    var sections: [SectionID] { SectionID.allCases.filter { !demo || $0 != .tailscale } }
     let session: Session
     private(set) var storageError = false
     var library: Library {
@@ -98,6 +100,7 @@ final class Workspace {
     init(storage: UserDefaults = .standard) {
         demo = false
         self.storage = storage
+        self.tailnet = TailnetDirectory(store: storage)
         language = storage.string(forKey: Self.languageKey).flatMap(AppLanguage.init(rawValue:)) ?? .system
         appearance = storage.string(forKey: Self.appearanceKey).flatMap(AppearanceMode.init(rawValue:)) ?? .system
         session = Session(demo: false)
@@ -125,6 +128,7 @@ final class Workspace {
         self.appearance = appearance
         self.language = language
         storage = nil
+        tailnet = TailnetDirectory(store: nil)
         session = Session(demo: true)
         var sample = Library()
         var routes = [UUID: PathStatus]()
@@ -164,7 +168,8 @@ final class Workspace {
     private var reviewingIdentity: Bool { panel == .pairing || panel == .incoming }
 
     func navigate(_ destination: SectionID) {
-        guard !reviewingIdentity else { return }
+        guard !reviewingIdentity, !(demo && destination == .tailscale) else { return }
+        if destination != .tailscale { tailnet.clear() }
         showCanvas = false
         session.blur()
         section = destination
@@ -292,6 +297,7 @@ final class Workspace {
     }
 
     func shutdown() {
+        tailnet.clear()
         disconnect()
         session.showPreview(false)
         #if os(macOS)

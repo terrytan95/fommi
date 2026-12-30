@@ -185,6 +185,10 @@ func (h packet) pictureOffer() ([]Picture, error) {
 }
 
 func (h packet) validSize() bool {
+	if h.Type == "availability" || h.Type == "availabilityReply" {
+		return (h.Type == "availabilityReply") == (h.Control != nil) && h.Size == 0 &&
+			h.Picture == nil && h.Input == nil && h.Choices == nil && h.Ticket == nil && h.Profile == ""
+	}
 	if h.Type == "frame" {
 		return h.Size > 0 && h.Size <= MaxImage
 	}

@@ -126,7 +126,7 @@ private struct PrimaryController: View {
 
     private var tabs: some View {
         TabView(selection: section) {
-            ForEach(SectionID.allCases, id: \.self) { page in
+            ForEach(model.sections, id: \.self) { page in
                 Tab(page.title, systemImage: page.symbol, value: page) {
                     NavigationStack { content(page) }
                 }
@@ -137,7 +137,7 @@ private struct PrimaryController: View {
     private var split: some View {
         NavigationSplitView {
             List {
-                ForEach(SectionID.allCases, id: \.self) { page in
+                ForEach(model.sections, id: \.self) { page in
                     Button { model.navigate(page) } label: {
                         Label(page.title, systemImage: page.symbol)
                             .font(.headline)
@@ -167,6 +167,8 @@ private struct PrimaryController: View {
         Group {
             if page == .settings {
                 ControllerSettings(model: model, toggleDemo: toggleDemo)
+            } else if page == .tailscale {
+                TailnetPage(model: model)
             } else {
                 MobileLibrary(model: model, section: page, toggleDemo: toggleDemo)
             }

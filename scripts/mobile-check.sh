@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+app_version=$(./scripts/version.sh)
 project=FommiMobile.xcodeproj
 scheme=FommiMobile
 xcodebuild -list -project "$project" -json |
@@ -10,6 +11,10 @@ run=$(mktemp -d .build/mobile/run.XXXXXX)
 args=(-project "$project" -scheme "$scheme" -configuration Debug -derivedDataPath "$PWD/.build/mobile/DerivedData" -parallel-testing-enabled NO)
 xcodebuild "${args[@]}" -destination 'generic/platform=iOS Simulator' build-for-testing
 app=.build/mobile/DerivedData/Build/Products/Debug-iphonesimulator/Fommi.app
+[[ "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" == "$app_version" ]] || {
+    echo "Unexpected mobile app version. Expected $app_version." >&2
+    exit 1
+}
 key=UIApplicationSceneManifest.UIApplicationSupportsMultipleScenes
 [[ "$(plutil -extract "$key" raw -expect bool "$app/Info.plist")" == true ]] || {
     echo "The controller needs a separate presentation scene for an external display." >&2

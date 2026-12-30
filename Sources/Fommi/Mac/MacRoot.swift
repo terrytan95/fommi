@@ -23,6 +23,7 @@ struct MacRoot: View {
                     Sidebar(model: model)
                     Divider()
                     if model.section == .settings { MacSettings(model: model, app: app) }
+                    else if model.section == .tailscale { TailnetPage(model: model) }
                     else { LibraryPage(model: model, app: app) }
                 }
             }
@@ -180,7 +181,7 @@ struct Sidebar: View {
                 Mascot(size: 37)
                 Text("Fommi").font(.system(size: 24, weight: .bold, design: .rounded))
             }.padding(.leading, 12).padding(.vertical, 24)
-            ForEach(SectionID.allCases, id: \.self) { section in
+            ForEach(model.sections, id: \.self) { section in
                 let selected = model.section == section
                 Button { model.navigate(section) } label: {
                     HStack(spacing: 13) {

@@ -31,6 +31,10 @@ Open **Settings → Controls** or tap the hand in a session. Search by setting n
 
 External presentation uses a read-only scene delegate. The 27-series SDK build setting adds [scene accessory registration](https://developer.apple.com/documentation/uikit/presenting-content-on-a-connected-display). The iOS 26 SDK uses the external scene configuration. Verify both generations with physical displays.
 
+## Tailscale
+
+Open the **Tailscale** tab outside Demo. Follow the [directory setup](../README.md#tailscale) on this device. iOS and iPadOS use the read-only directory option. The browser signs you in to Tailscale's console and Fommi verifies the dedicated OAuth client. A password, an auth key for joining a device and an administrator API token are not accepted as client credentials. Keep Tailscale connected on both devices. A controller can see other mobile devices in the list but cannot use them as hosts.
+
 ## Apple Account
 
 On both devices choose the same method in Fommi. Start in **Settings → Pair a mobile device** on the Mac and **Pair with a Mac** on the controller. Apple Account uses a two-minute invitation and the normal mutual TLS connection. Use one Mac invitation at a time. Check iCloud Keychain on both devices and use the same Apple Account. Fommi never asks for an Apple Account password.
@@ -56,4 +60,4 @@ xcrun simctl list devices available
 
 The script builds once and runs the shared UI flow on the selected clean simulators. The checks cover first use, an empty library, invalid manual addresses, independent picture controls, Demo, rotation, return, disconnect, dark appearance, all three languages and the return to the empty library. Results are under `.build/mobile`. The real host route, physical gestures, shortcuts, network authorization, Keychain behavior and power transitions need a device.
 
-The development Mac only has Command Line Tools. The [0.3 simulator run](https://github.com/terrytan95/fommi/actions/runs/52663989430) covered the controller flow and the three language choices. The script also checks the installed scene configuration in the built app. Match the iPhone and iPad check to the current commit before accepting the changes.
+A full Xcode installation is required for the simulator and device builds. The [earlier 0.3 simulator run](https://github.com/terrytan95/fommi/actions/runs/52663989430) covered the controller flow and the three language choices. The script also checks the installed scene configuration in the built app. Match the iPhone and iPad check to the current commit before accepting the changes.

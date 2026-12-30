@@ -63,6 +63,16 @@ func TestApplePeer(t *testing.T) {
 			t.Fatal(err)
 		}
 		screen := &fixture{}
+		if err = Serve(ctx, raw, id, func(context.Context, Comparison) Grant {
+			t.Error("availability requested approval")
+			return Decline
+		}, screen); err != nil || screen.begin || screen.captured || screen.closed {
+			t.Fatal("availability touched desktop", err)
+		}
+		raw, err = l.Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
 		err = Serve(ctx, raw, id, func(_ context.Context, c Comparison) Grant {
 			if c.Controller != expected {
 				return Decline
@@ -79,6 +89,10 @@ func TestApplePeer(t *testing.T) {
 		}
 		t.Fatal("missing Unicode text")
 	case "client":
+		got, control, err := Availability(ctx, netip.MustParseAddr("127.0.0.1"), os.Getenv("FOMMI_TEST_PORT"), &expected)
+		if err != nil || !control || got != expected {
+			t.Fatal("availability from Swift host", err)
+		}
 		frames := 0
 		c := &Controller{Approve: func(_ context.Context, c Comparison, _ string) bool { return c.Host == expected }}
 		c.SetPicture(Picture{"hd", 15})

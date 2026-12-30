@@ -100,6 +100,19 @@ actor DeviceKeychain: PairingStore {
         guard status == errSecSuccess else { throw Problem.secureStore }
     }
 
+    private let tailnetKey = "tailscale-devices-read-v1"
+
+    func tailnetCredential() throws -> TailnetCredential? { try load(tailnetKey) }
+
+    func storeTailnet(_ credential: TailnetCredential?) throws {
+        if let credential {
+            try save(credential, key: tailnetKey, replace: true)
+        } else {
+            let status = SecItemDelete(query(tailnetKey) as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else { throw Problem.secureStore }
+        }
+    }
+
     func identity() throws -> DeviceIdentity {
         if let existing: DeviceIdentity = try load(identityKey) { return existing }
         let identity = try DeviceIdentity()
