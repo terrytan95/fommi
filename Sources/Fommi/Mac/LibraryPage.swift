@@ -20,8 +20,8 @@ struct LibraryPage: View {
                         Spacer()
                         if problem == .chooseController {
                             Button(L("Settings")) { model.navigate(.settings) }
-                        } else if !model.demo {
-                            Button(L("Open Demo")) { app.toggleDemo() }
+                        } else if !model.demo, let id = model.selection {
+                            Button(L("Try again")) { model.connect(id) }
                         }
                         Button { model.session.finish(nil) } label: { Image(systemName: "xmark") }
                             .buttonStyle(.plain).accessibilityLabel(L("Dismiss"))
@@ -32,7 +32,7 @@ struct LibraryPage: View {
                 if model.session.pending != nil {
                     HStack {
                         ProgressView().controlSize(.small)
-                        Text(model.library.computer(model.session.pending)?.name ?? "").lineLimit(1)
+                        Text(model.library.computer(model.session.pending)?.displayName ?? "").lineLimit(1)
                         Text(model.session.phase.title)
                         Spacer()
                         if model.demo { Button(L("Show first frame")) { model.deliverDemoFrame() } }
@@ -78,7 +78,7 @@ struct LibraryPage: View {
                     if items.contains(where: { $0.id == selected.id }) {
                         Divider()
                         HStack {
-                            Text(selected.name).lineLimit(1).fontWeight(.medium).help(selected.name)
+                            Text(selected.displayName).lineLimit(1).fontWeight(.medium).help(selected.displayName)
                             Spacer()
                             Button(L("Picture settings")) { model.panel = .picture(selected.id) }.buttonStyle(.glass)
                             Button(model.connectLabel(selected.id)) { model.performPrimary(selected.id) }
@@ -164,7 +164,7 @@ struct LibraryPage: View {
             } else if model.library.computers.isEmpty {
                 DeviceArt(kind: .laptop, width: 112)
                 Text(L("Add your first computer")).font(.title2.bold())
-                Text(L("Save a name, addresses and picture preferences. Pairing and discovery are unavailable in this build."))
+                Text(L("Add a LAN, Tailscale or routed address. The host must approve each session."))
                     .frame(maxWidth: 380).multilineTextAlignment(.center).foregroundStyle(.secondary)
                 Button(L("Add computer")) { model.panel = .computer(nil) }.buttonStyle(PrimaryButton())
                 if !model.demo {
@@ -192,8 +192,8 @@ private struct FavoriteCard: View {
             DeviceArt(kind: computer.kind, width: narrow ? 72 : 108)
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 3) {
-                    Text(computer.name).font(.system(size: narrow ? 16 : 19, weight: .bold))
-                        .lineLimit(1).help(computer.name)
+                    Text(computer.displayName).font(.system(size: narrow ? 16 : 19, weight: .bold))
+                        .lineLimit(1).help(computer.displayName)
                     Spacer(minLength: 0)
                     DeviceMenu(model: model, computer: computer)
                 }
@@ -210,7 +210,7 @@ private struct FavoriteCard: View {
         .overlay(RoundedRectangle(cornerRadius: 19).stroke(selected ? Color.mintLeaf : .secondary.opacity(0.24)))
         .contentShape(.rect).onTapGesture { model.selection = computer.id }
         .focusable().onKeyPress(.space) { model.selection = computer.id; return .handled }
-        .accessibilityElement(children: .contain).accessibilityLabel(computer.name)
+        .accessibilityElement(children: .contain).accessibilityLabel(computer.displayName)
         .accessibilityAction(named: L("Select")) { model.selection = computer.id }
         .animation(noMotion ? nil : .easeOut(duration: 0.16), value: selected)
     }
@@ -232,8 +232,8 @@ private struct ComputerRow: View {
                         .frame(width: 11, height: 11).frame(width: 26)
                     DeviceArt(kind: computer.kind, width: narrow ? 46 : 63)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(computer.name).font(.system(size: 16, weight: .semibold))
-                            .lineLimit(1).help(computer.name)
+                        Text(computer.displayName).font(.system(size: 16, weight: .semibold))
+                            .lineLimit(1).help(computer.displayName)
                         if narrow { Text(model.lastUsed(computer)).font(.caption).foregroundStyle(.secondary) }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     ConnectionLabel(model: model, computer: computer)

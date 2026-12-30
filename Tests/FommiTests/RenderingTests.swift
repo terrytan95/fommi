@@ -1,7 +1,20 @@
-import CoreGraphics
+import AppKit
+import SwiftUI
 import Foundation
 import Testing
 @testable import Fommi
+
+@MainActor
+@Test func brandArtworkFollowsAppearance() throws {
+    for scheme in [ColorScheme.light, .dark] {
+        let mark = Mascot(size: 64).environment(\.colorScheme, scheme)
+        let image = try #require(ImageRenderer(content: mark).cgImage)
+        let pixels = NSBitmapImageRep(cgImage: image)
+        let field = try #require(pixels.colorAt(x: 47, y: 48)?.usingColorSpace(.sRGB))
+        #expect(field.alphaComponent > 0.99)
+        #expect((field.greenComponent < 0.5) == (scheme == .dark))
+    }
+}
 
 @MainActor
 @Test func demoFrameCoversEntireViewport() throws {
@@ -32,7 +45,29 @@ import Testing
     #expect(model.session.picture.applied?.rate == .sixty)
     #expect(model.session.media.frame === second && model.session.picture.measuredFPS == nil)
     model.applyDemoPicture(.init(resolution: .qhd, rate: .sixty))
-    #expect(model.session.preview === second && model.session.picture.status == .unsupported)
+    #expect(model.session.preview !== second && model.session.picture.applied?.rate == .sixty)
     model.applyDemoPicture(.init(resolution: .qhd, rate: .thirty))
     #expect(model.session.preview?.width == 2560 && model.session.preview?.height == 1440)
+}
+
+@Test func highDetail4KFrameFitsTheBoundedWire() async throws {
+    let width = 3840, height = 2160
+    let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                         bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                         bitmapInfo: CGImageAlphaInfo.none.rawValue))
+    let pixels = try #require(context.data)
+    // Use a deterministic high-entropy test chart instead of a desktop.
+    var state: UInt64 = 7
+    for i in 0..<(height * context.bytesPerRow / 8) {
+        state ^= state << 13
+        state ^= state >> 7
+        state ^= state << 17
+        pixels.storeBytes(of: state, toByteOffset: i * 8, as: UInt64.self)
+    }
+    let image = try #require(context.makeImage())
+    let encoded = try await FrameCodec.encode(image)
+    #expect(encoded.count <= Packet.maxImage)
+    let decoded = try await FrameCodec.decode(encoded, resolution: .r3840x2160)
+    #expect(decoded.width == width && decoded.height == height)
+    await #expect(throws: Problem.incompatible) { _ = try await FrameCodec.decode(encoded, resolution: .qhd) }
 }

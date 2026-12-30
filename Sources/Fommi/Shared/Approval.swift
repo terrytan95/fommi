@@ -1,0 +1,137 @@
+import SwiftUI
+
+struct PairingCard: View {
+    let model: Workspace
+    var incoming = false
+    @State private var matched = false
+
+    private var request: Comparison? {
+        #if os(macOS)
+        if incoming { return model.incoming }
+        #endif
+        return model.pairing
+    }
+
+    var body: some View {
+        if let request {
+            VStack(alignment: .leading, spacing: 15) {
+                HStack(spacing: 12) {
+                    Mascot(size: 42)
+                    Text(incoming ? L("Share the main display?") : L("Verify both devices"))
+                        .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                }
+                Text(L("Compare both rows on the two devices. Cancel if any group differs."))
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 12) {
+                    fingerprint(L("Host"), request.host)
+                    Divider()
+                    fingerprint(L("Controller"), request.controller)
+                }
+                .padding().background(Color.mintLeaf.opacity(0.12), in: .rect(cornerRadius: 16))
+                if incoming {
+                    Text(L("The guest can see everything on the main display. Control also permits keyboard and pointer input until you stop sharing."))
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                } else if let address = model.endpoint {
+                    Label(address, systemImage: "network").font(.callout).lineLimit(2)
+                }
+                Toggle(L("Both fingerprints match"), isOn: $matched)
+                #if os(macOS)
+                if incoming {
+                    HStack {
+                        Button(L("Decline"), role: .cancel) { answer(request, nil) }
+                        Spacer()
+                        Button(L("View only")) { answer(request, false) }.disabled(!matched)
+                        Button(L("Allow control")) { answer(request, true) }
+                            .disabled(!matched || model.host.permissions[.input] != .available)
+                    }
+                } else { controllerButtons(request) }
+                #else
+                controllerButtons(request)
+                #endif
+            }
+            .controlSize(.large)
+            .interactiveDismissDisabled()
+            .onChange(of: request.id) { _, _ in matched = false }
+        } else {
+            Button(L("Done")) { model.panel = nil }
+        }
+    }
+
+    private func fingerprint(_ caption: String, _ value: Fingerprint) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(caption).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            Text(value.display).font(.system(.body, design: .monospaced, weight: .medium))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func controllerButtons(_ request: Comparison) -> some View {
+        HStack {
+            Button(L("Cancel"), role: .cancel) { model.disconnect(.cancelled) }
+            Spacer()
+            Button(L("Continue")) { model.viewer?.confirm(request.id) }
+                .buttonStyle(PrimaryButton()).disabled(!matched)
+        }
+    }
+
+    #if os(macOS)
+    private func answer(_ request: Comparison, _ control: Bool?) {
+        model.service?.reply(request.id, allowControl: control)
+        model.panel = nil
+    }
+    #endif
+}
+
+struct RemoteKeyboard: View {
+    let model: Workspace
+    @State private var text = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if model.demo { DemoTag() }
+            if model.canvas && model.session.canControl {
+                Label(L("Send text"), systemImage: "keyboard").font(.title2.bold())
+                TextField(L("Type here, then send"), text: $text)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                    .privacySensitive()
+                HStack {
+                    ForEach([(40, "↩"), (43, "⇥"), (42, "⌫"), (41, "Esc")], id: \.0) { key in
+                        Button(key.1) { sendKey(key.0) }
+                    }
+                    Spacer()
+                    Button(L("Send")) {
+                        send([RemoteInput(kind: .text, text: text)])
+                        text = ""
+                    }.disabled(!RemoteInput(kind: .text, text: text).valid)
+                }
+                HStack {
+                    Button("⌘ C") { sendKey(6, modifier: 227) }
+                    Button("⌘ V") { sendKey(25, modifier: 227) }
+                    Button("Ctrl C") { sendKey(6, modifier: 224) }
+                    Button("Ctrl V") { sendKey(25, modifier: 224) }
+                }
+            } else {
+                Label(L("View only"), systemImage: "keyboard").font(.title2.bold())
+                Text(L("Keyboard and pointer input stay on this device. Remote input is unavailable."))
+            }
+            Button(L("Done")) { model.panel = nil }
+        }
+        .onAppear { model.session.blur() }
+        .onDisappear { text = ""; model.session.blur() }
+    }
+
+    private func sendKey(_ code: Int, modifier: Int? = nil) {
+        var events = [RemoteInput]()
+        if let modifier { events.append(.init(kind: .keyDown, code: modifier)) }
+        events += [.init(kind: .keyDown, code: code), .init(kind: .keyUp, code: code)]
+        if let modifier { events.append(.init(kind: .keyUp, code: modifier)) }
+        send(events)
+    }
+
+    private func send(_ inputs: [RemoteInput]) {
+        model.session.focus()
+        for input in inputs { model.viewer?.send(input) }
+        model.session.blur()
+    }
+}

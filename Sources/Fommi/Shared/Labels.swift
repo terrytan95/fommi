@@ -60,10 +60,28 @@ extension Phase {
 extension Problem {
     var message: String {
         switch self {
-        case .engineMissing: L("This build cannot pair or connect. You can save a computer or try Demo.")
+        case .fullAddressList: L("This computer already has eight addresses. Remove an unused address and scan again.")
+        case .invalidCode: L("Invalid or expired pairing code. Show a new code on the computer.")
+        case .noLocalAddress: L("Join a local network or Tailscale, then try again.")
+        case .identity: L("Couldn’t verify the device certificate. Check both clocks and update Fommi.")
+        case .secureStore: L("Couldn’t access pairing data. Unlock the device and check Keychain access.")
+        case .changedPeer: L("The certificate has changed. Verify the host before removing its old pairing.")
+        case .duplicatePeer: L("This host is already paired. Add the address to its existing record.")
+        case .refused: L("The host declined or stopped sharing.")
+        case .incompatible: L("Incompatible session data. Check the Fommi version on both devices.")
+        case .capture: L("The host could not share its main display. Check display and screen permissions.")
+        case .timeout: L("The request expired. Keep both apps open and confirm on both devices.")
+        case .busy: L("The host is handling another request. Try again later.")
+        case .localNetwork: L("Local network access is blocked. Check Privacy & Security on this device.")
+        case .cannotListen: L("Couldn’t start sharing. Check Local Network access and TCP port 49271.")
+        case .pictureUnsupported: L("This host cannot use the saved picture settings. Choose Auto and reconnect.")
+        case .sameDevice: L("Choose a different device. Fommi cannot connect to its own identity.")
         case .chooseController: L("Turn on “Control other computers” in Settings first.")
-        case .pairFirst: L("This computer is unpaired. Pairing is unavailable in this build.")
-        case .unreachable: L("Not reachable. Check the address and network before retrying.")
+        case .pairFirst: L("Only the built-in sample computers can connect in Demo.")
+        case .unreachable: L("No response. Check the host, firewall and network access rules.")
+        case .nameResolution: L("Couldn’t resolve the host name. Check DNS or try an IP address.")
+        case .portClosed: L("Connection refused. Check Allow new connections and TCP port 49271 on the host.")
+        case .noRoute: L("No network route. Check Wi-Fi, Ethernet or your Tailscale subnet route.")
         case .ended: L("Session ended.")
         case .cancelled: L("Connection cancelled.")
         case .lost: L("Session lost. Check the network and try again.")
@@ -109,12 +127,7 @@ extension Capability {
 
 extension Picture.Resolution {
     var title: String {
-        switch self {
-        case .auto: L("Auto")
-        case .hd: "1280 × 720"
-        case .fullHD: "1920 × 1080"
-        case .qhd: "2560 × 1440"
-        }
+        self == .auto ? L("Auto") : "\(Int(box.width)) × \(Int(box.height))"
     }
 }
 
@@ -132,7 +145,9 @@ extension Workspace {
             return (route == .lan ? "wifi" : "point.3.connected.trianglepath.dotted", route.title, true)
         case .unreachable: return ("link.badge.plus", L("Not reachable"), false)
         case .checking: return ("hourglass", L("Checking…"), false)
-        default: return ("questionmark.circle", L("Unpaired · Status unknown"), false)
+        default:
+            if pins[computer.id] != nil { return ("lock.shield", L("Paired · Status unknown"), false) }
+            return ("questionmark.circle", L("Unpaired · Status unknown"), false)
         }
     }
 

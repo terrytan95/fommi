@@ -22,14 +22,18 @@ enum PathStatus: Equatable {
 struct Computer: Identifiable, Codable, Equatable {
     let id: UUID
     var name: String
+    var nickname: String?
+    var displayName: String { nickname ?? name }
     var addresses: [String]
     var kind: DeviceKind
     var picture: Picture?
     var lastUsed: Date?
 
-    init(id: UUID = UUID(), name: String, addresses: [String], kind: DeviceKind) {
+    init(id: UUID = UUID(), name: String, addresses: [String], kind: DeviceKind, nickname: String? = nil) {
         self.id = id
         self.name = name
+        let alias = nickname?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.nickname = alias == "" ? nil : alias
         self.addresses = addresses
         self.kind = kind
     }
@@ -59,6 +63,8 @@ struct Computer: Identifiable, Codable, Equatable {
     var valid: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && name.count <= 128
             && !name.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+            && (nickname.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.count <= 64
+                && $0.rangeOfCharacter(from: .controlCharacters) == nil } ?? true)
             && Self.endpoints(addresses.joined(separator: ",")) == addresses
     }
 }
@@ -80,6 +86,7 @@ struct Host {
         let id = UUID()
         let name: String
         var canControl: Bool
+        var awaitingFrame = false
     }
 
     var accepting = false

@@ -2,24 +2,34 @@ import CoreGraphics
 import Foundation
 import Observation
 
+enum AppearanceMode: String, CaseIterable { case system, light, dark }
 enum SectionID: String, CaseIterable { case recent, all, favorites, settings }
 enum SetupStep: Hashable { case welcome, roles, permission(Capability), check, ready }
 enum Panel: Identifiable, Hashable {
-    case computer(UUID?), picture(UUID?), permission(Capability), keyboard
+    case computer(UUID?), picture(UUID?), permission(Capability), keyboard, pairing, incoming
+    #if os(macOS)
+    case pairingCode
+    #endif
     var id: Self { self }
 }
 
 @MainActor @Observable
 final class Workspace {
     static let storageKey = "Fommi.library.v1"
+    private static let appearanceKey = "Fommi.appearance"
     private let storage: UserDefaults?
+    var appearance: AppearanceMode {
+        didSet { storage?.set(appearance.rawValue, forKey: Self.appearanceKey) }
+    }
     let demo: Bool
     let session: Session
     private(set) var storageError = false
     var library: Library {
         didSet {
             guard let storage, !storageError, library != oldValue else { return }
-            guard library.valid, let data = try? JSONEncoder().encode(library) else {
+            let encoder = JSONEncoder()
+            encoder.userInfo[Picture.libraryFormat] = true
+            guard library.valid, let data = try? encoder.encode(library) else {
                 storageError = true
                 return
             }
@@ -28,10 +38,30 @@ final class Workspace {
     }
     var host = Host()
     var paths: [UUID: PathStatus] = [:]
+    @ObservationIgnored var viewer: Viewer?
+    @ObservationIgnored var pairingStore: any PairingStore = DeviceKeychain.shared
+    var pins: [UUID: Fingerprint] = [:]
+    var pairing: Comparison?
+    var pairingByCode = false
+    var endpoint: String?
+    var firstFrameMS: Int?
+    #if os(macOS)
+    @ObservationIgnored var service: HostService?
+    @ObservationIgnored let invitation = PairingInvite()
+    var incoming: Comparison?
+    var hostIssue: Problem?
+    var startingHost = false
+    #endif
     var section = SectionID.recent
     var selection: UUID?
     var search = ""
-    var panel: Panel?
+    var panel: Panel? {
+        didSet {
+            #if os(macOS)
+            if oldValue == .pairingCode && panel != .pairingCode { invitation.stop() }
+            #endif
+        }
+    }
     var setup: SetupStep?
     var showCanvas = false
     var pictureOpen = false
@@ -43,9 +73,12 @@ final class Workspace {
     init(storage: UserDefaults = .standard) {
         demo = false
         self.storage = storage
+        appearance = storage.string(forKey: Self.appearanceKey).flatMap(AppearanceMode.init(rawValue:)) ?? .system
         session = Session(demo: false)
+        let decoder = JSONDecoder()
+        decoder.userInfo[Picture.libraryFormat] = true
         if let data = storage.data(forKey: Self.storageKey),
-           let saved = try? JSONDecoder().decode(Library.self, from: data), saved.valid {
+           let saved = try? decoder.decode(Library.self, from: data), saved.valid {
             library = saved
         } else {
             library = Library()
@@ -55,8 +88,9 @@ final class Workspace {
     }
 
     // This initializer has no persistent store, even when entered from a normal launch.
-    init(demoAt date: Date) {
+    init(demoAt date: Date, appearance: AppearanceMode = .system) {
         demo = true
+        self.appearance = appearance
         storage = nil
         session = Session(demo: true)
         var sample = Library()
@@ -81,7 +115,7 @@ final class Workspace {
 
     var needsQuitConfirmation: Bool { session.target != nil || !host.guests.isEmpty }
     var canvas: Bool { showCanvas && session.established }
-    var capabilities: PictureCapabilities { demo ? .demo : .unknown }
+    var capabilities: PictureCapabilities { demo ? .demo : .jpeg }
     var steps: [SetupStep] {
         [.welcome, .roles] + library.roles.permissions.map(SetupStep.permission) + [.check, .ready]
     }
@@ -115,6 +149,7 @@ final class Workspace {
             if library.computer(computer.id)?.addresses != computer.addresses { paths[computer.id] = nil }
             library.update(computer.id) {
                 $0.name = computer.name
+                $0.nickname = computer.nickname
                 $0.kind = computer.kind
                 $0.addresses = computer.addresses
             }
@@ -128,13 +163,13 @@ final class Workspace {
     func filtered(_ computers: [Computer]) -> [Computer] {
         guard !search.isEmpty else { return computers }
         return computers.filter {
-            $0.name.localizedCaseInsensitiveContains(search) ||
+            $0.name.localizedCaseInsensitiveContains(search) || $0.displayName.localizedCaseInsensitiveContains(search) ||
             $0.addresses.contains { $0.localizedCaseInsensitiveContains(search) }
         }
     }
 
     func connect(_ id: UUID) {
-        guard let computer = library.computer(id) else { return }
+        guard !pairingByCode, let computer = library.computer(id) else { return }
         selection = id
         session.blur()
         if let current = session.target {
@@ -142,7 +177,12 @@ final class Workspace {
             return
         }
         guard library.roles.controller else { session.finish(nil, reason: .chooseController); return }
-        guard demo else { session.finish(nil, reason: .engineMissing); return }
+        guard demo else {
+            guard !storageError else { session.finish(nil, reason: .secureStore); return }
+            guard let token = session.begin(id, preferences: computer.picture ?? library.defaults) else { return }
+            startViewer(computer, token: token)
+            return
+        }
         guard let path = paths[id] else { session.finish(nil, reason: .pairFirst); return }
         guard case .available = path else { session.finish(nil, reason: .unreachable); return }
         guard let key = session.begin(id, preferences: computer.picture ?? library.defaults) else { return }
@@ -193,17 +233,31 @@ final class Workspace {
     }
 
     func disconnect(_ reason: Problem = .ended) {
+        viewer?.stop()
+        viewer = nil
+        pairing = nil
+        endpoint = nil
+        firstFrameMS = nil
+        if let target = session.target, !demo {
+            paths[target] = [.unreachable, .noRoute, .portClosed, .nameResolution].contains(reason) ? .unreachable : nil
+        }
+        session.onBlur = nil
         session.finish(session.key, reason: reason)
         pictureOpen = false
         showCanvas = false
         drawerOpen = false
         switchTarget = nil
-        panel = nil
+        if panel == .pairing || panel == .keyboard { panel = nil }
     }
 
     func shutdown() {
         disconnect()
         session.showPreview(false)
+        #if os(macOS)
+        invitation.stop()
+        service?.shutdown()
+        service = nil
+        #endif
         host.guests.removeAll()
         host.accepting = false
     }

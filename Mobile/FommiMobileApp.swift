@@ -31,6 +31,7 @@ struct ControllerRoot: View {
         }
         .background(Mist())
         .id(ObjectIdentifier(model))
+        .preferredColorScheme(model.appearance.scheme)
         .tint(scheme == .dark ? Color.mintLeaf : .pine)
         .sheet(item: $workspace.panel) { panel in
             ScrollView {
@@ -39,11 +40,13 @@ struct ControllerRoot: View {
                     ComputerEditor(model: model, computer: model.library.computer(id))
                 case .picture(let id):
                     PictureEditor(model: model, computer: model.library.computer(id))
-                case .permission, .keyboard:
+                case .pairing: PairingCard(model: model)
+                case .keyboard: RemoteKeyboard(model: model)
+                case .permission, .incoming:
                     Text(L("This device is a controller only."))
                 }
             }
-            .padding(22).background(Mist()).presentationDetents([.medium, .large])
+            .padding(22).background(Mist()).presentationDetents(panel == .computer(nil) || panel == .pairing ? [.large] : [.medium, .large])
             .presentationDragIndicator(.visible)
         }
         .alert(L("Switch computer?"), isPresented: Binding(get: { model.switchTarget != nil },
@@ -52,14 +55,22 @@ struct ControllerRoot: View {
             Button(L("Cancel"), role: .cancel) { model.switchTarget = nil }
             Button(L("End and switch"), role: .destructive) { model.confirmSwitch(to: target.id) }
         } message: { target in
-            Text(String(format: L("The current session will end before connecting to %@."), target.name))
+            Text(String(format: L("The current session will end before connecting to %@."), target.displayName))
         }
         .alert(L("Exit Demo?"), isPresented: $confirmExit) {
             Button(L("Cancel"), role: .cancel) {}
             Button(L("Exit Demo"), role: .destructive) { switchMode() }
         } message: { Text(L("This ends the demo session and discards temporary changes.")) }
+        .overlay {
+            if !model.demo, phase != .active, model.session.established {
+                Color(uiColor: .systemBackground).ignoresSafeArea()
+                    .overlay { Label(L("Picture paused"), systemImage: "lock.shield").font(.headline) }
+            }
+        }
+        .task(id: ObjectIdentifier(model)) { await model.refreshPins() }
         .onChange(of: phase) { _, current in
             if current != .active { model.session.blur() }
+            if current == .background, !model.demo, model.session.target != nil { model.disconnect() }
         }
     }
 
@@ -131,7 +142,7 @@ struct ControllerRoot: View {
                         Image(systemName: "arrow.uturn.backward")
                         Text(L("Return to session")).fontWeight(.semibold)
                         Spacer()
-                        Text(target.name).lineLimit(1).foregroundStyle(.secondary)
+                        Text(target.displayName).lineLimit(1).foregroundStyle(.secondary)
                     }.padding(.horizontal).frame(minHeight: 48).background(Color.mintLeaf.opacity(0.16))
                 }.accessibilityIdentifier("session.return")
             }
@@ -148,7 +159,7 @@ struct ControllerRoot: View {
 
     private func switchMode() {
         model.shutdown()
-        model = model.demo ? Workspace() : Workspace(demoAt: .now)
+        model = model.demo ? Workspace() : Workspace(demoAt: .now, appearance: model.appearance)
     }
 }
 
@@ -171,7 +182,7 @@ private struct Welcome: View {
                     DeviceArt(kind: .laptop, width: 110)
                 }.padding(.vertical, 12).accessibilityHidden(true)
                 Text(L("This device is a controller only.")).font(.headline)
-                Text(L("This version saves local preferences. Remote control is still in development."))
+                Text(L("Connect by address and verify both devices before sharing."))
                     .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 Button(L("Continue")) { model.endSetup() }
                     .buttonStyle(PrimaryButton(wide: true)).accessibilityIdentifier("welcome.continue")
@@ -186,7 +197,7 @@ private struct Welcome: View {
 }
 
 private struct ControllerSettings: View {
-    let model: Workspace
+    @Bindable var model: Workspace
     let toggleDemo: () -> Void
     @State private var clearing = false
 
@@ -198,6 +209,7 @@ private struct ControllerSettings: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section {
+                AppearancePicker(selection: $model.appearance)
                 Button(L("Default picture settings")) { model.panel = .picture(nil) }
                 Button(L("Clear recent connections…")) { clearing = true }
                     .disabled(model.library.recent.isEmpty)

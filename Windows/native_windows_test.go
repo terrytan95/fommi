@@ -1,0 +1,128 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"github.com/rodrigocfd/windigo/ui"
+	"github.com/terrytan95/fommi/windows/internal/session"
+	"golang.org/x/sys/windows"
+)
+
+func TestWindowsVault(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("LOCALAPPDATA", root)
+	if dir, err := os.UserCacheDir(); err != nil || !os.SameFile(mustStat(t, root), mustStat(t, dir)) {
+		t.Fatal("not using isolated data")
+	}
+	first, err := openVault()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := first.Identity.Fingerprint()
+	first.Computers = []computer{{Name: "sample-test-name", Nickname: "Studio", Addresses: []string{"test.invalid"}, Picture: session.Auto()}}
+	if err = first.save(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = openVault(); err == nil {
+		t.Fatal("second writer should not acquire lock")
+	}
+	windows.CloseHandle(first.lock)
+	saved, err := os.ReadFile(first.path)
+	if err != nil || bytes.Contains(saved, []byte("sample-test-name")) || bytes.Contains(saved, first.Identity.PrivateKey) {
+		t.Fatal("unprotected or missing record")
+	}
+	restored, err := openVault()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored.Identity.Fingerprint() != id || len(restored.Computers) != 1 || restored.Computers[0].displayName() != "Studio" {
+		t.Fatal("did not restore pairing data")
+	}
+	windows.CloseHandle(restored.lock)
+	if err = os.WriteFile(filepath.Clean(first.path), []byte{1, 2, 3}, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = openVault(); err == nil {
+		t.Fatal("opened damaged record")
+	}
+	b, err := os.ReadFile(first.path)
+	if err != nil || !bytes.Equal(b, []byte{1, 2, 3}) {
+		t.Fatal("overwrote damaged record")
+	}
+}
+
+func mustStat(t *testing.T, name string) os.FileInfo {
+	t.Helper()
+	info, err := os.Stat(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return info
+}
+
+func TestWindowsKeyboardAndCandidates(t *testing.T) {
+	for _, code := range []int{4, 16, 29, 31, 40, 42, 79, 82, 224, 227, 231} {
+		if usage(virtualKeys[code]) != code {
+			t.Fatal("bad HID mapping", code)
+		}
+	}
+	if points, err := endpoints("device.local, 100.90.1.2, ::1"); err != nil || len(points) != 3 {
+		t.Fatal("bad candidates")
+	}
+	for _, raw := range []string{"", "a,,b", "https://invalid", "user@host", "a:123", "x.y/z", "127.0.0.999"} {
+		if _, err := endpoints(raw); err == nil {
+			t.Fatal("invalid endpoint", raw)
+		}
+	}
+}
+
+// Run on an isolated Windows desktop. No OS input events or screen capture.
+func TestNativeWindow(t *testing.T) {
+	if os.Getenv("FOMMI_TEST_WINDOW") != "1" {
+		t.Skip("set FOMMI_TEST_WINDOW=1 on a dedicated desktop")
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	a := &application{db: &vault{}, tasks: make(chan func(), 8), done: make(chan struct{}), index: -1, current: session.Auto()}
+	a.build()
+	ran := false
+	a.window.On().WmShowWindow(func(p ui.WmShowWindow) {
+		if !p.IsBeingShown() || ran {
+			return
+		}
+		ran = true
+		a.post(func() {
+			defer a.hwnd.DestroyWindow()
+			if a.inbound != nil || a.outgoing != nil || a.listener != nil || a.index != -1 || a.canControl() {
+				t.Error("normal startup is not isolated")
+			}
+			a.resolution.SelectIndex(1)
+			a.rate.SelectIndex(len(session.Rates))
+			a.changePicture()
+			a.resolution.SelectIndex(len(session.Sizes))
+			a.changePicture()
+			if a.current != (session.Picture{Resolution: "3840x2160", Rate: 165}) {
+				t.Error("changing resolution lost the frame rate", a.current)
+			}
+			a.image = &bitmap{w: 1920, h: 1080}
+			rect := a.fitted()
+			if rect.Empty() || rect.Min.X <= 0 || rect.Min.Y > 1 {
+				t.Error("unexpected fitted canvas", rect)
+			}
+			a.image = nil
+			a.pairing = &pairingView{qr: &bitmap{w: 400, h: 400}, cancel: func() {}}
+			if a.fitted().Dx() != a.fitted().Dy() || a.canControl() {
+				t.Error("QR view must be square and cannot capture input")
+			}
+			a.stopPairing()
+		})
+	})
+	a.window.RunAsMain()
+	if !ran {
+		t.Fatal("window was not shown")
+	}
+}

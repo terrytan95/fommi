@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import Fommi
@@ -25,6 +26,32 @@ import Testing
             for key in source.matches(of: /\bL\("([^"]+)"\)/) {
                 #expect(english[String(key.1)] != nil, "Missing translation for \(key.1)")
             }
+        }
+    }
+}
+
+@MainActor @Test func appIconAppearances() throws {
+    let root = URL(filePath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent()
+    let icons = root.appending(path: "Mobile/Assets.xcassets/AppIcon.appiconset")
+    let catalog = try JSONSerialization.jsonObject(with: Data(contentsOf: icons.appending(path: "Contents.json")))
+    let images = try #require((catalog as? [String: Any])?["images"] as? [[String: Any]])
+    for dark in [false, true] {
+        let entry = try #require(images.first { image in
+            if !dark { return image["appearances"] == nil }
+            return (image["appearances"] as? [[String: String]])?.contains(
+                ["appearance": "luminosity", "value": "dark"]) == true
+        })
+        let name = try #require(entry["filename"] as? String)
+        let data = try Data(contentsOf: icons.appending(path: name))
+        let png = try #require(NSBitmapImageRep(data: data))
+        #expect(png.pixelsWide == 1024 && png.pixelsHigh == 1024 && !png.hasAlpha)
+        let icon = try #require(NSImage(contentsOf: root.appending(path: dark ? "macOS/Fommi-Dark.icns" : "macOS/Fommi.icns")))
+        let large = try #require(icon.representations.first { $0.pixelsWide == 1024 } as? NSBitmapImageRep)
+        // 01 has a bright mint field. 09 has a deep teal field.
+        for rep in [png, large] {
+            let field = try #require(rep.colorAt(x: 744, y: 760)?.usingColorSpace(.sRGB))
+            #expect((field.greenComponent < 0.5) == dark)
         }
     }
 }

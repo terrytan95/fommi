@@ -60,12 +60,15 @@ extension Workspace {
         for item in capability.map({ [$0] }) ?? library.roles.permissions {
             host.permissions[item] = MacPermissions.preflight(item)
         }
+        service?.permissionChanged()
     }
 
     var sharingStatus: String {
         if !host.guests.isEmpty { return String(format: L("%d connected"), host.guests.count) }
         if demo && host.accepting { return L("Demo sharing") }
-        if library.roles.host && !host.missing.isEmpty { return L("Setup needed") }
+        if host.accepting { return L("Waiting for requests") }
+        if startingHost { return L("Starting…") }
+        if library.roles.host && host.permissions[.screen] != .available { return L("Setup needed") }
         return L("Sharing off")
     }
 }

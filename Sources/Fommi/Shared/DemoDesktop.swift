@@ -8,11 +8,8 @@ struct DemoDesktop: View {
         let content = DemoDesktop(computer: computer)
             .frame(width: 1600, height: 900).environment(\.colorScheme, .light)
         let renderer = ImageRenderer(content: content)
-        switch resolution {
-        case .hd: renderer.scale = 0.8
-        case .auto, .fullHD: renderer.scale = 1.2
-        case .qhd: renderer.scale = 1.6
-        }
+        let box = (resolution == .auto ? Picture.Resolution.fullHD : resolution).box
+        renderer.scale = min(box.width / 1600, box.height / 900)
         return renderer.cgImage
     }
 

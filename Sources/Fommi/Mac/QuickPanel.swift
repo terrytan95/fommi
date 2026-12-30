@@ -55,7 +55,7 @@ struct QuickPanel: View {
                         Image(systemName: computer.kind == .mini ? "desktopcomputer" : computer.kind.symbol)
                             .font(.system(size: 21)).frame(width: 28)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(computer.name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                            Text(computer.displayName).font(.system(size: 16, weight: .semibold)).lineLimit(1)
                             ConnectionLabel(model: model, computer: computer, dot: true).font(.callout)
                         }
                         Spacer()
@@ -64,7 +64,7 @@ struct QuickPanel: View {
                     }.padding(.horizontal, 10).frame(minHeight: 54)
                         .background(Color.mintLeaf.opacity(model.selection == computer.id ? 0.17 : 0),
                                     in: .rect(cornerRadius: 13)).contentShape(.rect)
-                }.help(computer.name)
+                }.help(computer.displayName)
             }
             Divider()
             HStack {
@@ -73,12 +73,8 @@ struct QuickPanel: View {
                 Spacer()
                 Text(model.sharingStatus).foregroundStyle(.secondary).font(.callout)
             }
-            Toggle(L("Allow new connections"), isOn: $model.host.accepting)
-                .toggleStyle(.switch).controlSize(.small).disabled(!model.demo)
-            if !model.demo {
-                Text(L("Host service unavailable in this build.")).font(.caption).foregroundStyle(.secondary)
-            }
-            Incoming(model: model)
+            SharingControls(model: model).controlSize(.small)
+            Incoming(model: model, openWindow: app.showWindow)
             Divider()
             Button(L("Open Fommi")) { openHome() }.keyboardShortcut("0").padding(.vertical, 3)
             Divider()
@@ -91,7 +87,7 @@ struct QuickPanel: View {
             HStack(spacing: 10) {
                 DeviceArt(kind: computer.kind, width: 72)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(computer.name).font(.system(size: 17, weight: .semibold)).lineLimit(1)
+                    Text(computer.displayName).font(.system(size: 17, weight: .semibold)).lineLimit(1)
                     ConnectionLabel(model: model, computer: computer, dot: true)
                 }
                 Spacer()
@@ -113,7 +109,7 @@ struct QuickPanel: View {
             Button(L("Open session")) { model.openSession(); app.showWindow() }
                 .buttonStyle(PrimaryButton(wide: true))
             Button(L("Disconnect")) { model.disconnect() }
-            Incoming(model: model)
+            Incoming(model: model, openWindow: app.showWindow)
             Divider()
             Button {
                 model.openSession(picture: true)

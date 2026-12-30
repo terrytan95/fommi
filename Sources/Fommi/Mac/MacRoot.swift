@@ -41,14 +41,10 @@ struct MacRoot: View {
                         PermissionCard(model: model, capability: capability)
                         Button(L("Done")) { model.panel = nil }.keyboardShortcut(.defaultAction)
                     }.frame(width: 630)
-                case .keyboard:
-                    VStack(spacing: 16) {
-                        if model.demo { DemoTag() }
-                        Label(L("View only"), systemImage: "keyboard").font(.title2.bold())
-                        Text(L("Keyboard and pointer input stay on this device. Remote input is unavailable."))
-                            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                        Button(L("Done")) { model.panel = nil }.keyboardShortcut(.defaultAction)
-                    }
+                case .pairing: PairingCard(model: model)
+                case .incoming: PairingCard(model: model, incoming: true)
+                case .keyboard: RemoteKeyboard(model: model)
+                case .pairingCode: PairingInviteView(model: model)
                 }
             }
             .padding(26)
@@ -61,8 +57,10 @@ struct MacRoot: View {
             Button(L("Cancel"), role: .cancel) { model.switchTarget = nil }
             Button(L("End and switch"), role: .destructive) { model.confirmSwitch(to: target.id) }
         } message: { target in
-            Text(String(format: L("The current session will end before connecting to %@."), target.name))
+            Text(String(format: L("The current session will end before connecting to %@."), target.displayName))
         }
+        .task { await model.refreshPins() }
+        .onChange(of: model.appearance, initial: true) { _, mode in app.applyAppearance(mode) }
         .onChange(of: model.section) { _, _ in model.session.blur() }
         .animation(noMotion ? nil : .easeInOut(duration: 0.18), value: model.setup)
     }
@@ -76,9 +74,9 @@ struct MacRoot: View {
             if model.canvas, let target = model.library.computer(model.session.target) {
                 Divider().frame(height: 20)
                 DeviceArt(kind: target.kind, width: 39)
-                Text(target.name).lineLimit(1).font(.headline).help(target.name)
+                Text(target.displayName).lineLimit(1).font(.headline).help(target.displayName)
                 ConnectionLabel(model: model, computer: target, dot: true).fixedSize()
-                Text(L("View only")).foregroundStyle(.secondary).fixedSize()
+                Text(model.session.canControl ? L("Control allowed") : L("View only")).foregroundStyle(.secondary).fixedSize()
             }
             Spacer()
             if !model.canvas && model.session.established {
@@ -105,15 +103,27 @@ private extension Panel {
 
 struct Incoming: View {
     let model: Workspace
+    var openWindow: (() -> Void)? = nil
     var body: some View {
+        if let request = model.incoming {
+            HStack {
+                Image(systemName: "lock.shield")
+                Text(L("Screen sharing request")).font(.headline)
+                Spacer()
+                Button(L("Decline")) { model.service?.reply(request.id, allowControl: nil) }
+                Button(L("Review")) { openWindow?(); model.panel = .incoming }
+                    .buttonStyle(.glass).disabled(model.panel != nil)
+            }.padding(10).background(Color.mintLeaf.opacity(0.16))
+        }
         ForEach(model.host.guests) { guest in
             HStack {
                 Image(systemName: "person.crop.circle")
                 Text(guest.name).lineLimit(1).fontWeight(.medium)
-                Text(guest.canControl ? L("Controlling this Mac") : L("Viewing this Mac"))
+                Text(guest.awaitingFrame ? L("Waiting for the first frame") :
+                        guest.canControl ? L("Controlling this Mac") : L("Viewing this Mac"))
                     .font(.callout)
                 Spacer()
-                Button(L("Stop control"), role: .destructive) { model.host.stop(guest.id) }
+                Button(L("Stop control"), role: .destructive) { model.stopGuest(guest.id) }
             }.padding(.horizontal, 14).padding(.vertical, 8).background(.orange.opacity(0.12))
         }
     }

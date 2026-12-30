@@ -1,0 +1,238 @@
+package session
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"net"
+	"sync"
+	"testing"
+	"time"
+)
+
+type fixture struct {
+	begin, captured, closed bool
+	inputs                  []Input
+}
+
+func (f *fixture) Begin() error { f.begin = true; return nil }
+func (f *fixture) Capture(p Picture) ([]byte, error) {
+	if !f.begin || f.closed {
+		return nil, ErrCapture
+	}
+	f.captured = true
+	pic := image.NewRGBA(image.Rect(0, 0, 96, 54))
+	pic.Set(0, 0, color.RGBA{0, 220, 180, 255})
+	var buf bytes.Buffer
+	err := jpeg.Encode(&buf, pic, nil)
+	return buf.Bytes(), err
+}
+func (f *fixture) Input(i Input) error { f.inputs = append(f.inputs, i); return nil }
+func (f *fixture) Close()              { f.closed = true }
+
+func TestWireLimits(t *testing.T) {
+	if valid := Auto().Supported(); !valid {
+		t.Fatal("no automatic selection")
+	}
+	if (Picture{"qhd", 167}).Supported() {
+		t.Fatal("unsupported pair")
+	}
+	if w, h := (Picture{"hd", 30}).Fit(1600, 1200); w != 960 || h != 720 {
+		t.Fatal("stretched image", w, h)
+	}
+	for _, input := range []Input{{Kind: "down", X: -1}, {Kind: "keyDown", Code: 300}, {Kind: "text", Text: "\n"}, {Kind: "wheel", Code: 0}} {
+		if input.Valid() {
+			t.Fatal("accepted invalid input", input.Kind)
+		}
+	}
+	if _, err := read(bytes.NewReader([]byte{0x7f, 255, 255, 255})); !errors.Is(err, ErrProtocol) {
+		t.Fatal("unbounded header")
+	}
+	for _, raw := range []string{`{"type":"frame","size":4194305}`, `{"type":"input","input":{"kind":"down","code":0}}`} {
+		if _, err := read(bytes.NewReader(append([]byte{0, 0, 0, byte(len(raw))}, raw...))); !errors.Is(err, ErrProtocol) {
+			t.Fatal("malformed packet")
+		}
+	}
+}
+
+func TestAttended(t *testing.T) {
+	for _, mode := range []string{"deny", "view", "control", "mismatch"} {
+		t.Run(mode, func(t *testing.T) {
+			host, err := NewIdentity()
+			if err != nil {
+				t.Fatal(err)
+			}
+			client, err := NewIdentity()
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			ln, err := net.Listen("tcp4", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ln.Close()
+			screen := &fixture{}
+			done := make(chan error, 1)
+			go func() {
+				raw, err := ln.Accept()
+				if err != nil {
+					done <- err
+					return
+				}
+				done <- Serve(ctx, raw, host, func(_ context.Context, compare Comparison) Grant {
+					if compare.Controller != client.Fingerprint() || compare.Host != host.Fingerprint() {
+						return Decline
+					}
+					switch mode {
+					case "control":
+						return Control
+					case "view":
+						return ViewOnly
+					}
+					return Decline
+				}, screen)
+			}()
+			pin := host.Fingerprint()
+			if mode == "mismatch" {
+				pin[0] ^= 1
+			}
+			frames := 0
+			c := &Controller{Approve: func(_ context.Context, compare Comparison, _ string) bool { return compare.Host == host.Fingerprint() }}
+			c.Display = func(frame Frame) {
+				frames++
+				if frame.Image.Bounds().Dx() != 96 {
+					t.Error("wrong dimensions")
+				}
+				if frames == 1 {
+					if c.Input(Input{Kind: "text", Text: "你好"}) != (mode == "control") {
+						t.Error("wrong input policy")
+					}
+					c.SetPicture(Picture{"hd", 15})
+				} else if frames >= 3 {
+					if frame.Applied != (Picture{"hd", 15}) {
+						t.Error("wrong picture")
+					}
+					cancel()
+				}
+			}
+			err = c.Connect(ctx, []string{"127.0.0.1"}, fmt.Sprint(ln.Addr().(*net.TCPAddr).Port), client, &pin)
+			select {
+			case <-done:
+			case <-time.After(time.Second):
+				t.Fatal("server did not stop")
+			}
+			if mode == "mismatch" && !errors.Is(err, ErrChanged) {
+				t.Fatal("expected pin refusal", err)
+			}
+			if mode == "deny" || mode == "mismatch" {
+				if screen.begin || screen.captured || frames > 0 || len(screen.inputs) > 0 {
+					t.Fatal("unauthorized capture")
+				}
+			} else {
+				if frames < 3 || !screen.closed {
+					t.Fatalf("incomplete session %d %v", frames, err)
+				}
+				if (len(screen.inputs) > 0) != (mode == "control") {
+					t.Fatal("input leaked or missing")
+				}
+			}
+		})
+	}
+}
+
+func TestHostStopEndsSessionWithoutReconnect(t *testing.T) {
+	host, err := NewIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err := NewIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	sharing, stop := context.WithCancel(ctx)
+	defer stop()
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	started := make(chan struct{})
+	stopped := make(chan struct{})
+	screen := &fixture{}
+	go func() {
+		defer close(stopped)
+		raw, err := l.Accept()
+		if err != nil {
+			return
+		}
+		Serve(sharing, raw, host, func(context.Context, Comparison) Grant { return ViewOnly }, screen)
+	}()
+	var once sync.Once
+	c := Controller{
+		Approve: func(context.Context, Comparison, string) bool { return true },
+		Display: func(f Frame) { once.Do(func() { close(started) }) },
+	}
+	go func() {
+		select {
+		case <-ctx.Done():
+		case <-started:
+			stop()
+		}
+	}()
+	pin := host.Fingerprint()
+	result := c.Connect(ctx, []string{"127.0.0.1"}, fmt.Sprint(l.Addr().(*net.TCPAddr).Port), client, &pin)
+	<-stopped
+	if result != nil || !screen.captured || !screen.closed {
+		t.Fatalf("explicit stop must not trigger reconnection: %v", result)
+	}
+}
+
+func TestExtendedPictures(t *testing.T) {
+	if len(Sizes) < 20 || len(modes) != len(Sizes)*len(Rates) {
+		t.Fatal("picture catalog is incomplete")
+	}
+	for _, size := range Sizes {
+		for _, hz := range []int{120, 144, 165} {
+			req := Picture{size.ID, hz}
+			if got, ok := req.choose(modes); !ok || got != req || size.Width > 3840 || size.Height > 2160 {
+				t.Fatal("unsupported size or rate", req)
+			}
+			if _, ok := req.choose(basicModes); ok {
+				t.Fatal("ignoring remote capabilities")
+			}
+		}
+	}
+	if _, err := (packet{Type: "offer", Profile: "jpeg-2", Choices: []Picture{Auto()}}).pictureOffer(); err == nil {
+		t.Fatal("expanded malformed capability offer")
+	}
+	if choice, ok := Auto().choose(modes); !ok || choice != (Picture{"fullHD", 30}) {
+		t.Fatal("auto changed")
+	}
+}
+
+func TestLargeFrameBudget(t *testing.T) {
+	gray := image.NewGray(image.Rect(0, 0, 3840, 2160))
+	state := uint32(7)
+	for i := range gray.Pix {
+		state ^= state << 13
+		state ^= state >> 17
+		state ^= state << 5
+		gray.Pix[i] = byte(state)
+	}
+	encoded, err := EncodeFrame(gray)
+	if err != nil || len(encoded) > MaxImage {
+		t.Fatal("failed to fit 4K frame", err)
+	}
+	config, err := jpeg.DecodeConfig(bytes.NewReader(encoded))
+	if err != nil || config.Width != 3840 || config.Height != 2160 {
+		t.Fatal("dimensions changed")
+	}
+}

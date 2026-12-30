@@ -1,19 +1,22 @@
 # iPhone and iPad controller
 
-[Mobile work item](https://github.com/terrytan95/fommi/issues/7) · [Real-device network gate](https://github.com/terrytan95/fommi/issues/4)
+[Mobile interface](https://github.com/terrytan95/fommi/issues/7) · [Network acceptance](https://github.com/terrytan95/fommi/issues/4)
 
-The universal SwiftUI target supports iOS 26 and iPadOS 26 or later. The compact layout uses tabs. Regular width uses a navigation split view. A narrow portrait session places picture controls below the fitted image. Landscape and larger layouts reserve a separate panel.
+The universal iOS 26 and iPadOS 26 target shares Swift transport, certificate handling, preferences, decoding and presentation state with Mac. Only macOS builds the host, permission checks and event posting. The controller never listens for incoming connections.
 
-## Run
+## Build and run
 
-1. Open `FommiMobile.xcodeproj` with Xcode 26.6 or a compatible newer version. Select the **FommiMobile** scheme.
-2. Select an iPhone or iPad simulator. Use Run. A physical device needs your own development team and signing setup.
-3. Continue to an empty library and add a manual endpoint. **Explore in Demo** or **Settings → Open Demo** creates an in-memory review library. For an isolated launch add `--demo` to the Run arguments.
-4. Tap the Mac mini card's Connect button. Try Picture, rotate, open Computers and use Return to session. Use the options menu to pause or revoke the sample. Disconnect clears the session. Exit Demo discards its temporary preferences.
+1. Use Xcode 26.6 or a compatible version with iOS 26 support. Open `FommiMobile.xcodeproj` and select **FommiMobile**.
+2. Choose a simulator. A physical device needs your development team, provisioning and an unlocked device. No distribution credentials are included.
+3. Start with an empty library. Choose **Scan QR code** for a two-minute invitation shown by Fommi on your computer. Alternatively add a LAN, Tailscale or routed address. Choose picture limits, connect, check both fingerprints and wait for local approval on the host. If iOS asks for local network access, grant or decline on the device.
+4. With control enabled, tap to click, hold for a right click, drag with one finger or scroll with two. The fitted surface excludes the surrounding bars. Use a hardware keyboard or the **Keyboard** panel to send committed Unicode text and specific shortcuts. Device-reserved shortcuts and IME composition remain hardware checks.
+5. Picture appears below the canvas in portrait or beside it in landscape. Returning to the computer list preserves a session. Inactivity releases held input. Moving to the background ends the real session. The temporary Demo remains separate and view-only.
 
-The controller never requests Mac host permissions or listens for incoming sessions. Its local data is device-specific. The Mac and mobile targets compile the same device, session, graphics and picture sources. They do not sync private data between devices. Touch forwarding, keyboard translation, real media, LAN and Tailscale are still pending.
+## Appearance and nicknames
 
-## Checks
+Choose **Settings → Appearance** to change the controller and in-app mark. The Home Screen uses its own icon setting. Open **Edit computer** to enter a private nickname. A scanned device appears in **All computers**. The recent list requires a successful session.
+
+## Verify
 
 ```sh
 xcodebuild -list -project FommiMobile.xcodeproj
@@ -22,6 +25,6 @@ xcrun simctl list devices available
 ./scripts/mobile-check.sh "$IPHONE_UDID" "$IPAD_UDID"
 ```
 
-The script first verifies the scheme and builds for the simulator. Pass identifiers for clean test simulators to run the controller flow and export screenshots. The tests tap through first use, the normal empty library, Demo, picture controls, rotation, returning to a session and disconnect. Test data stays on the selected simulator. Attachments are written under `.build/mobile`.
+The script builds once and runs the shared UI flow on the selected clean simulators. The checks cover first use, an empty library, invalid manual addresses, independent picture controls, Demo, rotation, return and disconnect. Results are under `.build/mobile`. The real host route, physical gestures, shortcuts, network authorization, Keychain behavior and power transitions need a device.
 
-The development Mac has Command Line Tools only. Its local xcodebuild -list exited 1. Project plist and scheme XML validation, target and file reference checks, Swift syntax parsing and shared Mac regression tests ran locally. Only a successful Xcode build and simulator run can verify the mobile targets. See the automatic checks on the mobile PR. Physical hardware and distribution signing remain unverified.
+The current Mac only has Command Line Tools. The earlier UI build's [simulator run](https://github.com/terrytan95/fommi/actions/runs/52560739191) predates live transport. Do not use it to accept this revision.

@@ -1,4 +1,52 @@
-# Native validation · 2026-12-29
+# 0.3.0 development checks · 2026-12-29
+
+These local results apply to the attended-session branch. [Hardware checklist](DEVICE-CHECKS.md) · [Eight combinations](ROADMAP.md). The earlier sections below document the original interface build.
+
+## Build 3
+
+- A clean Mac build and ad hoc signature verification passed. All 38 Swift checks passed with the Go peer enabled. Go race checks passed. Both Windows variants passed cross-compilation, vet, native test compilation and binary resource inspection. Native Windows execution remains a separate check.
+- Apple Vision decoded QR images produced by Core Image and the Windows Go package. The Apple controller redeemed each invitation against an ephemeral TLS peer on loopback. Tests cover expiry, private address limits, identity mismatch, replay against a new ticket, cancellation, repeat pairing, local nickname persistence and absence of an active session. Tests use memory-only certificate stores and generated images.
+- All 476 fixed picture combinations round-tripped with v1-compatible storage. Swift requested 120, 144 and 165 fps ceilings from the Go host. Go requested 144 from Swift. Both hosts returned synthetic images with the requested caps. These tests measure protocol behavior. Sustained display frame rates remain unknown.
+- A high-entropy 3840 × 2160 fixture formerly exceeded the frame budget. Both encoders now retry within the same bound and preserve the dimensions. Decoder limits remain in force.
+- Checked normal Mac welcome and Demo settings, home, canvas, picture controls and both panel states in native windows. A rendering regression caught transparent in-app marks even though the PNG files were present. Direct ImageIO decoding restored the selected 01 and 09 artwork. A test checks actual rendered colors and opacity.
+- The isolated development copy reported a missing login item. Registration remains a user action with a System Settings fallback. Local checks still needed include full Xcode, mobile camera, physical devices, high refresh performance, login registration, lock handling, Dock and Home Screen behavior, Windows UI and cross-network access. Startup is opt-in and does not unlock an operating system.
+
+## Earlier build 2 evidence
+
+Mac mini, Apple silicon, macOS 27.3.1 (26C91), Swift 6.4.2, standalone Command Line Tools, macOS 26.5 SDK, Go 1.27.5. The source archive was extracted into a separate directory with no prior build outputs. Shared dependency caches were retained.
+
+| Check | Exit | Observed result |
+| --- | --- | --- |
+| `./scripts/build-mac.sh` | 0 | Clean build of version 0.3.0, build 2. English and Simplified Chinese usage descriptions, privacy declarations, dependency notices, icon and ad hoc signature were present. |
+| `./scripts/build-mac.sh --optimized` | 0 | Stripped development metadata. The artifact scan found no absolute user-directory paths. Launched, opened Demo, displayed a sample canvas, disconnected and quit. |
+| `codesign --verify --deep --strict .build/app/Fommi.app` | 0 | Local signature verified. No distribution identity or notarization. |
+| `./scripts/interop.sh --all` | 0 | 31 Swift Testing cases passed. One launches the separate Go test peer in both directions. No system screen capture or event posting. |
+| `go test -race -shuffle=on` on the portable session package | 0 | Wire bounds, view-only, denial, fingerprint mismatch, granted input and explicit stop passed in three shuffled repetitions from the clean archive. |
+| `./scripts/build-windows.sh` | 0 | Built amd64 and arm64. Verified PE subsystem, architecture, cursor resource, asInvoker manifest and notices. Binaries from two different parent directories match byte for byte. |
+| `go vet ./...` and `go test -c` for Windows | 0 | Windows adapters checked and native test executables compiled for both architectures. Neither native test executable ran here. |
+| `python3 -B scripts/test_path_check.py` | 0 | Seven route evidence cases. Also checked real IPv4 and IPv6 loopback and the local Tailscale address without contacting another node. |
+| `swiftc -frontend -parse -target arm64-apple-ios26.0` | 0 | iOS and iPadOS source syntax only. The host reports a macOS sysroot. Project plist and scheme checked separately. |
+| `xcodebuild -list -project FommiMobile.xcodeproj` | 1 | No full Xcode, iPhoneOS SDK or simctl. This revision has no local iOS build. |
+| `actionlint v1.7.12` | 0 | Local workflow lint only. No remote workflow was dispatched. |
+
+Standalone CLT also reports missing optional Developer Frameworks and usr/lib search directories. No linker, launch or test failure resulted from those warnings.
+
+### Observed behavior
+
+- Launched the local Mac app in a separate native desktop. Inspected setup, the host-off state, independent picture controls, Demo home, the outgoing canvas and both popover states. The same popover returned to the quick list after Disconnect. Both popover captures used the in-window Demo anchor. No system grants were clicked. The Mac app exited normally.
+- Mutual TLS used fresh test identities and the actual transport. Swift → Go and Go → Swift each exchanged JPEG frames and Unicode text with a test input sink. A Swift loopback run achieved 14.35 decoded frames/s at a 15 fps cap on a generated 1280 × 720 image. This is one short development measurement. ScreenCaptureKit, GDI and a physical network were outside that measurement.
+- A stalled synthetic source invalidated pictures and required fresh consent. A held key was released at the host. A new read-only scope could not replay old input. Tests covered an input attempt from a view-only client, bidirectional sessions, address fallback, no-history failures, unchanged screen health and an old approval after cancellation.
+- An expired preview initially survived its media deadline. The regression failed before the preview began using the original evidence time. The repaired test also checks the 200 ms update boundary. An explicit Windows host stop initially looked like a lost socket. The fix passed 20 race-enabled repetitions. A compatibility test reproduced failure of the previous library reader on rate 15 and now verifies its Auto fallback and unmodified wire rate.
+- Building from an extracted archive inside another repository originally stamped the enclosing Git revision into the Windows files. Disabling automatic VCS stamping for the staging build resolved the mismatch on both architectures.
+- The offline [test page](validation/host-check.html) was checked in a real browser. Verified corner targets, static and moving frames, modifier and button release, Chinese input, right click, scroll and reset. Fixed overflow at 1280 × 720. The corner checks also passed at 1920 × 1080, 1024 × 600, 820 × 600 and 390 × 844. These checks validate the page itself.
+
+### Still required
+
+OS permission prompts, Keychain persistence with actual signatures, real display capture, host input delivery and revocation, protected apps, physical keyboards, Screen Recording and input settings drop targets, VoiceOver, full-screen Spaces, iPhone/iPad builds, Windows execution and DPAPI persistence, all three real network paths and every cell of the physical matrix. No real-device evidence is claimed.
+
+---
+
+# Historical 0.2 interface validation · 2026-12-29
 
 ## Mac build
 

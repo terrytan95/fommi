@@ -1,0 +1,47 @@
+# Physical device acceptance
+
+Test only computers you are authorized to share. Use a separate account, hide notifications and close private work before allowing a guest. Sharing covers the entire main display. A test page cannot prevent another app or notification from appearing.
+
+## Safe test target
+
+On the host open [host-check.html](validation/host-check.html) locally in a browser. Full screen is optional and user-directed. This page has no network dependencies, persistent storage or input history. It shows a moving marker and page refresh counter, four corner targets, current modifier and button state, right-click and wheel counts and a disposable text field. Enter only synthetic text. The page's counter measures page updates. Fommi's **Picture** panel measures received pictures.
+
+## Route evidence
+
+Use the existing network and already approved [Tailscale subnet router](https://tailscale.com/docs/features/subnet-routers). Fommi never logs into Tailscale or changes grants, firewall rules, routes or router settings. Enter manual host names or IP addresses. Bonjour discovery is unnecessary. A verified route does not authorize capture.
+
+| Route to test | Required observations |
+| --- | --- |
+| LAN | Two distinct devices on the intended LAN. Use the host's LAN address and verify the selected endpoint. |
+| Tailscale peer | The controller and host are existing peers. Use the host's Tailscale address. Use independent Tailscale connection evidence if reporting direct transport versus relay. |
+| Subnet router | The controller is outside the target LAN. Select its routed LAN address. Verify the chosen prefix, router and return path. The final authorized host must have no Tailscale client for this case. Verify its Fommi fingerprint, never the router's. |
+
+On Mac or Windows with Python 3.9+, run the following with the actual selected numeric address. Use `python` if appropriate on Windows.
+
+```sh
+python3 -B scripts/path_check.py "$HOST_IP"
+```
+
+The helper reads only local route and Tailscale status data. It sends no probe to the target. It checks whether the system-selected source or interface also has the local Tailscale address. A Tailscale peer needs an exact peer IP match. A routed prefix needs a non-default PrimaryRoutes match. An allowed route alone is insufficient. An unknown result is inconclusive. The helper never prints device names, IPs, tokens or peer lists. On iPhone or iPad use the existing network UI for route evidence.
+
+If DNS lookup fails, compare the numeric address. For a refused port, check the host role and whether requests are enabled. If a route is missing or access is denied, inspect the local connection and have an authorized administrator check policy. A timeout has multiple possible causes. Do not reset the saved fingerprint to fix a network error.
+
+## Checks for each combination
+
+1. Verify both OS versions, Fommi build and the network case. Start with listening off. Cancel a request, reject an unmatched fingerprint and decline a share. None may produce a first frame or advance history.
+2. Check both rows on both devices. Grant view only. Verify a changing counter, then pause the counter. The picture must stay live while new captures arrive. Confirm that no controller input reaches the test page.
+3. Disconnect. Reconnect with control. Confirm the previously pinned host and fresh consent. Check the first approved frame time, actual dimensions, observed FPS over at least 10 seconds and received updates in B09. Open and dismiss the popover repeatedly without starting another session.
+4. At 1280 × 720 and 1920 × 1080 bounds, try 15 and 30 fps separately. At the 2560 × 1440 bound, request 15 and reject 30. Verify rollback. Change host aspect ratio only on a test device if authorized. Check bounds and absence of stretching.
+5. Tap all four targets after resizing the viewport. Confirm local controls and bars never act on the host. Use right click and scrolling, send 你好 Fommi, test modifiers and shortcuts, and verify Esc and focus changes release held state.
+6. While a button or modifier is held on the test page, interrupt the test link using a user-approved method. Confirm host release, stale frame removal, no input replay and fresh consent on the single retry. Repeat with screen permission revoked by the user. Verify that a new display or new consent cannot show old pixels.
+7. On Mac test window close, reopen, minimize, full screen, another outgoing target and cancellation. Run both directions. Stop new admissions and attempt another request. The first guest must remain visible until explicitly stopped. Stopping one direction must preserve the other.
+8. Verify the permission guide on the installed OS. Do not infer permission from an illustration or a drop. Record actual system settings behavior, reduced motion, reduced transparency, VoiceOver, a long name and both supported languages.
+9. End all sessions. Confirm no held input, background listener, replay, screenshot, credential in preferences or unexpected saved setting. Verify restart and explicit unpairing. Report failures even if a later retry succeeds.
+
+## Evidence record
+
+Use device aliases and a test-run ID. Never include private desktop frames, live identifiers, full addresses, keys or entered text in Git.
+
+| Build / date | Controller OS | Host OS | Route and proof | Grant | First picture ms | Requested limits | Received size / measured fps | Pointer, IME and release | Reconnect and revocation | Outcome |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Pending | — | — | — | — | — | — | — | — | — | Unverified |
