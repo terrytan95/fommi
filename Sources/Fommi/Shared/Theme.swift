@@ -1,5 +1,6 @@
 import ImageIO
 import SwiftUI
+import Synchronization
 
 #if SWIFT_PACKAGE
 private let resources = Bundle.module
@@ -7,8 +8,66 @@ private let resources = Bundle.module
 private let resources = Bundle.main
 #endif
 
-func L(_ key: String.LocalizationValue) -> String {
-    String(localized: key, bundle: resources)
+enum AppLanguage: String, CaseIterable {
+    case system, simplified = "zh-Hans", traditional = "zh-Hant", english = "en"
+
+    var locale: Locale { self == .system ? .autoupdatingCurrent : Locale(identifier: rawValue) }
+
+    var title: String {
+        switch self {
+        case .system: L("Follow System")
+        case .simplified: "简体中文"
+        case .traditional: "繁體中文"
+        case .english: "English"
+        }
+    }
+
+    func text(_ key: String) -> String {
+        if self == .system { return resources.localizedString(forKey: key, value: nil, table: nil) }
+        return resources.localizedString(forKey: key, value: nil, table: nil,
+                                         localizations: [Locale.Language(identifier: rawValue)])
+    }
+}
+
+// Labels are also formatted outside SwiftUI. Track reads without replacing the
+// workspace, recreating a session, or changing the operating system's language.
+final class Translations: Observable, Sendable {
+    static let shared = Translations()
+    private let stored = Mutex(AppLanguage.system)
+    private let registrar = ObservationRegistrar()
+
+    var language: AppLanguage {
+        get {
+            registrar.access(self, keyPath: \.language)
+            return stored.withLock { $0 }
+        }
+        set {
+            guard language != newValue else { return }
+            registrar.withMutation(of: self, keyPath: \.language) {
+                stored.withLock { $0 = newValue }
+            }
+        }
+    }
+}
+
+func L(_ key: String) -> String {
+    Translations.shared.language.text(key)
+}
+
+struct LanguagePicker: View {
+    @Binding var selection: AppLanguage
+
+    var body: some View {
+        Picker(selection: $selection) {
+            ForEach(AppLanguage.allCases, id: \.self) { choice in
+                Text(verbatim: choice.title).tag(choice)
+            }
+        } label: {
+            Label(L("Language"), systemImage: "globe")
+        }
+        .pickerStyle(.menu)
+        .accessibilityIdentifier("settings.language")
+    }
 }
 
 extension AppearanceMode {

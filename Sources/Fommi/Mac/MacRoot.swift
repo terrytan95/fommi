@@ -59,6 +59,8 @@ struct MacRoot: View {
         } message: { target in
             Text(String(format: L("The current session will end before connecting to %@."), target.displayName))
         }
+        .environment(\.locale, model.language.locale)
+        .onChange(of: model.language) { _, _ in app.updateLanguage() }
         .task { await model.refreshPins() }
         .onChange(of: model.appearance, initial: true) { _, mode in app.applyAppearance(mode) }
         .onChange(of: model.section) { _, _ in model.session.blur() }

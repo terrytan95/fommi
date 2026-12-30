@@ -39,7 +39,7 @@ func (a *application) stopPairing() {
 	a.pairing.cancel()
 	a.pairing = nil
 	a.surface.Hwnd().InvalidateRect(nil, true)
-	a.pair.SetText(tr("Pair mobile", "配对移动设备"))
+	a.pair.SetText(tr("Pair mobile"))
 	a.detail.Hwnd().SetWindowText("")
 	a.refresh()
 }
@@ -56,19 +56,19 @@ func (a *application) togglePairing() {
 	id := a.db.Identity
 	invite, err := session.NewInvitation(id, name, localAddresses())
 	if err != nil {
-		a.detail.Hwnd().SetWindowText(tr("Join a local network or Tailscale and try again.", "请接入局域网或 Tailscale 后重试。"))
+		a.detail.Hwnd().SetWindowText(tr("Join a local network or Tailscale and try again."))
 		return
 	}
 	listener, err := net.Listen("tcp", ":"+session.PairingPort)
 	if err != nil {
-		a.detail.Hwnd().SetWindowText(tr("Cannot start pairing on TCP 49272.", "无法在 TCP 49272 端口启动配对。"))
+		a.detail.Hwnd().SetWindowText(tr("Cannot start pairing on TCP 49272."))
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	active := &pairingView{qr: makeBitmap(invite.Image), cancel: cancel}
 	a.pairing = active
-	a.pair.SetText(tr("Close code", "关闭配对码"))
-	a.detail.Hwnd().SetWindowText(tr("Scan in Fommi within 2 minutes. Single use. No screen access.", "请在两分钟内用 Fommi 扫码。仅限一次，不授予屏幕访问权限。"))
+	a.pair.SetText(tr("Close code"))
+	a.detail.Hwnd().SetWindowText(tr("Scan in Fommi within 2 min. No screen access."))
 	a.surface.Hwnd().InvalidateRect(nil, true)
 	a.refresh()
 	a.workers.Add(1)
@@ -80,9 +80,9 @@ func (a *application) togglePairing() {
 				return
 			}
 			a.stopPairing()
-			message := tr("Code used. Check the mobile device.", "配对码已使用，请在移动设备上查看结果。")
+			message := tr("Code used. Check the mobile device.")
 			if err != nil {
-				message = tr("Pairing ended. Show a new code.", "配对已结束，请重新生成配对码。")
+				message = tr("Pairing ended. Show a new code.")
 			}
 			a.detail.Hwnd().SetWindowText(message)
 		})

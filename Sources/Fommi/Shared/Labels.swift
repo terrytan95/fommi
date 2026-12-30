@@ -164,6 +164,7 @@ extension Workspace {
         if session.target == computer.id && session.established { return session.phase.title }
         guard let date = computer.lastUsed else { return L("Never") }
         let formatter = RelativeDateTimeFormatter()
+        formatter.locale = language.locale
         formatter.dateTimeStyle = .named
         formatter.unitsStyle = .short
         return formatter.localizedString(for: date, relativeTo: .now)

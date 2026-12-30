@@ -16,6 +16,7 @@
 - Recent history stores one success date per record. Manual records have no trust or route proof. A user may store multiple candidates in one record. Never infer that two devices sharing an address are the same.
 - The toolbar edits defaults. A device can inherit or override them. A session change is temporary until **Save for this computer**. Both selectors derive their options from the same advertised pairs. Before connecting, the offered limits come from the local codec profile. Live settings require the remote offer and an actual decoded frame.
 - The mock desktops and nominal rates are illustrations. Numeric Demo resolutions change the actual dimensions of the in-memory image. A rate is a target or negotiated cap. Without telemetry there is no measured rate.
+- Apple settings persist language and appearance separately from the device library. Switching changes the labels, menu and in-app artwork without remounting an active session. Demo changes stay in memory.
 - The app uses system fonts and symbols, semantic backgrounds, mint accents and native glass on controls. Under reduced transparency, controls use solid surfaces. Under reduced motion, nonessential transitions stop. Long names truncate visually and retain accessible names and help text.
 - Setup completion never enables listening. The user can start the host after screen preflight and approve each incoming request. Incoming identity and Stop control remain visible while browsing, viewing a session or opening the panel.
 

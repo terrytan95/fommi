@@ -58,7 +58,6 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
         }
         popover.behavior = .transient
         popover.delegate = self
-        installMenu()
         let center = NSWorkspace.shared.notificationCenter
         for event in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
                       NSWorkspace.sessionDidResignActiveNotification] {
@@ -81,10 +80,16 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
         }
     }
 
-    private func mount() {
+    func updateLanguage() {
+        Translations.shared.language = model.language
+        installMenu()
         window.title = model.demo ? "Fommi · " + L("Demo") : "Fommi"
         item.button?.toolTip = window.title
         demoItem.title = model.demo ? L("Exit Demo") : L("Open Demo")
+    }
+
+    private func mount() {
+        updateLanguage()
         let view = NSHostingView(rootView: MacRoot(model: model, app: self))
         view.sizingOptions = []
         window.contentView = view
@@ -142,7 +147,7 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
             model = standard
         } else {
             guard !model.needsQuitConfirmation, !model.host.accepting, !model.startingHost else { return }
-            model = Workspace(demoAt: .now, appearance: model.appearance)
+            model = Workspace(demoAt: .now, appearance: model.appearance, language: model.language)
         }
         dismissPopover()
         mount()
@@ -187,7 +192,8 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
 
     private func presentPanel(in view: NSView, anchor: NSRect, edge: NSRectEdge) {
         previewFromWindow = view === window.contentView
-        let host = NSHostingController(rootView: QuickPanel(model: model, app: self))
+        let host = NSHostingController(rootView: QuickPanel(model: model, app: self)
+            .environment(\.locale, model.language.locale))
         host.sizingOptions = [.preferredContentSize]
         popover.contentViewController = host
         popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion

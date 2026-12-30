@@ -17,6 +17,10 @@ enum Panel: Identifiable, Hashable {
 final class Workspace {
     static let storageKey = "Fommi.library.v1"
     private static let appearanceKey = "Fommi.appearance"
+    private static let languageKey = "Fommi.language"
+    var language: AppLanguage {
+        didSet { storage?.set(language.rawValue, forKey: Self.languageKey) }
+    }
     private let storage: UserDefaults?
     var appearance: AppearanceMode {
         didSet { storage?.set(appearance.rawValue, forKey: Self.appearanceKey) }
@@ -73,6 +77,7 @@ final class Workspace {
     init(storage: UserDefaults = .standard) {
         demo = false
         self.storage = storage
+        language = storage.string(forKey: Self.languageKey).flatMap(AppLanguage.init(rawValue:)) ?? .system
         appearance = storage.string(forKey: Self.appearanceKey).flatMap(AppearanceMode.init(rawValue:)) ?? .system
         session = Session(demo: false)
         let decoder = JSONDecoder()
@@ -88,9 +93,10 @@ final class Workspace {
     }
 
     // This initializer has no persistent store, even when entered from a normal launch.
-    init(demoAt date: Date, appearance: AppearanceMode = .system) {
+    init(demoAt date: Date, appearance: AppearanceMode = .system, language: AppLanguage = .system) {
         demo = true
         self.appearance = appearance
+        self.language = language
         storage = nil
         session = Session(demo: true)
         var sample = Library()

@@ -14,7 +14,7 @@ The universal iOS 26 and iPadOS 26 target shares Swift transport, certificate ha
 
 ## Appearance and nicknames
 
-Choose **Settings → Appearance** to change the controller and in-app mark. The Home Screen uses its own icon setting. Open **Edit computer** to enter a private nickname. A scanned device appears in **All computers**. The recent list requires a successful session.
+Choose **Settings → Language** to use English, 简体中文, 繁體中文 or the system language. Choose **Settings → Appearance** to change the controller and in-app mark. The Home Screen uses its own icon setting. Open **Edit computer** to enter a private nickname. A scanned device appears in **All computers**. The recent list requires a successful session.
 
 ## Verify
 

@@ -87,7 +87,9 @@ func TestNativeWindow(t *testing.T) {
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	a := &application{db: &vault{}, tasks: make(chan func(), 8), done: make(chan struct{}), index: -1, current: session.Auto()}
+	a := &application{db: &vault{path: filepath.Join(t.TempDir(), "test.bin")}, tasks: make(chan func(), 8), done: make(chan struct{}), index: -1, current: session.Auto()}
+	savedLanguage := language
+	defer func() { language = savedLanguage }()
 	a.build()
 	ran := false
 	a.window.On().WmShowWindow(func(p ui.WmShowWindow) {
@@ -107,6 +109,14 @@ func TestNativeWindow(t *testing.T) {
 			a.changePicture()
 			if a.current != (session.Picture{Resolution: "3840x2160", Rate: 165}) {
 				t.Error("changing resolution lost the frame rate", a.current)
+			}
+			a.name.SetText("USB Mac")
+			a.nickname.SetText("Studio")
+			a.languages.SelectIndex(2)
+			a.changeLanguage()
+			if a.db.Language != "zh-Hant" || a.name.Text() != "USB Mac" || a.nickname.Text() != "Studio" ||
+				a.rate.CurrentText() != "165 影格/秒" || a.current.Resolution != "3840x2160" {
+				t.Error("language change lost the open form, settings or selection")
 			}
 			a.image = &bitmap{w: 1920, h: 1080}
 			rect := a.fitted()

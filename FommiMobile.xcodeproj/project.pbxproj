@@ -107,7 +107,7 @@
             buildConfigurationList = 300000000000000000000001;
             developmentRegion = en;
             hasScannedForEncodings = 0;
-            knownRegions = (en, "zh-Hans", Base);
+            knownRegions = (en, "zh-Hans", "zh-Hant", Base);
             mainGroup = 100000000000000000000002;
             minimizedProjectReferenceProxies = 1;
             packageReferences = (500000000000000000000001);

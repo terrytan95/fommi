@@ -31,6 +31,8 @@ struct ControllerRoot: View {
         }
         .background(Mist())
         .id(ObjectIdentifier(model))
+        .environment(\.locale, model.language.locale)
+        .onChange(of: model.language, initial: true) { _, language in Translations.shared.language = language }
         .preferredColorScheme(model.appearance.scheme)
         .tint(scheme == .dark ? Color.mintLeaf : .pine)
         .sheet(item: $workspace.panel) { panel in
@@ -159,7 +161,7 @@ struct ControllerRoot: View {
 
     private func switchMode() {
         model.shutdown()
-        model = model.demo ? Workspace() : Workspace(demoAt: .now, appearance: model.appearance)
+        model = model.demo ? Workspace() : Workspace(demoAt: .now, appearance: model.appearance, language: model.language)
     }
 }
 
@@ -210,6 +212,7 @@ private struct ControllerSettings: View {
             }
             Section {
                 AppearancePicker(selection: $model.appearance)
+                LanguagePicker(selection: $model.language)
                 Button(L("Default picture settings")) { model.panel = .picture(nil) }
                 Button(L("Clear recent connections…")) { clearing = true }
                     .disabled(model.library.recent.isEmpty)

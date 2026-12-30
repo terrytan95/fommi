@@ -43,25 +43,24 @@ func (a *application) refresh() {
 	a.send.Hwnd().EnableWindow(active && a.outgoing.control)
 	a.text.Hwnd().EnableWindow(active && a.outgoing.control)
 	if active {
-		a.connect.SetText(tr("Disconnect", "断开"))
+		a.connect.SetText(tr("Disconnect"))
 	} else {
-		a.connect.SetText(tr("Connect", "连接"))
+		a.connect.SetText(tr("Connect"))
 	}
 	if a.listener != nil {
-		a.share.SetText(tr("No new requests", "停止接收新连接"))
+		a.share.SetText(tr("No new requests"))
 	} else {
-		a.share.SetText(tr("Allow requests", "允许新连接"))
+		a.share.SetText(tr("Allow requests"))
 	}
 	a.review.Hwnd().EnableWindow(a.inbound != nil && a.inbound.decision != nil)
 	a.stop.Hwnd().EnableWindow(a.inbound != nil)
 	if a.inbound == nil {
 		if !a.sessionWatch {
-			a.hostStatus.Hwnd().SetWindowText(tr("Sharing disabled. Windows session notifications unavailable.",
-				"无法接收 Windows 会话通知，已禁用本机共享。"))
+			a.hostStatus.Hwnd().SetWindowText(tr("Sharing disabled. Windows session notifications unavailable."))
 		} else if a.listener != nil {
-			a.hostStatus.Hwnd().SetWindowText(tr("Waiting for a request · TCP 49271", "等待接入请求 · TCP 49271"))
+			a.hostStatus.Hwnd().SetWindowText(tr("Waiting for a request · TCP 49271"))
 		} else {
-			a.hostStatus.Hwnd().SetWindowText(tr("Sharing off · TCP 49271", "未开启共享 · TCP 49271"))
+			a.hostStatus.Hwnd().SetWindowText(tr("Sharing off · TCP 49271"))
 		}
 	}
 }
@@ -92,7 +91,7 @@ func (a *application) connectComputer(retry bool) {
 	controller := &session.Controller{}
 	attempt := &outgoing{cancel: cancel, peer: controller, retry: retry}
 	a.outgoing = attempt
-	a.status.Hwnd().SetWindowText(tr("Connecting…", "正在连接…"))
+	a.status.Hwnd().SetWindowText(tr("Connecting…"))
 	a.refresh()
 	controller.SetPicture(a.current)
 	controller.Approve = func(prompt context.Context, c session.Comparison, addr string) bool {
@@ -102,9 +101,9 @@ func (a *application) connectComputer(retry bool) {
 				return
 			}
 			attempt.address = addr
-			accepted = a.ask(tr("Check both devices", "核对双方设备"), comparisonText(c))
+			accepted = a.ask(tr("Check both devices"), comparisonText(c))
 			if accepted && a.outgoing == attempt {
-				a.status.Hwnd().SetWindowText(tr("Waiting for the host…", "等待被控端批准…"))
+				a.status.Hwnd().SetWindowText(tr("Waiting for the host…"))
 			}
 		})
 		return ok && accepted
@@ -159,16 +158,15 @@ func (a *application) connectComputer(retry bool) {
 			a.image = converted
 			a.received = time.Now()
 			a.surface.Hwnd().InvalidateRect(nil, false)
-			access := tr("View only", "仅查看")
+			access := tr("View only")
 			if frame.Control {
-				access = tr("Control allowed", "允许操控")
+				access = tr("Control allowed")
 			}
-			measured := tr("Measuring…", "测量中…")
+			measured := tr("Measuring…")
 			if frame.FPS > 0 {
-				measured = fmt.Sprintf("%.1f fps", frame.FPS)
+				measured = fmt.Sprintf(tr("%.1f fps"), frame.FPS)
 			}
-			message := fmt.Sprintf(tr("%s   ·   %s   ·   %d × %d   ·   Limit %d fps   ·   %s",
-				"%s   ·   %s   ·   %d × %d   ·   上限 %d 帧/秒   ·   %s"),
+			message := fmt.Sprintf(tr("%s   ·   %s   ·   %d × %d   ·   Limit %d fps   ·   %s"),
 				access, attempt.address, converted.w, converted.h, frame.Applied.Rate, measured)
 			a.status.Hwnd().SetWindowText(message)
 		})
@@ -183,7 +181,7 @@ func (a *application) connectComputer(retry bool) {
 			}
 			a.disconnect()
 			if attempt.retry && attempt.connected && errors.Is(result, session.ErrLost) {
-				a.status.Hwnd().SetWindowText(tr("Reconnecting · approval required", "正在重连，需重新批准"))
+				a.status.Hwnd().SetWindowText(tr("Reconnecting · approval required"))
 				a.connectComputer(false)
 				return
 			}
@@ -207,7 +205,7 @@ func (a *application) disconnect() {
 		a.outgoing = nil
 	}
 	a.text.SetText("")
-	a.status.Hwnd().SetWindowText(tr("Disconnected", "已断开"))
+	a.status.Hwnd().SetWindowText(tr("Disconnected"))
 	a.refresh()
 }
 
@@ -224,13 +222,12 @@ func (a *application) toggleHost() {
 		a.refresh()
 		return
 	}
-	if !a.ask("Fommi", tr("Listen on TCP 49271 for attended sharing? You must verify and approve each request. Stopping new requests keeps the current guest connected.",
-		"在 TCP 49271 端口接收共享请求？每次都需要你核对并批准。停止接收新请求后，现有访客仍保持连接。")) {
+	if !a.ask("Fommi", tr("Listen on TCP 49271 for attended sharing? You must verify and approve each request. Stopping new requests keeps the current guest connected.")) {
 		return
 	}
 	listener, err := net.Listen("tcp", ":"+session.Port)
 	if err != nil {
-		a.hostStatus.Hwnd().SetWindowText(tr("Cannot listen on port 49271.", "无法监听端口 49271。"))
+		a.hostStatus.Hwnd().SetWindowText(tr("Cannot listen on port 49271."))
 		return
 	}
 	a.listener = listener
@@ -266,7 +263,7 @@ func (a *application) handleGuest(socket net.Conn) {
 	ctx, cancel := context.WithCancel(context.Background())
 	guest := &incoming{cancel: cancel}
 	a.inbound = guest
-	a.hostStatus.Hwnd().SetWindowText(tr("Checking device…", "正在核对设备…"))
+	a.hostStatus.Hwnd().SetWindowText(tr("Checking device…"))
 	a.refresh()
 	identity := a.db.Identity
 	a.workers.Add(1)
@@ -282,7 +279,7 @@ func (a *application) handleGuest(socket net.Conn) {
 				guest.request = request
 				guest.compare = c
 				guest.decision = answer
-				a.hostStatus.Hwnd().SetWindowText(tr("Sharing request · Verify both devices to continue", "共享请求 · 请先核对双方设备"))
+				a.hostStatus.Hwnd().SetWindowText(tr("Sharing request · Verify both devices to continue"))
 				a.refresh()
 			}) {
 				return session.Decline
@@ -313,10 +310,8 @@ func (a *application) reviewIncoming() {
 		return
 	}
 	grant := session.Decline
-	if a.ask(tr("Check the controller", "核对控制端"), comparisonText(guest.compare)) {
-		response, err := a.hwnd.MessageBox(tr(
-			"The guest will see the entire primary display.\n\nYes: allow keyboard and pointer control\nNo: view only\nCancel: decline sharing",
-			"对方将看到整个主显示器。\n\n是  允许键盘和指针操控\n否  仅查看\n取消  拒绝共享"), "Fommi", co.MB_YESNOCANCEL|co.MB_DEFBUTTON3|co.MB_ICONQUESTION)
+	if a.ask(tr("Check the controller"), comparisonText(guest.compare)) {
+		response, err := a.hwnd.MessageBox(tr("The guest will see the entire primary display.\n\nYes: allow keyboard and pointer control\nNo: view only\nCancel: decline sharing"), "Fommi", co.MB_YESNOCANCEL|co.MB_DEFBUTTON3|co.MB_ICONQUESTION)
 		if err == nil && response == co.ID_YES {
 			grant = session.Control
 		}
@@ -329,9 +324,9 @@ func (a *application) reviewIncoming() {
 	}
 	guest.approved = grant != session.Decline
 	if guest.approved {
-		state := tr("Viewing approved", "已允许查看")
+		state := tr("Viewing approved")
 		if grant == session.Control {
-			state = tr("Control approved", "已允许操控")
+			state = tr("Control approved")
 		}
 		a.hostStatus.Hwnd().SetWindowText(state + "   ·   " + guest.compare.Controller.String()[:14])
 	}
@@ -344,7 +339,7 @@ func (a *application) stopGuest() {
 	if a.inbound != nil {
 		a.review.Hwnd().EnableWindow(false)
 		a.inbound.cancel()
-		a.hostStatus.Hwnd().SetWindowText(tr("Ending session…", "正在结束会话…"))
+		a.hostStatus.Hwnd().SetWindowText(tr("Ending session…"))
 	}
 }
 func (a *application) stopAll() {

@@ -12,11 +12,14 @@ import Testing
         return try #require(list as? [String: String])
     }
     let english = try strings("en"), chinese = try strings("zh-Hans")
-    #expect(english.keys == chinese.keys)
-    for (key, translated) in chinese {
-        let placeholders = /%(?:\.\d+)?[df@]/
-        #expect(!translated.isEmpty)
-        #expect(key.matches(of: placeholders).map(\.output) == translated.matches(of: placeholders).map(\.output))
+    let traditional = try strings("zh-Hant")
+    #expect(english.keys == chinese.keys && chinese.keys == traditional.keys)
+    for strings in [chinese, traditional] {
+        for (key, translated) in strings {
+            let placeholders = /%(?:\.\d+)?[df@]/
+            #expect(!translated.isEmpty)
+            #expect(key.matches(of: placeholders).map(\.output) == translated.matches(of: placeholders).map(\.output))
+        }
     }
     let mobile = root.deletingLastPathComponent().deletingLastPathComponent().appending(path: "Mobile")
     for folder in [root, mobile] {
@@ -77,4 +80,27 @@ import Testing
     model.library.roles.host = false
     #expect(!model.steps.contains(.permission(.screen)))
     #expect(!model.steps.contains(.permission(.input)))
+}
+
+@MainActor @Test func languageSelectionUsesRealResourcesAndKeepsDemoTemporary() throws {
+    let suite = "dev.terrytan.Fommi.tests." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let model = Workspace(storage: defaults)
+    #expect(model.language == .system)
+    #expect(AppLanguage.english.text("Settings") == "Settings")
+    #expect(AppLanguage.simplified.text("Settings") == "设置")
+    #expect(AppLanguage.traditional.text("Settings") == "設定")
+    #expect(AppLanguage.traditional.text("Resolution") == "解析度")
+    #expect(AppLanguage.traditional.text("Scan QR code") == "掃描 QR 碼")
+    model.language = .traditional
+    let demo = Workspace(demoAt: .now, language: model.language)
+    demo.connect(demo.library.favorites[0])
+    let key = try #require(demo.session.key)
+    demo.language = .english
+    #expect(demo.session.key == key && demo.session.established)
+    #expect(Workspace(storage: defaults).language == .traditional)
+    #expect(defaults.data(forKey: Workspace.storageKey) == nil)
+    model.language = .system
+    #expect(Workspace(storage: defaults).language == .system)
 }

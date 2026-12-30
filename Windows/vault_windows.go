@@ -30,6 +30,7 @@ func (c computer) displayName() string {
 }
 
 type vault struct {
+	Language  string `json:",omitempty"`
 	Identity  session.Identity
 	Computers []computer
 	path      string

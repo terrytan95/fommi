@@ -66,8 +66,8 @@ func (a *application) loginPreference(change *bool) {
 	enabled, err := loginEntry(change)
 	a.login.SetCheck(enabled)
 	if err != nil {
-		a.detail.Hwnd().SetWindowText(tr("Cannot change this login item. Check Startup Apps.", "无法管理此登录项，请检查系统启动应用。"))
+		a.detail.Hwnd().SetWindowText(tr("Cannot change this login item. Check Startup Apps."))
 	} else if change != nil {
-		a.detail.Hwnd().SetWindowText(tr("Windows manages startup at sign-in. Sharing stays off.", "Windows 管理登录时启动。共享仍默认关闭。"))
+		a.detail.Hwnd().SetWindowText(tr("Windows manages startup at sign-in. Sharing stays off."))
 	}
 }

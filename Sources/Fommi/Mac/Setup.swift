@@ -226,6 +226,7 @@ struct MacSettings: View {
             VStack(alignment: .leading, spacing: 19) {
                 Text(L("Settings")).font(.system(size: 32, weight: .bold, design: .rounded))
                 AppearancePicker(selection: $model.appearance)
+                LanguagePicker(selection: $model.language).controlSize(.large)
                 if !model.demo {
                     LoginItem()
                     Button { model.panel = .pairingCode } label: {
