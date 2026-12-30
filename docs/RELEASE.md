@@ -1,6 +1,6 @@
 # Development build and release gates
 
-Fommi is an internal development build. The display version is defined in [Version.xcconfig](../Version.xcconfig). Starting with 0.0.3, advance only the third number for each new version. Run `./scripts/version.sh bump` once to move from 0.0.3 to 0.0.4, then to 0.0.5 for the following version. Rebuilding the same version leaves it unchanged. Apple build numbers, invitation formats and network protocol identifiers are independent.
+Fommi is an internal development build. The display version is defined in [Version.xcconfig](../Version.xcconfig). Advance only the third number for each new version. For example, running `./scripts/version.sh bump` once at 0.0.10 produces 0.0.11. Rebuilding the same version leaves it unchanged. Apple build numbers, invitation formats and network protocol identifiers are independent.
 
 Both Apple targets use the same display version. Windows embeds matching product and file version text in the executable. The numeric Windows resource uses a trailing zero. Packaging does not publish or install an app.
 
