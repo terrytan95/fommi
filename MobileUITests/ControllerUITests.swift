@@ -317,6 +317,25 @@ final class ControllerUITests: XCTestCase {
             XCTAssertTrue(target.isHittable, "Unreachable \(id)")
             target.tap()
         }
+        func checkButtons(_ ids: [String]) {
+            let bounds = app.windows.firstMatch.frame
+            var previous: CGRect?
+            for id in ids {
+                let button = app.buttons["session." + id].firstMatch
+                XCTAssertTrue(button.waitForExistence(timeout: 4) && button.isHittable, id)
+                let frame = button.frame
+                // XCTest can report a 44 pt edge as 43.999999999999986.
+                let epsilon: CGFloat = 0.001
+                XCTAssertGreaterThanOrEqual(frame.width, 44 - epsilon, id)
+                XCTAssertGreaterThanOrEqual(frame.height, 44 - epsilon, id)
+                XCTAssertTrue(bounds.insetBy(dx: -1, dy: -1).contains(frame), id)
+                if let prior = previous {
+                    XCTAssertGreaterThanOrEqual(frame.minX - prior.maxX, 8 - epsilon, id)
+                }
+                previous = frame
+            }
+        }
+        let regular = ["fullscreen", "computers", "picture", "controls", "options", "disconnect"]
         func checkScreen(_ name: String) {
             let canvas = app.descendants(matching: .any)["session.fullscreen.canvas"].firstMatch
             XCTAssertTrue(canvas.waitForExistence(timeout: 8))
@@ -339,6 +358,8 @@ final class ControllerUITests: XCTestCase {
         XCTAssertTrue(detail.waitForExistence(timeout: 4))
         detail.tap()
         XCTAssertTrue(preset.waitForExistence(timeout: 4))
+        checkButtons(regular)
+        XCTAssertTrue(app.buttons["session.picture"].firstMatch.isSelected)
         let normal = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         normal.name = "10-Session-Tools"
         normal.lifetime = .keepAlways
@@ -347,6 +368,7 @@ final class ControllerUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["session.picture.heading"].exists)
         let overview = app.descendants(matching: .any)["session.overview"].firstMatch
         XCTAssertTrue(overview.waitForExistence(timeout: 6))
+        checkButtons(["exitFullscreen", "fit", "fullscreen.more", "toolbar"])
         checkScreen("11-Fullscreen-Portrait")
         let originalPosition = try XCTUnwrap(overview.value as? String)
         overview.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
@@ -359,6 +381,7 @@ final class ControllerUITests: XCTestCase {
         tap("session.fill")
         device.orientation = .landscapeLeft
         XCTAssertTrue(app.buttons["session.exitFullscreen"].waitForExistence(timeout: 8))
+        checkButtons(["exitFullscreen", "fit", "fullscreen.more", "toolbar"])
         checkScreen("12-Fullscreen-Landscape")
         tap("session.fit")
         checkScreen("13-Fullscreen-Fit")
@@ -371,6 +394,11 @@ final class ControllerUITests: XCTestCase {
         tap("Close picture settings")
         tap("session.exitFullscreen")
         XCTAssertTrue(app.staticTexts["session.landscape"].waitForExistence(timeout: 8))
+        checkButtons(regular)
+        let landscape = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        landscape.name = "14-Session-Landscape"
+        landscape.lifetime = .keepAlways
+        add(landscape)
         tap("session.disconnect")
         XCTAssertTrue(app.buttons["library.add"].firstMatch.waitForExistence(timeout: 8))
     }

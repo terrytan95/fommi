@@ -4,36 +4,42 @@ struct MacSession: View {
     @Environment(\.fommiTheme) private var theme
     let model: Workspace
     let app: FommiApp
-    @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.accessibilityReduceMotion) private var noMotion
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 15) {
-                Button { model.navigate(.all) } label: { Label(L("Computers"), systemImage: "desktopcomputer") }
+            HStack(spacing: 12) {
+                Button { model.navigate(.all) } label: {
+                    Label(L("Computers"), systemImage: "desktopcomputer").sessionTool(titled: true)
+                }
                 Button {
                     model.drawerOpen.toggle()
                     model.session.blur()
-                } label: { Image(systemName: "sidebar.left") }.accessibilityLabel(L("Toggle computer list"))
-                Divider().frame(height: 20)
+                } label: {
+                    Image(systemName: "sidebar.left").sessionTool(selected: model.drawerOpen)
+                }
+                .accessibilityLabel(L("Toggle computer list")).help(L("Toggle computer list"))
+                .accessibilityAddTraits(model.drawerOpen ? .isSelected : [])
                 Button {
                     model.pictureOpen.toggle()
                     model.session.blur()
                 } label: {
-                    Label(L("Picture"), systemImage: "display.2")
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(theme.soft.opacity(model.pictureOpen ? 0.29 : 0), in: .capsule)
+                    Label(L("Picture"), systemImage: "slider.horizontal.3")
+                        .sessionTool(titled: true, selected: model.pictureOpen)
+                }.accessibilityAddTraits(model.pictureOpen ? .isSelected : [])
+                Button { model.panel = .keyboard } label: {
+                    Label(L("Keyboard"), systemImage: "keyboard").sessionTool(titled: true)
                 }
-                Button { model.panel = .keyboard } label: { Label(L("Keyboard"), systemImage: "keyboard") }
-                Button { app.fullScreen() } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
-                    .accessibilityLabel(L("Full screen")).help(L("Full screen"))
-                Divider().frame(height: 20)
+                Button { app.fullScreen() } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right").sessionTool()
+                }.accessibilityLabel(L("Full screen")).help(L("Full screen"))
                 Button(role: .destructive) { model.disconnect() } label: {
                     Label(L("Disconnect"), systemImage: "rectangle.portrait.and.arrow.right")
-                }.foregroundStyle(.red)
+                        .sessionTool(titled: true, destructive: true)
+                }
             }
             .font(.system(size: 14, weight: .medium)).buttonStyle(.plain)
-            .padding(.horizontal, 21).frame(height: 44).controlGlass(solid, radius: 24).padding(.vertical, 14)
+            .padding(.horizontal, 16).padding(.vertical, 14)
             HStack(spacing: 0) {
                 if model.drawerOpen {
                     ScrollView {

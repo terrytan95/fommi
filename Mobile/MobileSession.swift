@@ -52,7 +52,6 @@ private struct PictureOverview: View {
 struct MobileSession: View {
     @Environment(\.fommiTheme) private var theme
     let model: Workspace
-    @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
     @State private var hardwareKeyboard = GCKeyboard.coalesced != nil
@@ -141,11 +140,11 @@ struct MobileSession: View {
     }
 
     private var floatingTools: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 9) {
             if !collapsed {
                 Button { setFullScreen(false) } label: {
                     Label(L("Exit full screen"), systemImage: "arrow.down.right.and.arrow.up.left")
-                        .frame(width: 44, height: 44)
+                        .sessionTool(floating: true)
                 }.accessibilityIdentifier("session.exitFullscreen")
                 Button {
                     model.session.blur()
@@ -153,12 +152,12 @@ struct MobileSession: View {
                     fill.toggle()
                 } label: {
                     Label(fill ? L("Fit picture") : L("Fill screen"), systemImage: fill ? "aspectratio" : "arrow.up.left.and.arrow.down.right")
-                        .frame(width: 44, height: 44)
+                        .sessionTool(floating: true)
                 }
                 .accessibilityIdentifier(fill ? "session.fit" : "session.fill")
                 .accessibilityHint(fill ? L("Drag the overview to see the edges.") : "")
                 if model.session.canControl {
-                    keyboardButton
+                    keyboardButton(floating: true)
                 }
                 Menu {
                     Button { model.session.blur(); model.pictureOpen = true } label: {
@@ -187,14 +186,14 @@ struct MobileSession: View {
                         Label(L("Disconnect"), systemImage: "rectangle.portrait.and.arrow.right")
                     }
                 } label: {
-                    Label(L("More actions"), systemImage: "ellipsis").frame(width: 44, height: 44)
+                    Label(L("More actions"), systemImage: "ellipsis").sessionTool(floating: true)
                 }
                 .accessibilityIdentifier("session.fullscreen.more")
             }
             Button { collapsed.toggle() } label: {
                 Label(collapsed ? L("Show toolbar") : L("Hide toolbar"),
                       systemImage: collapsed ? "chevron.left" : "chevron.right")
-                    .frame(width: 44, height: 44)
+                    .sessionTool(floating: true)
             }.accessibilityIdentifier("session.toolbar")
         }
         .font(.system(size: 17, weight: .semibold))
@@ -202,14 +201,12 @@ struct MobileSession: View {
         .buttonStyle(.plain)
         .foregroundStyle(.white)
         .tint(.white)
-        .background(.black.opacity(solid ? 1 : 0.78), in: .capsule)
-        .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 1).allowsHitTesting(false))
-        .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
     }
 
-    private var keyboardButton: some View {
+    private func keyboardButton(floating: Bool) -> some View {
         Button { model.session.blur(); model.panel = .keyboard } label: {
-            Label(L("Keyboard"), systemImage: "keyboard").frame(width: 44, height: 44)
+            Label(L("Keyboard"), systemImage: "keyboard").labelStyle(.iconOnly)
+                .sessionTool(floating: floating)
         }.accessibilityIdentifier("session.keyboard")
     }
 
@@ -218,21 +215,14 @@ struct MobileSession: View {
             let portrait = proxy.size.height > proxy.size.width
             VStack(spacing: 0) {
                 if !portrait && proxy.size.height < 485 {
-                    HStack {
+                    HStack(spacing: 12) {
                         identity(portrait: portrait)
-                        ViewThatFits(in: .horizontal) {
-                            actions.labelStyle(.iconOnly).fixedSize(horizontal: true, vertical: false)
-                            ScrollView(.horizontal, showsIndicators: false) { actions.labelStyle(.iconOnly) }
-                        }.layoutPriority(1)
-                    }.padding(.horizontal, 10)
+                        actionRow(compact: true).layoutPriority(1)
+                    }.padding(.horizontal, 12).padding(.vertical, 6)
                 } else {
                     identity(portrait: portrait).padding(.horizontal, 16).padding(.vertical, 8)
-                    ViewThatFits(in: .horizontal) {
-                        actions.fixedSize(horizontal: true, vertical: false)
-                        actions.labelStyle(.iconOnly).fixedSize(horizontal: true, vertical: false)
-                        ScrollView(.horizontal, showsIndicators: false) { actions.labelStyle(.iconOnly) }
-                    }
-                    .padding(.horizontal, 15).controlGlass(solid, radius: 24).padding(.bottom, 12)
+                    actionRow(compact: false)
+                        .padding(.horizontal, 8).padding(.bottom, 14)
                 }
                 if external {
                     externalPad
@@ -299,34 +289,54 @@ struct MobileSession: View {
         }
     }
 
-    private var actions: some View {
-        HStack(spacing: 3) {
+    private func actionRow(compact: Bool) -> some View {
+        ViewThatFits(in: .horizontal) {
+            if !compact {
+                HStack(spacing: 12) { actions(titled: true) }
+                    .font(.subheadline.weight(.semibold))
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            HStack(spacing: 10) { actions(titled: false) }
+                .labelStyle(.iconOnly).fixedSize(horizontal: true, vertical: false)
+            HStack(spacing: 8) { actions(titled: false) }
+                .labelStyle(.iconOnly).fixedSize(horizontal: true, vertical: false)
+            // Keep Disconnect in view on narrow phones with a hardware Escape key.
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(44), spacing: 10), count: 4),
+                      spacing: 8) { actions(titled: false) }
+                .labelStyle(.iconOnly).frame(width: 206)
+        }
+        .font(.system(size: 17, weight: .medium)).buttonStyle(.plain)
+    }
+
+    @ViewBuilder private func actions(titled: Bool) -> some View {
+        Group {
             if !external {
                 Button { setFullScreen(true) } label: {
                     Label(L("Full screen"), systemImage: "arrow.up.left.and.arrow.down.right")
-                        .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                        .labelStyle(.iconOnly).sessionTool()
                 }.accessibilityIdentifier("session.fullscreen")
             }
             Button { model.navigate(.all) } label: {
-                Label(L("Computers"), systemImage: "desktopcomputer").frame(minWidth: 44, minHeight: 44)
+                Label(L("Computers"), systemImage: "desktopcomputer").sessionTool(titled: titled)
             }.accessibilityIdentifier("session.computers")
             Button { model.session.blur(); model.pictureOpen.toggle() } label: {
                 Label(L("Picture"), systemImage: "slider.horizontal.3")
-                    .frame(minWidth: 44, minHeight: 44)
-                    .background(theme.soft.opacity(model.pictureOpen ? 0.21 : 0), in: .capsule)
+                    .sessionTool(titled: titled, selected: model.pictureOpen)
             }.accessibilityIdentifier("session.picture")
+                .accessibilityAddTraits(model.pictureOpen ? .isSelected : [])
             Button { model.session.blur(); model.panel = .controls } label: {
-                Label(L("Controls"), systemImage: "hand.tap").labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                Label(L("Controls"), systemImage: "hand.tap").sessionTool(titled: titled)
             }.accessibilityIdentifier("session.controls")
             if model.session.canControl {
                 if hardwareKeyboard && model.controls.showEscape {
-                    Button("Esc") { model.sendControlKeys(RemoteInput.chord(41)) }
-                        .accessibilityLabel(L("Escape key")).frame(minWidth: 40, minHeight: 44)
+                    Button { model.sendControlKeys(RemoteInput.chord(41)) } label: {
+                        Text("Esc").font(.system(size: 14, weight: .semibold)).sessionTool()
+                    }.accessibilityLabel(L("Escape key"))
                 }
                 Button { model.session.blur(); model.panel = .voice } label: {
-                    Label(L("Voice button"), systemImage: "mic").labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
+                    Label(L("Voice button"), systemImage: "mic").labelStyle(.iconOnly).sessionTool()
                 }.accessibilityIdentifier("session.voice")
-                keyboardButton.labelStyle(.iconOnly)
+                keyboardButton(floating: false)
             }
             if model.demo, let key = model.session.key {
                 Menu {
@@ -340,13 +350,13 @@ struct MobileSession: View {
                     Button(L("Simulate session loss")) { model.disconnect(.lost) }
                 } label: {
                     Label(L("Demo options"), systemImage: "ellipsis.circle").labelStyle(.iconOnly)
-                        .frame(minWidth: 44, minHeight: 44)
+                        .sessionTool()
                 }.accessibilityIdentifier("session.options")
             }
             Button(role: .destructive) { model.disconnect() } label: {
                 Label(L("Disconnect"), systemImage: "rectangle.portrait.and.arrow.right")
-                    .frame(minWidth: 44, minHeight: 44)
+                    .sessionTool(titled: titled, destructive: true)
             }.accessibilityIdentifier("session.disconnect")
-        }.font(.subheadline.weight(.medium))
+        }
     }
 }
