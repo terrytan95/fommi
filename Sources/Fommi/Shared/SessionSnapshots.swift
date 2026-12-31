@@ -127,18 +127,27 @@ final class SessionSnapshots {
 struct SnapshotSetting: View {
     let snapshots: SessionSnapshots
 
+    static var explanation: String {
+        L("Save one thumbnail per computer on this device after connecting. It may show private content. Turning this off deletes all snapshots.")
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
             Toggle(isOn: Binding(get: { snapshots.enabled }, set: snapshots.setEnabled)) {
+                #if os(macOS)
+                SettingLabel(title: L("Save session snapshots"), icon: "photo.on.rectangle")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                #else
                 Label(L("Save session snapshots"), systemImage: "photo.on.rectangle")
+                #endif
             }
             .toggleStyle(.switch)
+            .settingsRow()
+            .accessibilityHint(Self.explanation)
             .accessibilityIdentifier("settings.snapshots")
-            Text(L("Save one thumbnail per computer on this device after connecting. It may show private content. Turning this off deletes all snapshots."))
-                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if snapshots.failed {
                 Label(L("Couldn’t save or remove snapshots. Check device storage."), systemImage: "exclamationmark.triangle")
-                    .font(.footnote)
+                    .font(.footnote).padding(.bottom, 8)
             }
         }
     }

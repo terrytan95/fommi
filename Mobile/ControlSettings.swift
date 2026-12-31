@@ -189,8 +189,7 @@ struct ControlSettings: View {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .font(.title3).foregroundStyle(selected ? accent : .secondary)
             }.padding(.vertical, 10).frame(maxWidth: .infinity)
-                .glassEffect(.regular.tint(selected ? theme.soft.opacity(0.22) : nil).interactive(),
-                             in: .rect(cornerRadius: 16))
+                .background(selected ? theme.soft.opacity(0.14) : .clear, in: .rect(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(
                     selected ? accent.opacity(0.60) : .clear, lineWidth: 1.5).allowsHitTesting(false))
                 .contentShape(.rect)

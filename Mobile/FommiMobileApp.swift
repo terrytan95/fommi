@@ -269,7 +269,8 @@ private struct ControllerSettings: View {
             Section {
                 AppearancePicker(selection: $model.appearance)
                 ColorThemeSetting(selection: $model.colorTheme, demo: model.demo)
-                if !model.demo { AppIconSetting() }
+                    .listRowInsets(.vertical, 6)
+                if !model.demo { AppIconSetting().listRowInsets(.vertical, 6) }
                 LanguagePicker(selection: $model.language)
             } header: {
                 VStack(alignment: .leading, spacing: 18) {
@@ -280,10 +281,10 @@ private struct ControllerSettings: View {
             }
             Section {
                 SettingsLink(title: L("Controls"), icon: "hand.tap") { model.panel = .controls }
-                    .accessibilityIdentifier("settings.controls")
+                    .accessibilityIdentifier("settings.controls").listRowInsets(.vertical, 6)
                 SettingsLink(title: L("Default picture settings"), icon: "slider.horizontal.3") {
                     model.panel = .picture(nil)
-                }.accessibilityIdentifier("settings.picture")
+                }.accessibilityIdentifier("settings.picture").listRowInsets(.vertical, 6)
             } header: {
                 Text(L("Session settings"))
             } footer: {
@@ -294,11 +295,15 @@ private struct ControllerSettings: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Section(L("History")) {
-                if !model.demo { SnapshotSetting(snapshots: model.snapshots) }
+            Section {
                 Button(role: .destructive) { clearing = true } label: {
                     Label(L("Clear recent connections…"), systemImage: "clock.arrow.circlepath")
                 }.disabled(model.library.recent.isEmpty)
+                if !model.demo { SnapshotSetting(snapshots: model.snapshots).listRowInsets(.vertical, 6) }
+            } header: {
+                Text(L("History"))
+            } footer: {
+                if !model.demo { Text(SnapshotSetting.explanation).fixedSize(horizontal: false, vertical: true) }
             }
             Section {
                 Button(action: toggleDemo) {
@@ -315,7 +320,9 @@ private struct ControllerSettings: View {
             } footer: {
                 Text(L("Demo uses a separate, temporary library. Its sample desktops cannot control a computer."))
             }
-        }.listStyle(.insetGrouped).listSectionSpacing(22).textCase(nil)
+        }
+        .environment(\.defaultMinListRowHeight, 56)
+        .listStyle(.insetGrouped).listSectionSpacing(22).textCase(nil)
         .scrollContentBackground(.hidden).background(Mist())
         .alert(L("Clear recent connections?"), isPresented: $clearing) {
             Button(L("Cancel"), role: .cancel) {}

@@ -121,6 +121,28 @@ import Testing
     #expect(FommiApp.popoverBehavior([], preview: false) == .canJoinAllSpaces)
 }
 
+@MainActor @Test func settingsRowsShareOneHeight() {
+    let model = Workspace(demoAt: .now)
+    let rows = [
+        AnyView(SettingLine(title: L("Appearance"), icon: "circle.lefthalf.filled", id: "appearance") {
+            AppearancePicker(selection: .constant(.system)).labelsHidden()
+        }),
+        AnyView(ColorThemeSetting(selection: .constant(.mint), demo: true)),
+        AnyView(SettingLine(title: L("Language"), icon: "globe", id: "language") {
+            LanguagePicker(selection: .constant(.system)).labelsHidden().controlSize(.large)
+        }),
+        AnyView(SettingsLink(title: L("Default picture settings"), icon: "slider.horizontal.3") {}),
+        AnyView(SettingsLink(title: L("Pair a mobile device"), icon: "iphone.and.arrow.forward") {}.disabled(true)),
+        AnyView(SnapshotSetting(snapshots: model.snapshots))
+    ]
+    for width in [CGFloat(530), 656] {
+        for row in rows {
+            let host = NSHostingView(rootView: row.frame(width: width).modifier(FommiColors(model: model)))
+            #expect(host.fittingSize.height == 48)
+        }
+    }
+}
+
 @MainActor @Test func glassButtonKeepsDeviceMenuSize() throws {
     let model = Workspace(demoAt: .now)
     let computer = try #require(model.library.computers.first)

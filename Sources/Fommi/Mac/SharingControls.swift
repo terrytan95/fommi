@@ -9,6 +9,7 @@ enum HostName {
 }
 
 struct SharingControls: View {
+    @Environment(\.controlSize) private var size
     let model: Workspace
 
     var body: some View {
@@ -17,9 +18,11 @@ struct SharingControls: View {
                 get: { model.host.accepting || model.startingHost },
                 set: { model.allowConnections($0) }
             )) {
-                HStack {
-                    Text(L("Allow new connections"))
-                    Spacer()
+                if size == .small {
+                    Text(L("Allow new connections")).frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    SettingLabel(title: L("Allow new connections"), icon: "person.badge.plus")
+                        .font(.body).settingsRow()
                 }
             }.toggleStyle(.switch)
                 .disabled(!model.demo && !model.library.roles.host)

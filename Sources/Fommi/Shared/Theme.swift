@@ -226,15 +226,6 @@ extension View {
         #endif
     }
 
-    func actionRowStyle() -> some View {
-        #if os(macOS)
-        buttonStyle(.glass).buttonBorderShape(.roundedRectangle(radius: 14))
-            .padding(.vertical, 4)
-        #else
-        buttonStyle(.plain)
-        #endif
-    }
-
     @ViewBuilder func controlGlass(_ solid: Bool, radius: CGFloat = 20) -> some View {
         if solid {
             self.background(.background, in: .rect(cornerRadius: radius))

@@ -105,31 +105,25 @@ struct RolePicker: View {
     @Bindable var model: Workspace
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Toggle(isOn: $model.library.roles.controller) {
-                HStack {
-                    SettingSymbol(name: "display.2")
-                    Text(L("Control other computers"))
-                    Spacer()
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsCard(verticalInset: 0) {
+                Toggle(isOn: $model.library.roles.controller) {
+                    SettingLabel(title: L("Control other computers"), icon: "display.2")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.settingsRow().disabled(model.session.target != nil)
+                Divider()
+                Toggle(isOn: $model.library.roles.host) {
+                    SettingLabel(title: L("Allow this Mac to be controlled"), icon: "laptopcomputer")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.settingsRow().disabled(!model.host.guests.isEmpty)
+                .onChange(of: model.library.roles.host) { _, enabled in
+                    if !enabled { model.stopSharing() }
                 }
-            }.disabled(model.session.target != nil)
-            Divider()
-            Toggle(isOn: $model.library.roles.host) {
-                HStack {
-                    SettingSymbol(name: "laptopcomputer")
-                    Text(L("Allow this Mac to be controlled"))
-                    Spacer()
-                }
-            }.disabled(!model.host.guests.isEmpty)
-            .onChange(of: model.library.roles.host) { _, enabled in
-                if !enabled { model.stopSharing() }
             }
+            .toggleStyle(.switch)
             Text(L("This saves your role preference. It does not grant access or start sharing."))
                 .font(.callout).foregroundStyle(.secondary)
         }
-        .font(.headline).toggleStyle(.switch).padding(18)
-        .background(.background.opacity(0.65), in: .rect(cornerRadius: 17))
-        .overlay(RoundedRectangle(cornerRadius: 17).stroke(.secondary.opacity(0.18)))
     }
 }
 
@@ -285,15 +279,25 @@ struct MacSettings: View {
                         LanguagePicker(selection: $model.language).labelsHidden().controlSize(.large)
                     }
                 }
-                group(L("Session settings")) {
-                    SettingsLink(title: L("Default picture settings"), icon: "slider.horizontal.3") {
-                        model.panel = .picture(nil)
-                    }.accessibilityIdentifier("settings.picture")
+                VStack(alignment: .leading, spacing: 8) {
+                    group(L("Session settings")) {
+                        SettingsLink(title: L("Default picture settings"), icon: "slider.horizontal.3") {
+                            model.panel = .picture(nil)
+                        }.accessibilityIdentifier("settings.picture")
+                        if !model.demo {
+                            Divider()
+                            SnapshotSetting(snapshots: model.snapshots)
+                            Divider()
+                            LoginItem()
+                        }
+                    }
                     if !model.demo {
-                        Divider()
-                        SnapshotSetting(snapshots: model.snapshots).padding(.vertical, 10)
-                        Divider()
-                        LoginItem().padding(.vertical, 10)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Label(SnapshotSetting.explanation, systemImage: "photo.on.rectangle")
+                            Label(L("Sharing stays off until you enable it. Unlock this Mac using macOS."), systemImage: "power")
+                        }
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
                     }
                 }
                 if !model.demo {
@@ -313,7 +317,7 @@ struct MacSettings: View {
                 }
                 sharing
                 if !model.demo && model.library.roles.host {
-                    group(L("Fommi Relay")) { BridgeSettings(model: model).padding(.vertical, 10) }
+                    group(L("Fommi Relay")) { BridgeSettings(model: model) }
                 }
                 if model.library.roles.host { permissions }
                 VStack(alignment: .leading, spacing: 7) {
@@ -338,7 +342,7 @@ struct MacSettings: View {
     private func group(_ title: String, @ViewBuilder rows: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             SettingsHeading(title: title)
-            SettingsCard { rows() }
+            SettingsCard(verticalInset: 0) { rows() }
         }
     }
 
@@ -349,11 +353,11 @@ struct MacSettings: View {
                 Spacer()
                 Text(model.sharingStatus).font(.callout.weight(.medium)).foregroundStyle(.secondary)
             }
-            SettingsCard {
-                SharingControls(model: model).padding(.vertical, 10)
+            SettingsCard(verticalInset: 0) {
+                SharingControls(model: model).padding(.bottom, 10)
                 if !model.demo {
                     Divider()
-                    TrustedDevices(model: model).padding(.vertical, 10)
+                    TrustedDevices(model: model).padding(.vertical, 8).settingsRow()
                     if model.host.accepting {
                         Divider()
                         VStack(alignment: .leading, spacing: 5) {
@@ -372,17 +376,17 @@ struct MacSettings: View {
         group(L("Permissions")) {
             ForEach(model.library.roles.permissions, id: \.self) { item in
                 HStack {
-                    SettingSymbol(name: item.icon)
-                    Text(item.title)
+                    SettingLabel(title: item.title, icon: item.icon)
                     Spacer()
                     Text(model.permissionStatus(item)).foregroundStyle(.secondary)
                     Button(L("Review")) { model.panel = .permission(item) }
-                }.frame(minHeight: 43)
+                }.settingsRow()
                 Divider()
             }
             Button { model.recheck() } label: {
-                Label(L("Check again"), systemImage: "arrow.clockwise")
-            }.buttonStyle(.glass).padding(.vertical, 10).disabled(model.demo)
+                SettingLabel(title: L("Check again"), icon: "arrow.clockwise")
+                    .settingsRow().foregroundStyle(.tint).opacity(model.demo ? 0.45 : 1)
+            }.buttonStyle(.plain).disabled(model.demo)
         }
     }
 }
