@@ -12,8 +12,23 @@ private let localStatus = Data("""
          "r":{"ID":"away","HostName":"Away","OS":"macOS","Online":false,"TailscaleIPs":["100.65.0.3"]}}}
 """.utf8)
 
+@Test func tailnetDoesNotRepeatTheAccountAsTheNetworkName() throws {
+    let sameName = String(decoding: localStatus, as: UTF8.self)
+        .replacingOccurrences(of: #""Name":"example.test""#, with: #""Name":"example@example.test""#)
+    let mobile = try TailnetSnapshot.client(Data(sameName.utf8), embedded: true)
+    #expect(mobile.account == "example@example.test")
+    #expect(try TailnetSnapshot.client(localStatus).account == "example@example.test · example.test")
+}
+
 @Test func tailnetListsVisibleDevicesWithoutInferringTrust() throws {
     let view = try TailnetSnapshot.client(localStatus)
+    let groups = view.groups(matching: "")
+    #expect(groups.computers.map(\.id) == ["work", "away"])
+    #expect(groups.others.map(\.id) == ["self", "phone"])
+    #expect(view.groups(matching: "  WINDOWS ").computers.map(\.id) == ["work"])
+    #expect(view.groups(matching: "fd7a:").computers.map(\.id) == ["work"])
+    #expect(view.groups(matching: "example@").others.map(\.id) == ["self"])
+    #expect(view.groups(matching: "Away").computers.first?.endpoint == nil)
     #expect(view.devices.count == 4)
     #expect(view.devices.first?.isLocal == true)
     #expect(view.devices.compactMap(\.endpoint) == ["100.65.0.2"])

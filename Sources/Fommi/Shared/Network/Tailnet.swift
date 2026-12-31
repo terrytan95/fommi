@@ -110,7 +110,10 @@ struct TailnetSnapshot: Sendable {
               let net = status.CurrentTailnet, let id = net.StableID, !id.isEmpty,
               let user = local.UserID, user > 0 else { throw TailnetError.signedOut }
         let users = status.User ?? [:]
-        let profile = [label(users[String(user)]?.LoginName), label(net.Name)].filter { !$0.isEmpty }
+        let login = label(users[String(user)]?.LoginName)
+        let network = label(net.Name)
+        let profile = [login, login.caseInsensitiveCompare(network) == .orderedSame ? "" : network]
+            .filter { !$0.isEmpty }
         let nodes = [local] + Array((status.Peer ?? [:]).values)
         let devices = try nodes.map { item in
             try node(id: item.ID, hostname: item.HostName, dns: item.DNSName, os: item.OS,

@@ -573,3 +573,11 @@
 "Session settings" = "会话设置";
 "Tools" = "工具";
 "History" = "历史记录";
+"Your network policy determines which devices appear." = "可见设备由 Tailscale 网络访问规则决定。";
+"Remote computers" = "远程电脑";
+"Other devices" = "其他设备";
+"No devices visible" = "暂无可见设备";
+"Online means connected to Tailscale. Check Fommi on a computer before requesting access." = "在线表示已连接到 Tailscale。请先检查 Fommi，再请求远控。";
+"This device and devices that can’t host a session appear here." = "这里列出本机和不支持被控的设备。";
+"Network approval required" = "等待网络管理员批准";
+"No usable Tailscale address" = "没有可用的 Tailscale 地址";

@@ -573,3 +573,11 @@
 "Session settings" = "工作階段設定";
 "Tools" = "工具";
 "History" = "記錄";
+"Your network policy determines which devices appear." = "可見的裝置取決於 Tailscale 網路存取規則。";
+"Remote computers" = "遠端電腦";
+"Other devices" = "其他裝置";
+"No devices visible" = "目前沒有可見的裝置";
+"Online means connected to Tailscale. Check Fommi on a computer before requesting access." = "上線表示已連接 Tailscale。請先檢查 Fommi，再要求遠端控制。";
+"This device and devices that can’t host a session appear here." = "這裡列出本機和不支援遠端控制的裝置。";
+"Network approval required" = "等待網路管理員核准";
+"No usable Tailscale address" = "沒有可用的 Tailscale 位址";
