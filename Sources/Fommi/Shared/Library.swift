@@ -28,6 +28,7 @@ struct Computer: Identifiable, Codable, Equatable {
     var kind: DeviceKind
     var picture: Picture?
     var lastUsed: Date?
+    var bridge: BridgeRoute?
 
     init(id: UUID = UUID(), name: String, addresses: [String], kind: DeviceKind, nickname: String? = nil) {
         self.id = id

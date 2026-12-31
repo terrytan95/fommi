@@ -5,7 +5,7 @@ import Vision
 
 @MainActor
 private func launchPartner(_ identity: DeviceIdentity, port: UInt16? = nil, invitation: Bool = false,
-                           testCode: String? = nil, trust: Bool = false) throws -> (Process, Pipe) {
+                           testCode: String? = nil, trust: Bool = false, bridge: Fingerprint? = nil) throws -> (Process, Pipe) {
     let peer = Process()
     let pipe = Pipe()
     let executable = try #require(ProcessInfo.processInfo.environment["FOMMI_TEST_GO"])
@@ -15,6 +15,7 @@ private func launchPartner(_ identity: DeviceIdentity, port: UInt16? = nil, invi
     peer.environment = ["FOMMI_TEST_ROLE": invitation ? "invite" : (port == nil ? "server" : "client"),
                         "FOMMI_TEST_PIN": pin, "FOMMI_TEST_PORT": String(port ?? 0)]
     let input = Pipe()
+    if let bridge { peer.environment?["FOMMI_TEST_BRIDGE"] = bridge.bytes.map { String(format: "%02x", $0) }.joined() }
     if testCode != nil {
         peer.environment?["FOMMI_TEST_ROLE"] = port == nil ? "codeHost" : "codeClient"
         if trust { peer.environment?["FOMMI_TEST_TRUST"] = "1" }
@@ -111,6 +112,66 @@ func swiftAndWindowsEngineInteroperate() async throws {
     #expect(screen.captures >= 4)
     #expect(screen.events.contains { $0.text == "你好" })
     print("Go controller → Swift host: 1280x720 then 960x540, 15/144 fps caps, Unicode, disconnect")
+}
+
+@MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["FOMMI_TEST_GO"] != nil))
+func swiftAndWindowsEngineInteroperateThroughRelay() async throws {
+    let suite = "Fommi.bridge." + UUID().uuidString
+    let client = Workspace(storage: try #require(UserDefaults(suiteName: suite)))
+    let hub = Workspace(storage: try #require(UserDefaults(suiteName: suite + ".hub")))
+    defer {
+        client.shutdown()
+        hub.shutdown()
+        for name in [suite, suite + ".hub"] { UserDefaults.standard.removePersistentDomain(forName: name) }
+    }
+    client.pairingStore = try TemporaryVault()
+    hub.pairingStore = try TemporaryVault()
+    client.endSetup()
+    hub.endSetup()
+    hub.library.roles.host = true
+    let identity = try await client.pairingStore.identity()
+    let bridge = try await hub.pairingStore.identity().credentials().fingerprint
+    let trust = TestTrust()
+    trust.devices = [.init(host: bridge, controller: try identity.credentials().fingerprint)]
+    hub.trustStore = trust
+    let (server, output) = try launchPartner(identity, bridge: bridge)
+    defer { if server.isRunning { server.terminate() } }
+    let line = try await output.fileHandleForReading.bytes.lines.first { @Sendable _ in true }
+    let port = try #require(UInt16(line ?? ""))
+    let availability = try await HostAvailability.check("100.64.0.1", expected: nil) { _, local in
+        try Link(address: "127.0.0.1", port: port, device: local)
+    }
+    let waypoint = Computer(name: "Hub", addresses: ["127.0.0.1"], kind: .mini)
+    var pc = Computer(name: "Windows", addresses: ["127.0.0.1"], kind: .pc)
+    hub.saveComputer(pc)
+    try await hub.pairingStore.remember(availability.peer, for: pc.id)
+    hub.relayEnabled = true
+    hub.relayTargets[pc.id] = availability.peer
+    let screen = TestDesktop()
+    let service = HostService(model: hub, desktop: screen, loopbackOnly: true, relayTestPort: port)
+    hub.service = service
+    service.start()
+    try await waitFor { service.port != nil }
+    pc.bridge = BridgeRoute(computer: waypoint.id, bridgePin: bridge, destination: availability.peer, automatic: false)
+    client.saveComputer(pc)
+    client.saveComputer(waypoint)
+    try await client.pairingStore.remember(bridge, for: waypoint.id)
+    try await client.pairingStore.remember(availability.peer, for: pc.id)
+    let token = try #require(client.session.begin(pc.id, preferences: Picture()))
+    client.startViewer(pc, token: token, port: try #require(service.port), retryAvailable: false)
+    try await waitFor { client.pairing != nil || client.session.problem != nil }
+    let prompt = try #require(client.pairing)
+    #expect(prompt.host == availability.peer && prompt.controller == trust.devices.first?.controller)
+    client.viewer?.confirm(prompt.id)
+    try await waitFor { client.canvas && client.session.canControl }
+    #expect(client.session.media.frame?.width == 96 && screen.captures == 0)
+    client.session.focus()
+    #expect(client.viewer?.send(.init(kind: .text, text: "你好")) == true)
+    client.applyPicture(Picture(resolution: .hd, rate: .fifteen))
+    try await waitFor { client.session.picture.applied?.rate == .fifteen }
+    client.disconnect()
+    try await waitFor { !server.isRunning }
+    #expect(server.terminationStatus == 0 && screen.events.isEmpty)
 }
 
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["FOMMI_TEST_GO"] != nil))

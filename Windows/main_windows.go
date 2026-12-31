@@ -532,7 +532,7 @@ func (a *application) manageTrust() {
 			if !every && peer != shown[i] {
 				return false
 			}
-			if a.inbound != nil && a.inbound.compare == peer {
+			if a.inbound != nil && (a.inbound.compare == peer || a.inbound.bridge == peer) {
 				a.stopGuest()
 			}
 			return true

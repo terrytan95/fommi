@@ -25,6 +25,7 @@ type outgoing struct {
 }
 
 type incoming struct {
+	bridge   session.Comparison
 	cancel   context.CancelFunc
 	request  context.Context
 	compare  session.Comparison
@@ -391,6 +392,13 @@ func (a *application) handleGuest(socket net.Conn) {
 				}
 				known := slices.Contains(a.db.Trusted, peer)
 				switch action {
+				case session.AllowRelay:
+					if known && a.ask(tr("Allow this trusted bridge for one session?"), comparisonText(peer)) &&
+						valid() && slices.Contains(a.db.Trusted, peer) {
+						guest.bridge = peer
+						allowed = true
+					}
+					return
 				case session.AskTrust:
 					details := deviceName
 					if details == "" {

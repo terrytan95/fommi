@@ -315,6 +315,9 @@ struct MacSettings: View {
                     RolePicker(model: model)
                 }
                 sharing
+                if !model.demo && model.library.roles.host {
+                    group(L("Fommi Relay")) { BridgeSettings(model: model).padding(.vertical, 10) }
+                }
                 if model.library.roles.host { permissions }
                 VStack(alignment: .leading, spacing: 7) {
                     group(L("Tools")) {

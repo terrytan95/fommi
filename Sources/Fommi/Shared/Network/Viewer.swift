@@ -135,8 +135,40 @@ final class Viewer {
     }
 
     private func dial(local: DeviceIdentity, pinned: Fingerprint?) async throws -> (Link, Fingerprint) {
+        guard let option = record.bridge, route == nil, expectedPeer == nil else {
+            return try await direct(record.addresses, local: local, pinned: pinned)
+        }
+        guard let model = active, let pinned, pinned == option.destination,
+              option.computer != record.id, option.bridgePin != pinned,
+              model.pins[option.computer] == option.bridgePin,
+              let bridge = model.library.computer(option.computer) else { throw Problem.changedPeer }
+        if option.automatic {
+            do { return try await direct(record.directCandidates, local: local, pinned: pinned) }
+            catch let reason as Problem {
+                guard reason.permitsRelayFallback else { throw reason }
+            }
+        }
+        let (carrier, _) = try await direct(bridge.addresses, local: local, pinned: option.bridgePin)
+        do {
+            guard active != nil, model.pins[option.computer] == option.bridgePin else { throw Problem.cancelled }
+            carrier.arm(for: .seconds(80))
+            carrier.send(Packet(type: .relayOpen, ticket: pinned.bytes))
+            guard try await carrier.read().type == .relayReady else { throw Problem.refused }
+            let (inner, actual) = try await SessionCircuit(carrier).open(device: local, server: false)
+            guard actual == pinned, model.pins[record.id] == pinned, active != nil else { throw Problem.changedPeer }
+            link = inner
+            model.viaBridge = bridge.displayName
+            return (inner, actual)
+        } catch {
+            carrier.close()
+            link = nil
+            throw error
+        }
+    }
+
+    private func direct(_ addresses: [String], local: DeviceIdentity, pinned: Fingerprint?) async throws -> (Link, Fingerprint) {
         var failure = Problem.unreachable
-        for address in record.addresses {
+        for address in addresses {
             guard let model = active else { throw Problem.cancelled }
             var attempts = [route]
             // A directory selection is bound to a single peer. Saved, pinned
@@ -168,6 +200,7 @@ final class Viewer {
                     let problem = error as? Problem ?? .unreachable
                     link?.close(problem)
                     link = nil
+                    if record.bridge != nil && !problem.permitsRelayFallback { throw problem }
                     if path != nil && (problem == .changedPeer || problem == .identity) { throw problem }
                     if failure != .changedPeer && problem != .unreachable { failure = problem }
                 }
@@ -194,7 +227,7 @@ final class Viewer {
         adaptive = offer.adaptive == true && video != nil
         refinement = adaptive && offer.refinement == true
         model.session.supportsQuality = refinement
-        datagrams = adaptive && offer.datagrams == true && video != .jpeg
+        datagrams = channel.circuit == nil && adaptive && offer.datagrams == true && video != .jpeg
         guard choices.supports(model.session.picture.requested) else { throw Problem.pictureUnsupported }
         model.session.waitForApproval(token)
         if approved != nil {
@@ -415,6 +448,7 @@ final class Viewer {
             model.session.invalidate(token, reason: .reconnecting)
             stop()
             model.endpoint = nil
+            model.viaBridge = nil
             model.firstFrameMS = nil
             if let next = model.session.key {
                 model.startViewer(record, token: next, port: port, retryAvailable: false, expectedPeer: expectedPeer, route: route)

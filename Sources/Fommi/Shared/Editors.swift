@@ -477,6 +477,9 @@ struct SessionPicture: View {
                     Divider()
                     DisclosureGroup(L("Connection details")) {
                         VStack(alignment: .leading, spacing: 9) {
+                            if let bridge = model.viaBridge {
+                                metric(L("Fommi Relay"), bridge)
+                            }
                             let codec = model.session.receivedVideo.map { " · " + $0.label } ?? ""
                             metric(L("Received"), "\(frame.width) × \(frame.height)" + codec)
                             if let report = model.session.measurements {
@@ -572,6 +575,9 @@ struct DeviceMenu: View {
             Button(L("Picture settings")) { model.panel = .picture(computer.id) }
             Button(L("Edit computer")) { model.panel = .computer(computer.id) }
                 .disabled(model.session.target == computer.id)
+            if !model.demo {
+                BridgeRouteMenu(model: model, computer: computer)
+            }
             if !model.demo, model.pins[computer.id] != nil {
                 Button(L("Forget pairing…"), role: .destructive) { forgetting = true }
                     .disabled(model.session.target == computer.id)

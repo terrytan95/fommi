@@ -36,6 +36,7 @@ func tr(key string) string {
 }
 
 var labels = map[string][2]string{
+	"Allow this trusted bridge for one session?": {"允许此受信任的桥接设备中继本次会话？", "允許此受信任的橋接裝置中繼本次連線？"},
 	"Host":          {"被控端", "被控端"},
 	"Controller":    {"控制端", "控制端"},
 	"Reconnecting…": {"正在重连…", "正在重新連線…"},

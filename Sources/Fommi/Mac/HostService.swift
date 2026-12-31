@@ -101,6 +101,11 @@ final class HostService {
     private var listener: Listener?
     private var startID: UUID?
     private var candidates: [ObjectIdentifier: Link] = [:]
+    private var forwarding: Link?
+    private var receiving: Link?
+    private var relayPeer: Fingerprint?
+    private var pendingDestination: Link?
+    private let relayTestPort: UInt16?
     private var stream: Link?
     private var guest: Host.Guest?
     private var currentController: Fingerprint?
@@ -115,7 +120,8 @@ final class HostService {
     private var inputCount = 0
     private var inputWindow = ContinuousClock.now
 
-    init(model: Workspace, desktop: any HostDesktop, loopbackOnly: Bool = false) {
+    init(model: Workspace, desktop: any HostDesktop, loopbackOnly: Bool = false, relayTestPort: UInt16? = nil) {
+        self.relayTestPort = loopbackOnly ? relayTestPort : nil
         self.model = model
         self.desktop = desktop
         self.loopbackOnly = loopbackOnly
@@ -165,6 +171,7 @@ final class HostService {
         return !model.demo && model.panel == .controlCode && model.windowPresented && model.host.accepting
             && !model.storageError && model.library.roles.host && !model.needsQuitConfirmation && stream == nil
             && desktop.screenAllowed && desktop.inputAllowed && listener?.port != nil
+            && forwarding == nil && receiving == nil
     }
 
     func openCode() {
@@ -186,6 +193,9 @@ final class HostService {
     }
 
     func stopListening() {
+        stopRelay()
+        model?.relayEnabled = false
+        model?.acceptRelayed = false
         closeCode()
         startID = nil
         listener?.stop()
@@ -215,6 +225,11 @@ final class HostService {
                 let first = try await channel.read()
                 guard let self, candidates[id] === channel, stream == nil, model.host.accepting,
                       model.library.roles.host, desktop.screenAllowed else { throw Problem.busy }
+                if first.type == .relayOpen || first.type == .relayDeliver {
+                    try await self.relay(first, from: channel, peer: peer, local: local, model: model)
+                    return
+                }
+                guard forwarding == nil, receiving == nil else { throw Problem.busy }
                 if first.type == .availability {
                     // No approval, capture, input or device data in this single-use exchange.
                     channel.arm(for: .seconds(2))
@@ -254,6 +269,88 @@ final class HostService {
         }
     }
 
+    func stopRelay() {
+        forwarding?.close(.ended)
+        receiving?.close(.ended)
+    }
+
+    private func relay(_ request: Packet, from channel: Link, peer: Fingerprint,
+                       local: Fingerprint, model: Workspace) async throws {
+        guard forwarding == nil, receiving == nil, model.controlCode == nil,
+              !model.storageError, !model.demo, let requested = request.ticket,
+              requested != peer.bytes, requested != local.bytes,
+              model.refreshTrust(), model.trustedDevices.contains(TrustedDevice(host: local, controller: peer))
+        else { throw Problem.refused }
+        let id = ObjectIdentifier(channel)
+        let delivery = request.type == .relayDeliver
+        if delivery {
+            guard model.acceptRelayed else { throw Problem.refused }
+            receiving = channel
+        } else {
+            guard model.relayEnabled, model.library.roles.controller,
+                  model.relayTargets.values.contains(where: { $0.bytes == requested })
+            else { throw Problem.refused }
+            forwarding = channel
+        }
+        relayPeer = peer
+        channel.onClose = { [weak self] _ in
+            guard let self else { return }
+            candidates[id] = nil
+            pendingDestination?.close()
+            pendingDestination = nil
+            relayPeer = nil
+            if delivery { receiving = nil } else { forwarding = nil }
+            self.model?.relayActivity = nil
+        }
+        func valid() -> Bool {
+            candidates[id] === channel && channel.closed == nil && stream == nil && model.host.accepting
+                && model.library.roles.host && desktop.screenAllowed && model.controlCode == nil
+                && !model.storageError && model.refreshTrust()
+                && model.trustedDevices.contains(TrustedDevice(host: local, controller: peer))
+        }
+        let identity = try await model.pairingStore.identity()
+        guard valid(), try identity.credentials().fingerprint == local else { throw Problem.refused }
+        if delivery {
+            guard model.acceptRelayed else { throw Problem.refused }
+            channel.send(Packet(type: .relayReady))
+            let (inner, controller) = try await SessionCircuit(channel).open(device: identity, server: true)
+            guard controller.bytes == requested, valid(), model.acceptRelayed else { throw Problem.changedPeer }
+            let hello = try await inner.read()
+            guard hello.type == .hello, valid(), model.acceptRelayed else { throw Problem.refused }
+            candidates[id] = nil
+            model.relayActivity = L("Receiving via a trusted bridge")
+            video = hello.video.map { VideoEncoder.preferred(for: $0) }
+            beginRequest(inner, local: local, peer: controller, model: model, byCode: false,
+                         trust: hello.trust == true, deviceName: nil)
+            return
+        }
+        // Resolve only a local allowlist entry. The request carries no IP, hostname or port.
+        let pins = try await model.pairingStore.pins()
+        guard valid(), let match = model.relayTargets.first(where: { $0.value.bytes == requested }),
+              pins[match.key] == match.value, let target = model.library.computer(match.key),
+              let address = relayTestPort == nil ? target.relayLANAddress : "127.0.0.1"
+        else { throw Problem.refused }
+        guard !loopbackOnly || relayTestPort != nil else { throw Problem.refused }
+        let onward = try Link(address: address, port: relayTestPort ?? Packet.port, device: identity)
+        pendingDestination = onward
+        var joined = false
+        defer { if !joined { onward.close() } }
+        guard try await onward.start() == match.value, valid(), model.relayTargets[match.key] == match.value
+        else { throw Problem.changedPeer }
+        channel.arm(for: .seconds(75))
+        onward.arm(for: .seconds(65))
+        onward.send(Packet(type: .relayDeliver, ticket: peer.bytes))
+        guard try await onward.read().type == .relayReady, valid(), onward.closed == nil,
+              model.library.roles.controller, model.relayTargets[match.key] == match.value,
+              model.library.computer(match.key)?.addresses == target.addresses else { throw Problem.refused }
+        model.relayActivity = target.displayName
+        pendingDestination = nil
+        channel.send(Packet(type: .relayReady))
+        SessionCircuit(channel).join(onward)
+        joined = true
+    }
+
+
     private func verifyCode(_ first: Packet, on channel: Link, peers: Comparison, lease: UUID) async throws -> String? {
         guard let model, let start = first.ticket, let digits = model.controlCode?.digits else {
             throw Problem.invalidCode
@@ -292,7 +389,7 @@ final class HostService {
                 var offer = Packet.offer(desktop.choices)
                 if returning { offer.trust = true }
                 offer.video = video
-                if video != nil { offer.adaptive = true; offer.datagrams = true; offer.refinement = true }
+                if video != nil { offer.adaptive = true; offer.datagrams = channel.circuit == nil ? true : nil; offer.refinement = true }
                 channel.send(offer)
                 if immediate { admit(peer, allowControl: true) }
                 while stream === channel {
@@ -310,7 +407,7 @@ final class HostService {
                             guard video?.supports(limit) == true else { throw Problem.incompatible }
                             video = limit
                         }
-                        if packet.datagrams == true, packet.budget != nil, video != nil, lane == nil {
+                        if channel.circuit == nil, packet.datagrams == true, packet.budget != nil, video != nil, lane == nil {
                             let candidate = VideoLane()
                             lane = candidate
                             if let identity = try? await model.pairingStore.identity(), stream === channel, validScope() {
@@ -358,6 +455,7 @@ final class HostService {
     }
 
     func disconnectTrusted(_ peer: Fingerprint) {
+        if relayPeer == peer { stopRelay() }
         guard peer == currentController else { return }
         end(.end)
     }
@@ -459,7 +557,10 @@ final class HostService {
     }
 
     func stopGuest(_ id: UUID) {
-        if guest?.id == id { end(.end) }
+        if guest?.id == id {
+            if receiving != nil { model?.acceptRelayed = false }
+            end(.end)
+        }
     }
 
     func permissionChanged() {
