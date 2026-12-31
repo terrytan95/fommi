@@ -4,6 +4,45 @@ import UIKit
 final class ControllerUITests: XCTestCase {
     #if targetEnvironment(simulator)
     @MainActor
+    func testManualEntrySurvivesRotation() {
+        continueAfterFailure = false
+        let device = XCUIDevice.shared
+        let original = device.orientation
+        let app = XCUIApplication()
+        defer { app.terminate(); device.orientation = original }
+        device.orientation = .portrait
+        app.launchArguments = ["-Fommi.language", "en"]
+        app.launch()
+        if app.buttons["welcome.continue"].waitForExistence(timeout: 2) {
+            app.buttons["welcome.continue"].tap()
+        }
+        let manual = app.buttons["empty.add"].firstMatch
+        XCTAssertTrue(manual.waitForExistence(timeout: 6))
+        manual.tap()
+        let address = app.textFields["computer.addresses"].firstMatch
+        XCTAssertTrue(address.waitForExistence(timeout: 4))
+        address.tap()
+        address.typeText("studio.invalid")
+        let code = app.buttons["computer.code"].firstMatch
+        if !code.isHittable { app.swipeUp() }
+        code.tap()
+        let trust = app.segmentedControls["code.mode"].buttons.element(boundBy: 1)
+        XCTAssertTrue(trust.waitForExistence(timeout: 5))
+        trust.tap()
+        let field = app.textFields["code.digits"].firstMatch
+        field.tap()
+        field.typeText("003456")
+        let connect = app.buttons["code.continue"].firstMatch
+        XCTAssertTrue(connect.isEnabled && connect.isHittable)
+        for orientation in [UIDeviceOrientation.landscapeLeft, .portrait] {
+            device.orientation = orientation
+            XCTAssertTrue(field.waitForExistence(timeout: 4))
+            XCTAssertEqual(app.textFields["code.address"].firstMatch.value as? String, "studio.invalid")
+            XCTAssertTrue(trust.isSelected && connect.isEnabled)
+        }
+    }
+
+    @MainActor
     func testLibraryWelcome() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -26,6 +65,12 @@ final class ControllerUITests: XCTestCase {
             let scan = app.buttons["empty.scan"].firstMatch
             XCTAssertTrue(scan.waitForExistence(timeout: 6))
             let all = app.buttons["sidebar.all"].firstMatch
+            if !all.exists && !app.tabBars.firstMatch.exists {
+                let toggle = app.navigationBars.buttons.matching(
+                    NSPredicate(format: "identifier == 'ToggleSidebar' OR label CONTAINS[c] 'sidebar'")
+                ).firstMatch
+                if toggle.exists { toggle.tap() }
+            }
             if all.exists {
                 let recent = app.buttons["sidebar.recent"].firstMatch
                 recent.tap()

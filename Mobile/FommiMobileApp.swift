@@ -72,7 +72,8 @@ private struct PrimaryController: View {
                     .padding(22).background(Mist())
                     .presentationDetents(detents(for: panel))
                     .presentationDragIndicator(.visible)
-                if panel == .computer(nil), sizeClass == .regular {
+                // Keep the sheet's identity stable when rotation or multitasking changes its width.
+                if panel == .computer(nil), UIDevice.current.userInterfaceIdiom == .pad {
                     sheet.presentationSizing(.page)
                 } else {
                     sheet
