@@ -293,10 +293,53 @@ struct FittedPanel<Content: View, Actions: View>: View {
     }
 }
 
+private struct PastePermissionGuide: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @State private var feedback: String?
+    private func report(_ message: String) {
+        feedback = message
+        AccessibilityNotification.Announcement(message).post()
+    }
+
+    var body: some View {
+        FittedPanel {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(L("Allow pasting without asking?")).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Text(L("In Settings → Apps → Fommi → Paste from Other Apps, choose Allow. You can change this anytime."))
+                Divider()
+                Text(L("Don’t see the option?")).font(.headline)
+                Text(L("Copy non-sensitive text in another app, then test here. The system may ask to paste once. This test won’t save or send the text."))
+                    .font(.callout)
+                Button(L("Test paste")) {
+                    report(UIPasteboard.general.fommiText == nil
+                        ? L("No text read. Copy plain text or check your paste setting.")
+                        : L("Paste worked this time. Choose Allow in Settings to stop future prompts."))
+                }.buttonStyle(.glass).controlSize(.large)
+                if let feedback {
+                    Text(feedback).font(.callout)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } actions: {
+            Button(L("Cancel"), role: .cancel) { dismiss() }
+            Button(L("Open Settings")) {
+                let fallback = L("Open Settings manually and follow the path above.")
+                guard let settings = URL(string: UIApplication.openSettingsURLString) else { return report(fallback) }
+                openURL(settings) { opened in
+                    if opened { dismiss() }
+                    else { report(fallback) }
+                }
+            }.buttonStyle(PrimaryButton(wide: true))
+        }
+    }
+}
+
 private struct ControllerSettings: View {
     @Bindable var model: Workspace
     let toggleDemo: () -> Void
     @State private var clearing = false
+    @State private var showingPasteGuide = false
 
     var body: some View {
         List {
@@ -337,11 +380,9 @@ private struct ControllerSettings: View {
                     Toggle(isOn: $model.clipboardEnabled) {
                         SettingLabel(title: L("Send new copies to Mac"), icon: "doc.on.clipboard")
                     }.accessibilityIdentifier("settings.clipboard")
-                    if let settings = URL(string: UIApplication.openSettingsURLString) {
-                        SettingsLink(title: L("Paste from other apps"), icon: "arrow.up.forward.app") {
-                            UIApplication.shared.open(settings)
-                        }.listRowInsets(.vertical, 6)
-                    }
+                    SettingsLink(title: L("Paste from other apps"), icon: "arrow.up.forward.app") {
+                        showingPasteGuide = true
+                    }.listRowInsets(.vertical, 6)
                 } header: {
                     Text(L("Clipboard"))
                 } footer: {
@@ -378,6 +419,7 @@ private struct ControllerSettings: View {
         .environment(\.defaultMinListRowHeight, 56)
         .listStyle(.insetGrouped).listSectionSpacing(22).textCase(nil)
         .scrollContentBackground(.hidden).background(Mist())
+        .sheet(isPresented: $showingPasteGuide) { PastePermissionGuide() }
         .alert(L("Clear recent connections?"), isPresented: $clearing) {
             Button(L("Cancel"), role: .cancel) {}
             Button(L("Clear"), role: .destructive) { model.library.clearRecents() }

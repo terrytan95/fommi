@@ -359,6 +359,40 @@ final class ControllerUITests: XCTestCase {
     }
 
     @MainActor
+    func testPastePermissionGuide() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let tablet = UIDevice.current.userInterfaceIdiom == .pad
+        app.launchArguments = ["-Fommi.language", tablet ? "en" : "zh-Hans"]
+        app.launch()
+        defer { app.terminate() }
+        let settings = app.buttons[tablet ? "Settings" : "设置"].firstMatch
+        if tablet && !settings.waitForExistence(timeout: 3) { app.buttons["Show Sidebar"].firstMatch.tap() }
+        XCTAssertTrue(settings.waitForExistence(timeout: 6))
+        settings.tap()
+        let link = app.buttons[tablet ? "Paste from other apps" : "从其他 App 粘贴"].firstMatch
+        if !link.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(link.waitForExistence(timeout: 4) && link.isHittable)
+        let sending = app.switches["settings.clipboard"].firstMatch
+        let initial = sending.value as? String
+        XCTAssertNotNil(initial)
+        link.tap()
+        let open = app.buttons[tablet ? "Open Settings" : "打开设置"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 4) && open.isHittable)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@",
+            tablet ? "Apps → Fommi" : "App → Fommi")).firstMatch.exists)
+        XCTAssertTrue(app.buttons[tablet ? "Test paste" : "测试粘贴"].firstMatch.isHittable)
+        captureSheet("Paste-Guide")
+        app.buttons[tablet ? "Cancel" : "取消"].firstMatch.tap()
+        XCTAssertTrue(open.waitForNonExistence(timeout: 4))
+        XCTAssertEqual(sending.value as? String, initial)
+        link.tap()
+        XCTAssertTrue(open.waitForExistence(timeout: 4) && open.isHittable)
+        open.tap()
+        XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.Preferences").wait(for: .runningForeground, timeout: 5))
+    }
+
+    @MainActor
     func testSettingsHierarchy() {
         continueAfterFailure = false
         let app = XCUIApplication()

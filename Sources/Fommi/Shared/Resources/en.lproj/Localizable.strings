@@ -624,6 +624,15 @@
 "Couldn’t copy. Check the Mac’s clipboard and sharing setting." = "Couldn’t copy. Check the Mac’s clipboard and sharing setting.";
 "Clipboard busy. Try copying again." = "Clipboard busy. Try copying again.";
 "Paste from other apps" = "Paste from other apps";
+"Allow pasting without asking?" = "Allow pasting without asking?";
+"In Settings → Apps → Fommi → Paste from Other Apps, choose Allow. You can change this anytime." = "In Settings → Apps → Fommi → Paste from Other Apps, choose Allow. You can change this anytime.";
+"Don’t see the option?" = "Don’t see the option?";
+"Copy non-sensitive text in another app, then test here. The system may ask to paste once. This test won’t save or send the text." = "Copy non-sensitive text in another app, then test here. The system may ask to paste once. This test won’t save or send the text.";
+"Test paste" = "Test paste";
+"Paste worked this time. Choose Allow in Settings to stop future prompts." = "Paste worked this time. Choose Allow in Settings to stop future prompts.";
+"No text read. Copy plain text or check your paste setting." = "No text read. Copy plain text or check your paste setting.";
+"Open Settings" = "Open Settings";
+"Open Settings manually and follow the path above." = "Open Settings manually and follow the path above.";
 "Receive clipboard text" = "Receive clipboard text";
 "Controllers can replace this Mac’s clipboard with plain text during a control session. Reconnect after enabling. Turning this off stops new writes immediately." = "Controllers can replace this Mac’s clipboard with plain text during a control session. Reconnect after enabling. Turning this off stops new writes immediately.";
 "Send new copies to Mac" = "Send new copies to Mac";

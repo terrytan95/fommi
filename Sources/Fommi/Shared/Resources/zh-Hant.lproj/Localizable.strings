@@ -624,6 +624,15 @@
 "Couldn’t copy. Check the Mac’s clipboard and sharing setting." = "無法拷貝，請檢查 Mac 的剪貼簿內容與共享設定。";
 "Clipboard busy. Try copying again." = "剪貼簿忙碌中，請重新拷貝。";
 "Paste from other apps" = "從其他 App 貼上";
+"Allow pasting without asking?" = "一律允許 Fommi 貼上？";
+"In Settings → Apps → Fommi → Paste from Other Apps, choose Allow. You can change this anytime." = "前往「設定 → App → Fommi → 從其他 App 貼上」，選擇「允許」。你可以隨時更改此設定。";
+"Don’t see the option?" = "找不到這個選項？";
+"Copy non-sensitive text in another app, then test here. The system may ask to paste once. This test won’t save or send the text." = "在其他 App 拷貝一段不含敏感資訊的文字，再點「測試貼上」。系統可能詢問是否允許本次貼上。測試不會儲存或傳送文字。";
+"Test paste" = "測試貼上";
+"Paste worked this time. Choose Allow in Settings to stop future prompts." = "本次貼上成功。若要停止詢問，請在設定中選擇「允許」。";
+"No text read. Copy plain text or check your paste setting." = "無法讀取文字。請拷貝純文字或檢查貼上權限。";
+"Open Settings" = "開啟設定";
+"Open Settings manually and follow the path above." = "請手動開啟「設定」，依照上方的路徑操作。";
 "Receive clipboard text" = "接收剪貼簿文字";
 "Controllers can replace this Mac’s clipboard with plain text during a control session. Reconnect after enabling. Turning this off stops new writes immediately." = "遠端控制期間，控制裝置可用純文字取代這部 Mac 的剪貼簿內容。開啟後請重新連線，關閉後立即停止接收。";
 "Send new copies to Mac" = "將新拷貝的文字傳送至 Mac";
