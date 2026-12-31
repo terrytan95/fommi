@@ -102,8 +102,12 @@ struct LibraryWelcome: View {
                     Label(L("Explore in Demo"), systemImage: "play.circle")
                         .font(.callout.weight(.medium))
                         .foregroundStyle(theme.accent(scheme))
+                        #if os(iOS)
                         .frame(minHeight: 44).contentShape(.rect)
-                }.buttonStyle(.plain)
+                        #else
+                        .frame(minWidth: 190, minHeight: 27)
+                        #endif
+                }.actionStyle()
                     .accessibilityIdentifier("empty.demo")
                     .disabled(!model.canToggleDemo)
             }

@@ -183,16 +183,45 @@ struct DemoTag: View {
     }
 }
 
+#if os(macOS)
+extension View {
+    // Keep the hit area inside the menu label. Borderless menus collapse it to the glyph.
+    func glassMenuIcon(_ size: CGFloat, enabled: Bool = true) -> some View {
+        frame(width: size, height: size)
+            .contentShape(.circle)
+            .glassEffect(.regular.interactive(enabled), in: .circle)
+    }
+}
+
+// Selection rows keep their own resting highlight. Add glass only while pressing.
+struct RowPressStyle: ButtonStyle {
+    let radius: CGFloat
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.glassEffect(configuration.isPressed ? .regular.interactive() : .identity,
+                                        in: .rect(cornerRadius: radius))
+    }
+}
+
+struct PrimaryButton: PrimitiveButtonStyle {
+    @Environment(\.fommiTheme) private var theme
+    var wide = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button(configuration)
+            .buttonStyle(.glassProminent)
+            .buttonSizing(wide ? .flexible : .fitted)
+            .controlSize(.large)
+            .tint(theme.strong)
+    }
+}
+#else
 struct PrimaryButton: ButtonStyle {
     @Environment(\.fommiTheme) private var theme
     @Environment(\.isEnabled) var enabled
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     var wide = false
-    #if os(iOS)
-    private var minimumHeight: CGFloat { 48 }
-    #else
-    private var minimumHeight: CGFloat { 36 }
-    #endif
+    private let minimumHeight: CGFloat = 48
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -207,8 +236,26 @@ struct PrimaryButton: ButtonStyle {
             .scaleEffect(!reduceMotion && configuration.isPressed ? 0.98 : 1)
     }
 }
+#endif
 
 extension View {
+    func actionStyle(circle: Bool = false) -> some View {
+        #if os(macOS)
+        buttonStyle(.glass).buttonBorderShape(circle ? .circle : .capsule)
+        #else
+        buttonStyle(.plain)
+        #endif
+    }
+
+    func actionRowStyle() -> some View {
+        #if os(macOS)
+        buttonStyle(.glass).buttonBorderShape(.roundedRectangle(radius: 14))
+            .padding(.vertical, 4)
+        #else
+        buttonStyle(.plain)
+        #endif
+    }
+
     @ViewBuilder func controlGlass(_ solid: Bool, radius: CGFloat = 20) -> some View {
         if solid {
             self.background(.background, in: .rect(cornerRadius: radius))
@@ -219,6 +266,7 @@ extension View {
     }
 }
 
+#if os(iOS)
 // The surface belongs to each label, including Menu labels. The spaces between
 // controls stay transparent and do not intercept taps on the remote canvas.
 private struct SessionTool: ViewModifier {
@@ -230,11 +278,7 @@ private struct SessionTool: ViewModifier {
     let destructive: Bool
     let floating: Bool
 
-    #if os(macOS)
-    private let side: CGFloat = 38
-    #else
     private let side: CGFloat = 44
-    #endif
 
     private var foreground: Color {
         if selected || floating { return .white }
@@ -270,3 +314,4 @@ extension View {
         modifier(SessionTool(titled: titled, selected: selected, destructive: destructive, floating: floating))
     }
 }
+#endif

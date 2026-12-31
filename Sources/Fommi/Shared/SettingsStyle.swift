@@ -108,6 +108,9 @@ struct PicturePresetMenu: View {
                     .foregroundStyle(theme.accent(scheme)).accessibilityHidden(true)
             }
             .padding(14).contentShape(.rect)
+            #if os(macOS)
+            .glassEffect(.regular.tint(theme.soft.opacity(0.18)).interactive(), in: .rect(cornerRadius: 18))
+            #else
             .background {
                 RoundedRectangle(cornerRadius: 18)
                     .fill(LinearGradient(colors: [theme.soft.opacity(0.25), theme.soft.opacity(0.07)],
@@ -115,6 +118,7 @@ struct PicturePresetMenu: View {
                     .background(theme.surface(scheme).opacity(solid ? 1 : 0.5), in: .rect(cornerRadius: 18))
             }
             .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(theme.soft.opacity(0.4)))
+            #endif
         }
         .menuIndicator(.hidden).buttonStyle(.plain)
         .accessibilityLabel(L("Stream quality")).accessibilityValue(model.streamQuality.title)
@@ -160,6 +164,6 @@ struct SettingsLink: View {
             }
             .frame(minHeight: 44).contentShape(.rect)
             .foregroundStyle(enabled ? Color.primary : Color.secondary)
-        }.buttonStyle(.plain).accessibilityLabel(title)
+        }.actionRowStyle().accessibilityLabel(title)
     }
 }

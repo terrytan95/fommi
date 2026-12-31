@@ -101,7 +101,12 @@ struct PairingInviteView: View {
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
             }.padding(14).contentShape(.rect)
         }
-        .buttonStyle(.plain).controlGlass(solid, radius: 16).accessibilityIdentifier(id)
+        #if os(macOS)
+        .buttonStyle(.glass).buttonBorderShape(.roundedRectangle(radius: 16))
+        #else
+        .buttonStyle(.plain).controlGlass(solid, radius: 16)
+        #endif
+        .accessibilityIdentifier(id)
     }
 
     @ViewBuilder private func progress(_ choice: Method) -> some View {

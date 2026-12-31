@@ -33,7 +33,7 @@ struct QuickPanel: View {
                     model.navigate(.settings)
                     app.showWindow()
                 } label: { Image(systemName: "gearshape").font(.system(size: 17)) }
-                    .buttonStyle(.glass).accessibilityLabel(L("Settings"))
+                    .actionStyle(circle: true).accessibilityLabel(L("Settings"))
             }
             if model.session.established, let target = model.library.computer(model.session.target) {
                 peek(target)
@@ -58,7 +58,7 @@ struct QuickPanel: View {
                     .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.glass).buttonBorderShape(.capsule)
     }
 
     private var quickList: some View {
@@ -92,10 +92,13 @@ struct QuickPanel: View {
                         Spacer()
                         if model.session.pending == computer.id { Text(L("Cancel")) }
                         else { Image(systemName: "chevron.right").foregroundStyle(.secondary) }
-                    }.padding(.horizontal, 10).frame(minHeight: 54)
-                        .background(theme.soft.opacity(model.selection == computer.id ? 0.17 : 0),
-                                    in: .rect(cornerRadius: 13)).contentShape(.rect)
-                }.help(computer.displayName)
+                    }
+                    .padding(.horizontal, 12).frame(minHeight: 54).contentShape(.rect)
+                    .glassEffect(.regular.tint(model.selection == computer.id ? theme.soft.opacity(0.24) : nil)
+                        .interactive(), in: .rect(cornerRadius: 16))
+                }
+                .buttonStyle(.plain)
+                .help(computer.displayName)
             }
             Divider()
             HStack {
@@ -107,9 +110,10 @@ struct QuickPanel: View {
             SharingControls(model: model).controlSize(.small)
             Incoming(model: model, openWindow: app.showWindow)
             Divider()
-            Button(L("Open Fommi")) { openHome() }.keyboardShortcut("0").padding(.vertical, 3)
-            Divider()
-            Button(L("Quit Fommi")) { NSApp.terminate(nil) }.keyboardShortcut("q").padding(.vertical, 3)
+            HStack(spacing: 10) {
+                Button(L("Open Fommi")) { openHome() }.keyboardShortcut("0")
+                Button(L("Quit Fommi")) { NSApp.terminate(nil) }.keyboardShortcut("q")
+            }.buttonSizing(.flexible)
         }
     }
 
@@ -139,7 +143,9 @@ struct QuickPanel: View {
                 .accessibilityLabel(model.demo ? L("Demo desktop · View only") : L("Session picture"))
             Button(L("Open session")) { model.openSession(); app.showWindow() }
                 .buttonStyle(PrimaryButton(wide: true))
-            Button(L("Disconnect")) { model.disconnect() }
+            Button(role: .destructive) { model.disconnect() } label: {
+                Label(L("Disconnect"), systemImage: "rectangle.portrait.and.arrow.right").foregroundStyle(.red)
+            }.buttonSizing(.flexible)
             Incoming(model: model, openWindow: app.showWindow)
             Divider()
             Button {

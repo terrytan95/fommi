@@ -114,8 +114,12 @@ struct TailnetPage: View {
             if directory.binding != nil && !directory.signingIn && (!directory.busy || directory.snapshot != nil) {
                 Button { run { await directory.refresh() } } label: {
                     Label(L("Refresh devices"), systemImage: "arrow.clockwise")
-                        .labelStyle(.iconOnly).frame(width: 44, height: 44)
-                        .background(accent.opacity(0.1), in: .circle)
+                        .labelStyle(.iconOnly)
+                        #if os(iOS)
+                        .frame(width: 44, height: 44).background(accent.opacity(0.1), in: .circle)
+                        #else
+                        .glassMenuIcon(32, enabled: !directory.busy)
+                        #endif
                 }
                 .buttonStyle(.plain).foregroundStyle(accent)
                 .disabled(directory.busy).accessibilityIdentifier("tailnet.refresh")
@@ -134,10 +138,19 @@ struct TailnetPage: View {
                     }
                 } label: {
                     Label(L("More options"), systemImage: "ellipsis")
-                        .labelStyle(.iconOnly).frame(width: 44, height: 44)
-                        .background(.secondary.opacity(0.09), in: .circle)
+                        .labelStyle(.iconOnly)
+                        #if os(macOS)
+                        .glassMenuIcon(32, enabled: !directory.busy)
+                        #else
+                        .frame(width: 44, height: 44).background(.secondary.opacity(0.09), in: .circle)
+                        #endif
                 }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden)
+                #if os(macOS)
+                .menuStyle(.button).buttonStyle(.plain)
+                #else
+                .menuStyle(.borderlessButton)
+                #endif
+                .menuIndicator(.hidden)
                 .fixedSize().disabled(directory.busy).accessibilityIdentifier("tailnet.options")
             } else if directory.busy && (directory.binding == nil || directory.signingIn) {
                 ProgressView().controlSize(.small)
@@ -312,10 +325,17 @@ struct TailnetPage: View {
                     .accessibilityIdentifier("tailnet.filter")
                 if !query.isEmpty {
                     Button { query = "" } label: {
-                        Label(L("Clear search"), systemImage: "xmark.circle.fill")
+                        #if os(macOS)
+                        let symbol = "xmark"
+                        #else
+                        let symbol = "xmark.circle.fill"
+                        #endif
+                        Label(L("Clear search"), systemImage: symbol)
                             .labelStyle(.iconOnly).foregroundStyle(.secondary)
+                            #if os(iOS)
                             .frame(width: 44, height: 44).contentShape(.rect)
-                    }.buttonStyle(.plain)
+                            #endif
+                    }.actionStyle(circle: true)
                 }
             }
             .padding(.leading, 14).padding(.trailing, 4).frame(minHeight: 44)
@@ -459,11 +479,15 @@ struct TailnetPage: View {
             Label(L("Check Fommi"), systemImage: "wave.3.right")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(scheme == .dark ? Color.white : theme.strong)
+                #if os(iOS)
                 .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 44)
                 .background(accent.opacity(0.14), in: .capsule)
                 .contentShape(.capsule)
+                #else
+                .frame(maxWidth: .infinity, minHeight: 26)
+                #endif
         }
-        .buttonStyle(.plain)
+        .actionStyle()
         .disabled(directory.busy || !model.canUseDirectory)
         .opacity(directory.busy || !model.canUseDirectory ? 0.55 : 1)
     }

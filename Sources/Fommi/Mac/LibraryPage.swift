@@ -25,7 +25,7 @@ struct LibraryPage: View {
                             Button(L("Try again")) { model.connect(id) }
                         }
                         Button { model.session.finish(nil) } label: { Image(systemName: "xmark") }
-                            .buttonStyle(.plain).accessibilityLabel(L("Dismiss"))
+                            .actionStyle(circle: true).accessibilityLabel(L("Dismiss"))
                     }
                     .padding(12).background(.secondary.opacity(0.09), in: .rect(cornerRadius: 13))
                     .padding(.horizontal, padding)
@@ -63,8 +63,11 @@ struct LibraryPage: View {
                                     Spacer()
                                     Menu {
                                         Button(L("Clear recent connections…")) { clearing = true }
-                                    } label: { Label(L("More actions"), systemImage: "ellipsis.circle") }
-                                    .menuStyle(.borderlessButton).labelStyle(.iconOnly).fixedSize()
+                                    } label: {
+                                        Label(L("More actions"), systemImage: "ellipsis")
+                                            .labelStyle(.iconOnly).glassMenuIcon(28)
+                                    }
+                                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
                                 }.padding(.top, 6)
                             }
                             rows(narrow)
@@ -244,13 +247,13 @@ private struct ComputerRow: View {
                         Text(model.lastUsed(computer)).frame(width: 102, alignment: .leading)
                     }
                 }.frame(minHeight: narrow ? 60 : 67).contentShape(.rect)
-            }.buttonStyle(.plain).accessibilityAddTraits(model.selection == computer.id ? .isSelected : [])
+            }.buttonStyle(RowPressStyle(radius: 10)).accessibilityAddTraits(model.selection == computer.id ? .isSelected : [])
                 .onKeyPress(.return) { model.performPrimary(computer.id); return .handled }
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 Button { model.library.toggleFavorite(computer.id) } label: {
                     Image(systemName: saved ? "star.fill" : "star")
                         .foregroundStyle(saved ? theme.soft : .secondary)
-                }.buttonStyle(.plain).accessibilityLabel(saved ? L("Remove favorite") : L("Add favorite"))
+                }.actionStyle(circle: true).controlSize(.small).accessibilityLabel(saved ? L("Remove favorite") : L("Add favorite"))
                 DeviceMenu(model: model, computer: computer)
             }.frame(width: 61)
         }

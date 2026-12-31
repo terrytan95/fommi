@@ -24,7 +24,8 @@ import Testing
         let show = ShowControlCode(model: model).frame(width: 418)
         let approval = PairingCard(model: model, incoming: true).frame(width: 418)
         for sheet in [AnyView(add), AnyView(enter), AnyView(show), AnyView(approval)] {
-            let root = NSHostingView(rootView: sheet.padding(26).background(Mist()).environment(\.colorScheme, scheme))
+            let root = NSHostingView(rootView: sheet.padding(26).background(Mist())
+                .modifier(FommiColors(model: model)).environment(\.colorScheme, scheme))
             window.contentView = root
             let size = root.fittingSize
             #expect((450...680).contains(size.width))
@@ -120,6 +121,14 @@ import Testing
     #expect(FommiApp.popoverBehavior([], preview: false) == .canJoinAllSpaces)
 }
 
+@MainActor @Test func glassButtonKeepsDeviceMenuSize() throws {
+    let model = Workspace(demoAt: .now)
+    let computer = try #require(model.library.computers.first)
+    let menu = DeviceMenu(model: model, computer: computer).modifier(FommiColors(model: model))
+    let size = NSHostingView(rootView: menu).fittingSize
+    #expect(size.width >= 26 && size.height >= 26)
+}
+
 @MainActor @Test func quickListAndPeekUseActiveWindowGlass() throws {
     let model = Workspace(demoAt: .now)
     let app = FommiApp()
@@ -133,8 +142,10 @@ import Testing
     for connected in [false, true] {
         if connected { model.connect(model.library.favorites[0]) }
         #expect(model.session.established == connected)
-        let root = NSHostingView(rootView: QuickPanel(model: model, app: app))
-        root.frame = NSRect(x: 0, y: 0, width: 348, height: 580)
+        let root = NSHostingView(rootView: QuickPanel(model: model, app: app).modifier(FommiColors(model: model)))
+        let size = root.fittingSize
+        #expect(size.width == 348 && size.height <= 580)
+        root.frame = NSRect(origin: .zero, size: size)
         root.layoutSubtreeIfNeeded()
         if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
             #expect(background(in: root) == nil)
@@ -246,7 +257,7 @@ import Testing
         model.pictureOpen = scheme == .dark
         model.drawerOpen = scheme == .dark
         let view = NSHostingView(rootView: MacSession(model: model, app: app)
-            .environment(\.colorScheme, scheme))
+            .modifier(FommiColors(model: model)).environment(\.colorScheme, scheme))
         window.contentView = view
         view.layoutSubtreeIfNeeded()
         #expect(view.fittingSize.width <= 820)
