@@ -63,12 +63,35 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "Draft"):
                 release.vacant("v0.0.52")
 
-    def test_stale_or_public_main_stops(self):
-        for private, sha in [(False, "checked"), (True, "changed")]:
-            repo = dict(private=private, full_name=release.REPO, default_branch="main")
-            with patch.object(release, "api", side_effect=[repo, dict(sha=sha)]):
-                with self.assertRaises(SystemExit):
+    def test_only_current_public_fommi_main_can_publish(self):
+        repo = dict(id=1516677938, private=False, visibility="public", full_name=release.REPO, default_branch="main")
+        with patch.object(release, "api", side_effect=[repo, dict(sha="checked")]), \
+             patch.object(release, "read", side_effect=["checked", "main"]):
+            release.verify_main("checked")
+        for changed in [dict(private=True), dict(visibility="internal"), dict(id=1),
+                        dict(full_name="other/fommi"), dict(default_branch="other")]:
+            with self.subTest(changed=changed), patch.object(release, "api", return_value=repo | changed):
+                with self.assertRaisesRegex(SystemExit, "public Fommi"):
                     release.verify_main("checked")
+        with patch.object(release, "api", side_effect=[repo, dict(sha="changed")]):
+            with self.assertRaisesRegex(SystemExit, "main moved"):
+                release.verify_main("checked")
+
+    def test_delayed_pr_link_is_retried_but_never_skips_verification(self):
+        user = dict(login="terrytan95")
+        pr = dict(number=56, merged=True, merge_commit_sha="merge", base=dict(ref="main"),
+                  user=user, merged_by=user, head=dict(repo=dict(full_name=release.REPO), sha="topic"))
+        replies = [[], [pr], pr, dict(commit=dict(tree=dict(sha="same")))]
+        with patch.object(release, "verify_main") as verify, patch.object(release.time, "sleep") as wait, \
+             patch.object(release, "api", side_effect=replies), patch.object(release, "read", return_value="same"):
+            self.assertEqual(release.verify_merge("merge"), 56)
+            wait.assert_called_once()
+            self.assertEqual(verify.call_count, 2)
+        with patch.object(release, "verify_main"), patch.object(release.time, "sleep") as wait, \
+             patch.object(release, "api", return_value=[]):
+            with self.assertRaisesRegex(SystemExit, "owner-merged"):
+                release.verify_merge("merge")
+            self.assertEqual(wait.call_count, 3)
 
     def test_publish_only_after_verified_download(self):
         with tempfile.TemporaryDirectory() as directory:
