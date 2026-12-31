@@ -52,6 +52,7 @@ extension Workspace {
         guard !demo, session.target != id else { return }
         do {
             try await pairingStore.forget(id)
+            library.clearRoutes(involving: id)
             pins[id] = nil
             paths[id] = nil
         } catch { if session.target == nil { session.finish(nil, reason: .secureStore) } }
@@ -444,7 +445,9 @@ final class Viewer {
 
     private func failed(_ problem: Problem) {
         guard let model = active else { return }
-        if problem == .lost, retryAvailable, model.session.established, model.pins[record.id] != nil {
+        // A dropped relay may mean either host revoked access. Require a new user action.
+        if problem == .lost, model.viaBridge == nil, retryAvailable,
+           model.session.established, model.pins[record.id] != nil {
             model.session.invalidate(token, reason: .reconnecting)
             stop()
             model.endpoint = nil

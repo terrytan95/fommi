@@ -24,7 +24,7 @@ struct BridgeRoute: Codable, Equatable, Sendable {
 final class SessionCircuit {
     private let outer: Link
     private var other: Link?
-    private weak var inner: Link?
+    private var inner: Link?
     private var adapter: NWConnection?
     private var listener: NWListener?
     private var finishWaiting: (() -> Void)?
@@ -45,6 +45,7 @@ final class SessionCircuit {
         other?.close(.lost)
         outer.close(.lost)
         inner?.close(.lost)
+        inner = nil
     }
 
     func join(_ destination: Link) {

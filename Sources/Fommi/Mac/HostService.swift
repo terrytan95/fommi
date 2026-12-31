@@ -271,7 +271,9 @@ final class HostService {
 
     func stopRelay() {
         forwarding?.close(.ended)
-        receiving?.close(.ended)
+        guard receiving != nil else { return }
+        if stream != nil { end(.end) }
+        else { receiving?.close(.ended) }
     }
 
     private func relay(_ request: Packet, from channel: Link, peer: Fingerprint,
@@ -559,7 +561,7 @@ final class HostService {
     func stopGuest(_ id: UUID) {
         if guest?.id == id {
             if receiving != nil { model?.acceptRelayed = false }
-            end(.end)
+            else { end(.end) }
         }
     }
 
@@ -596,7 +598,8 @@ final class HostService {
         sentFrame = false
         if let packet {
             channel?.arm(for: .seconds(1))
-            channel?.send(Packet(type: packet), thenClose: true)
+            // A loopback write can finish before the relay has forwarded the final packet.
+            channel?.send(Packet(type: packet), thenClose: channel?.circuit == nil)
         } else { channel?.close() }
     }
 

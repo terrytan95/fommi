@@ -156,7 +156,8 @@ extension Workspace {
         case .unreachable: return ("link.badge.plus", L("Not reachable"), false)
         case .checking: return ("hourglass", L("Checking…"), false)
         default:
-            if let path = computer.bridge, let bridge = library.computer(path.computer) {
+            if let path = computer.bridge, pins[computer.id] == path.destination,
+               pins[path.computer] == path.bridgePin, let bridge = library.computer(path.computer) {
                 return ("point.3.connected.trianglepath.dotted",
                         String(format: path.automatic ? L("Auto via %@") : L("Via %@"), bridge.displayName), false)
             }

@@ -36,7 +36,7 @@ Use three authorized lab devices running 0.0.27 or later. Keep test desktops emp
 4. On the destination allow new connections. On Mac enable **Accept requests via trusted bridges**. Windows asks for local approval of the trusted bridge on each attempt. Verify the final request identifies the original controller.
 5. In the controller’s saved computer menu, choose **Connection route** and the bridge. **Relay only** tests the bridge path. **Direct, then relay** tries ordinary addresses before Tailscale addresses, then uses the bridge for reachability failures. An identity mismatch or denial must stop the attempt. **Direct only** clears the preference.
 6. Check the bridge name under **Picture → Connection details**. Relay uses a separate end-to-end TLS connection over TCP, with no QUIC video lane. The bridge handles encrypted bytes and sees endpoint identities and traffic timing. It must never start screen capture or input for a relay session.
-7. Test a denied final request, view-only access, a changed pin, revocation, interruption and stopping sharing. The bridge must reject unlisted computers. A remote request cannot select an arbitrary address or port. Record real LAN and Tailscale results separately from loopback tests.
+7. Test a denied final request, view-only access, a changed pin, revocation, interruption and stopping sharing. The bridge must reject unlisted computers. A remote request cannot select an arbitrary address or port. After a relayed session ends or drops, connect again manually. Forgetting either pairing clears that route. Record real LAN and Tailscale results separately from loopback tests.
 
 ## Tailscale directory
 
