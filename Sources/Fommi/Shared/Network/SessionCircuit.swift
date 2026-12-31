@@ -29,15 +29,21 @@ final class SessionCircuit {
     private var listener: NWListener?
     private var finishWaiting: (() -> Void)?
     private var stopped = false
+    private var media: (NWConnection, NWConnection)?
+    let videoTransport: Link?
 
-    init(_ outer: Link) {
+    init(_ outer: Link, video: Bool = false) {
         self.outer = outer
+        videoTransport = video ? outer : nil
         outer.circuit = self
     }
 
     func stop() {
         guard !stopped else { return }
         stopped = true
+        media?.0.cancel()
+        media?.1.cancel()
+        media = nil
         finishWaiting?()
         finishWaiting = nil
         listener?.cancel()
@@ -52,6 +58,48 @@ final class SessionCircuit {
         other = destination
         destination.circuit = self
         forward(destination.connection)
+    }
+
+    // Mirror only the two authenticated TCP endpoint pairs. Neither side supplies
+    // a UDP address or port. The bridge never terminates the inner QUIC session.
+    func startMedia(to destination: Link) -> Bool {
+        func socket(_ link: Link) -> NWConnection? {
+            guard let local = link.connection.currentPath?.localEndpoint, let remote = link.remote,
+                  case .hostPort = local, case .hostPort = remote else { return nil }
+            let options = NWParameters.udp
+            options.requiredLocalEndpoint = local
+            options.preferNoProxies = true
+            return NWConnection(to: remote, using: options)
+        }
+        guard !stopped, media == nil, let client = socket(outer), let host = socket(destination) else { return false }
+        media = (client, host)
+        client.start(queue: FommiTLS.io)
+        host.start(queue: FommiTLS.io)
+        Self.passDatagrams(client, host, initial: true)
+        return true
+    }
+
+    // Keep the forwarding queue bounded and off the UI thread. A failed UDP
+    // path leaves the parent stream alive for keyframes and reliable fallback.
+    nonisolated private static func passDatagrams(_ source: NWConnection, _ target: NWConnection,
+                                                 initial: Bool = false) {
+        source.receiveMessage { data, _, complete, error in
+            guard error == nil, complete, let data, let first = data.first, data.count <= 2048,
+                  !initial || (data.count >= 1200 && first & 0xc0 == 0xc0) else {
+                source.cancel()
+                target.cancel()
+                return
+            }
+            target.send(content: data, completion: .contentProcessed { error in
+                if error != nil { source.cancel(); target.cancel(); return }
+                if initial {
+                    // Only return traffic after the client starts QUIC. Pipeline
+                    // a bounded window so each fragment needn't wait for a send.
+                    for _ in 0..<8 { passDatagrams(target, source) }
+                }
+                passDatagrams(source, target)
+            })
+        }
     }
 
     private func forward(_ socket: NWConnection) {
@@ -171,6 +219,13 @@ final class SessionCircuit {
             }
         }
         throw Problem.lost
+    }
+}
+
+extension Link {
+    var videoTransport: Link? {
+        if let circuit { return circuit.videoTransport }
+        return self
     }
 }
 

@@ -122,6 +122,7 @@ func FommiNodeRelay(account, peer, address *C.char, secret unsafe.Pointer) C.int
 	if current == nil {
 		return 0
 	}
+	var control net.Addr
 	dial := func(ctx context.Context, network string) (net.Conn, error) {
 		node.Lock()
 		defer node.Unlock()
@@ -132,7 +133,18 @@ func FommiNodeRelay(account, peer, address *C.char, secret unsafe.Pointer) C.int
 		if err != nil || !visiblePeer(s, binding, id, ip) {
 			return nil, net.ErrClosed
 		}
-		return current.Dial(ctx, network, netip.AddrPortFrom(ip, sessionPort).String())
+		target := netip.AddrPortFrom(ip, sessionPort)
+		if network == "udp" && control != nil {
+			// A bridge accepts UDP only from the exact tailnet TCP source.
+			if media, err := pairedMedia(current.ListenPacket, control, target); err == nil {
+				return media, nil
+			}
+		}
+		conn, err := current.Dial(ctx, network, target.String())
+		if network == "tcp" && err == nil {
+			control = conn.LocalAddr()
+		}
+		return conn, err
 	}
 	port, err := relay(ticket, func(ctx context.Context) (net.Conn, error) { return dial(ctx, "tcp") },
 		func(ctx context.Context) (net.Conn, error) { return dial(ctx, "udp") })

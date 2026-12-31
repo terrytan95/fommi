@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Testing
 @testable import Fommi
 
@@ -11,6 +12,9 @@ import Testing
     }
     #expect(throws: Problem.incompatible) { try Packet(type: .relayOpen, ticket: Data([1])).encode() }
     #expect(throws: Problem.incompatible) { try Packet(type: .relayReady, control: true).encode() }
+    #expect(throws: Problem.incompatible) { try Packet(type: .availability, relayVideo: true).encode() }
+    #expect(throws: Problem.incompatible) { try Packet(type: .relayReady, relayVideo: false).encode() }
+    #expect(try Packet.parse(Data(#"{"type":"relayReady"}"#.utf8)).relayVideo == nil)
     let ordered = Computer(name: "Host", addresses: ["100.65.0.1", "192.168.1.22"], kind: .pc)
     #expect(ordered.directCandidates == ["192.168.1.22", "100.65.0.1"])
     for reason in [Problem.identity, .changedPeer, .refused, .secureStore, .localNetwork, .cancelled] {
@@ -18,7 +22,16 @@ import Testing
     }
 }
 
-@MainActor @Test func relayRequiresThreeIdentitiesAndFinalApproval() async throws {
+enum RelayMediaCase: Sendable {
+    case jpeg, quic, udpBusy
+    static var supported: [Self] {
+        VideoEncoder.preferred(for: .hevc) == .hevc && VideoDecoder.preferred == .hevc
+            ? [.jpeg, .quic, .udpBusy] : [.jpeg]
+    }
+}
+
+@MainActor @Test(arguments: RelayMediaCase.supported)
+func relayRequiresThreeIdentitiesAndFinalApproval(media: RelayMediaCase) async throws {
     let names = (0..<3).map { _ in "Fommi.relay." + UUID().uuidString }
     let nodes = try names.map { name in
         let node = Workspace(storage: try #require(UserDefaults(suiteName: name)))
@@ -39,6 +52,18 @@ import Testing
     bridge.trustStore = bridgeTrust
     host.trustStore = hostTrust
     let screen = TestDesktop(), intermediate = TestDesktop()
+    if media != .jpeg {
+        let encoder = VideoEncoder(rate: .sixty)
+        let frame = ScreenFrame(pixels: try testScreenPixels(width: 1280, height: 720), received: .now)
+        var generation = -1
+        screen.frameSource = { [weak screen] _, _ in
+            if let screen, generation != screen.resets {
+                generation = screen.resets
+                await encoder.prepare(width: 1280, height: 720, preferred: .hevc)
+            }
+            return try await frame.encode(using: encoder)
+        }
+    }
     let target = HostService(model: host, desktop: screen, loopbackOnly: true)
     host.service = target
     target.start()
@@ -49,6 +74,18 @@ import Testing
     hub.start()
     try await waitFor { hub.port != nil }
     let port = try #require(hub.port)
+    var blocker: NWListener?
+    defer { blocker?.cancel() }
+    if media == .udpBusy {
+        let options = NWParameters.udp
+        options.requiredInterfaceType = .loopback
+        options.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: try #require(NWEndpoint.Port(rawValue: port)))
+        let reserve = try NWListener(using: options)
+        blocker = reserve
+        reserve.newConnectionHandler = { $0.cancel() }
+        reserve.start(queue: FommiTLS.io)
+        try await waitFor { reserve.port?.rawValue == port }
+    }
     let waypoint = Computer(name: "Bridge", addresses: ["127.0.0.1"], kind: .mini)
     var remote = Computer(name: "Destination", addresses: ["127.0.0.1"], kind: .desktop)
     remote.bridge = BridgeRoute(computer: waypoint.id, bridgePin: bridgePin, destination: hostPin, automatic: false)
@@ -105,10 +142,26 @@ import Testing
     try await waitFor { client.canvas && screen.captures >= 3 }
     #expect(!client.session.canControl && client.viaBridge == waypoint.displayName)
     #expect(intermediate.captures == 0 && intermediate.events.isEmpty && intermediate.approvals == 0)
+    if media == .udpBusy {
+        try await waitFor({ client.session.measurements != nil && target.lane?.stopped == true }, seconds: 6)
+        #expect(client.session.measurements?.usedDatagrams == false && screen.approvals == 1)
+        #expect(client.session.receivedVideo == .hevc && !client.session.canControl)
+    }
+    if media == .quic {
+        let key = client.session.key
+        try await waitFor({ client.session.measurements?.usedDatagrams == true }, seconds: 5)
+        #expect(hub.lane == nil && !client.session.canControl)
+        let lane = try #require(target.lane)
+        _ = try #require(lane.transmit(Data([1])))
+        try await waitFor({ screen.resets == 1 && client.session.measurements?.usedDatagrams == false }, seconds: 5)
+        #expect(client.session.key == key && screen.approvals == 1 && !client.session.canControl)
+        #expect(client.session.media.display?.pixels != nil && lane.stopped)
+    }
     let guest = try #require(host.host.guests.first)
     target.stopGuest(guest.id)
     try await waitFor { client.session.target == nil && bridge.relayActivity == nil && host.relayActivity == nil }
     #expect(client.session.problem == .ended && !host.acceptRelayed)
+    screen.frameSource = nil
     host.acceptRelayed = true
     try begin()
     try await waitFor { host.incoming != nil && client.pairing != nil }

@@ -55,6 +55,8 @@ struct Packet: Codable, Sendable {
     var refinement: Bool?
     var quality: StreamQuality?
     var patch: FramePatch?
+    // Optional on the outer handshake only. Older bridges omit the acknowledgement.
+    var relayVideo: Bool?
 
     // Compact profile keeps the offer within 8 KiB and readable by older controllers.
     static func offer(_ capabilities: PictureCapabilities) -> Packet {
@@ -84,6 +86,7 @@ struct Packet: Codable, Sendable {
     }
 
     private var validSize: Bool {
+        if let relayVideo, !relayVideo || ![.relayOpen, .relayDeliver, .relayReady].contains(type) { return false }
         if type == .relayOpen || type == .relayDeliver || type == .relayReady {
             return (type == .relayReady ? ticket == nil : ticket?.count == 32)
                 && size == nil && input == nil && picture == nil && choices == nil && profile == nil
