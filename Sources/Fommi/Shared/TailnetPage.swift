@@ -58,7 +58,10 @@ struct TailnetPage: View {
                     } else if unlinking {
                         ProgressView().frame(maxWidth: .infinity)
                     } else if directory.busy {
-                        loading
+                        ZStack {
+                            Color.clear.containerRelativeFrame(.vertical) { height, _ in height * 0.66 }
+                            loading
+                        }
                     } else {
                         #if os(iOS)
                         if directory.error == .reauthenticate {
@@ -162,7 +165,7 @@ struct TailnetPage: View {
         }
         .multilineTextAlignment(.center).padding(.horizontal)
         .frame(maxWidth: .infinity)
-        .containerRelativeFrame(.vertical) { height, _ in max(260, height * 0.66) }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func run(_ action: @escaping @MainActor () async -> Void) {
@@ -311,7 +314,7 @@ struct TailnetPage: View {
                     Button { query = "" } label: {
                         Label(L("Clear search"), systemImage: "xmark.circle.fill")
                             .labelStyle(.iconOnly).foregroundStyle(.secondary)
-                            .frame(width: 38, height: 44)
+                            .frame(width: 44, height: 44).contentShape(.rect)
                     }.buttonStyle(.plain)
                 }
             }
@@ -435,6 +438,7 @@ struct TailnetPage: View {
                                 Button(ready.control ? L("Request control") : L("Request view")) {
                                     run { await directory.act(on: node, in: model, connect: true) }
                                 }.buttonStyle(PrimaryButton(wide: true))
+                                    .disabled(directory.busy || !model.canUseDirectory)
                             }
                         }
                         if ready != nil {
@@ -446,7 +450,6 @@ struct TailnetPage: View {
             }
         }
         .padding(.vertical, 10)
-        .disabled(directory.busy || !model.canUseDirectory)
     }
 
     private func checkButton(_ node: TailnetDevice) -> some View {
@@ -461,6 +464,7 @@ struct TailnetPage: View {
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain)
+        .disabled(directory.busy || !model.canUseDirectory)
         .opacity(directory.busy || !model.canUseDirectory ? 0.55 : 1)
     }
 
