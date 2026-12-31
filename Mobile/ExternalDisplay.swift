@@ -99,17 +99,14 @@ struct MobileFrame: View {
         let transform = model.session.transform.fitting(coverage)
         let local = model.session.canControl && (model.controls.touch == .trackpad || !interactive)
         let active = interactive != ExternalDisplay.shared.presenting && model.session.phase == .connected && !model.demo
-        let viewport = active ? size.applying(.init(scaleX: displayScale * coverage.width,
-                                                   y: displayScale * coverage.height)) : nil
-        VideoSurface(frame: frame, cursor: nil).frame(width: size.width, height: size.height)
-            .scaleEffect(x: transform.magnification.width, y: transform.magnification.height)
-            .offset(x: transform.offset.x * size.width, y: transform.offset.y * size.height)
+        let viewport = active ? size.applying(.init(scaleX: displayScale * transform.magnification.width,
+                                                   y: displayScale * transform.magnification.height)) : nil
+        VideoSurface(frame: frame, cursor: local ? nil : model.session.remoteCursor, transform: transform)
+            .frame(width: size.width, height: size.height)
             .accessibilityHidden(true)
             .overlay {
                 if local {
                     RemoteArrow(point: transform.viewPoint(model.session.pointer.point))
-                } else if let cursor = model.session.remoteCursor {
-                    RemoteArrow(point: transform.viewPoint(CGPoint(x: cursor.x, y: cursor.y)))
                 }
                 if interactive && !inputSuspended { RemoteSurface(model: model, coverage: coverage) }
             }
@@ -126,8 +123,13 @@ struct MobileFrame: View {
                 let next = model.session.transform.fitting(value)
                 if model.session.transform != next { model.session.transform = next }
             }
-            .onChange(of: viewport, initial: true) { _, pixels in
-                if let pixels { model.session.viewportPixels = pixels }
+            .task(id: viewport) {
+                guard let viewport, let key = model.session.key else { return }
+                // Avoid restarting the host capture for every intermediate pinch size.
+                if transform.scale > 1 { try? await Task.sleep(for: .milliseconds(250)) }
+                guard !Task.isCancelled, model.session.key == key, model.session.phase == .connected,
+                      interactive != ExternalDisplay.shared.presenting else { return }
+                model.session.viewportPixels = viewport
             }
     }
 }

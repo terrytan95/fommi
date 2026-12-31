@@ -448,9 +448,10 @@ final class Viewer {
         let picture = model.session.picture
         let preset = refinement ? model.streamQuality : .balanced
         let desktop = adaptive ? CGSize(width: 1920, height: 1080) : nil
+        let videoCap = refinement && video != .jpeg ? preset.maxAutoTier : min(MobilePictureTarget.topTier - 1, preset.maxAutoTier)
         let target = mobileTarget.request(picture.requested, choices: choices,
                                              viewport: model.session.viewportPixels ?? desktop,
-                                             aspect: model.session.frameAspect, maxTier: preset.maxAutoTier)
+                                             aspect: model.session.frameAspect, maxTier: videoCap)
         let requested = policy.target(target, automatic: adaptive && picture.requested.rate == .auto, choices: choices)
         guard !awaitingKey || outstanding.isEmpty else { return }
         let window = adaptive ? min(policy.depth, preset == .responsive ? 2 : 5) : 2

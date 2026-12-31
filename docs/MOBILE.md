@@ -26,6 +26,8 @@ The floating bar has exit, fit or fill, keyboard when allowed, more actions and 
 
 On supported hosts **Auto** aims for 60 fps. Auto resolution uses the visible pixel size and the source shape. It steps down after sustained slow delivery and increases more gradually when delivery recovers. A fixed size or rate retains its own setting. Current Apple peers prefer hardware H.265, then hardware H.264, with JPEG available during startup or when video is unavailable. Earlier hosts and Windows use JPEG. The session reports the received size, codec and measured frames per second. Measure while scrolling or moving a window. A stationary desktop can produce very few changes. The OS, network and available hardware determine the rate you see.
 
+Choose **4K · 3840 × 2160** in **Session picture** to request the largest frame. The host fits the desktop inside that size without upscaling. With current Apple video peers, Balanced and Fine detail can also reach 4K automatically on a large display or after you zoom in. For high refresh rates, try 90 or 120 fps and compare the measured rate while moving a window. Lower the resolution if motion becomes uneven.
+
 ## Controls
 
 Open **Settings → Controls** or tap the hand in a session. Search by setting name. The app saves preferences separately from computers and pairings. Demo uses a temporary copy of the defaults and never sends input.
