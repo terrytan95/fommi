@@ -349,7 +349,8 @@
 "Fill windows" = "Fill windows";
 "Fommi is open in another window" = "Fommi is open in another window";
 "Hold for secondary click" = "Hold for secondary click";
-"Mac app" = "Mac app";
+"Remote app" = "Remote app";
+"Remote screen" = "Remote screen";
 "Mac dictation shortcut" = "Mac dictation shortcut";
 "Match each shortcut to the one on your Mac. Fommi can send the shortcut but can’t verify which app handled it. Audio is never streamed to the Mac." = "Match each shortcut to the one on your Mac. Fommi can send the shortcut but can’t verify which app handled it. Audio is never streamed to the Mac.";
 "Natural scrolling" = "Natural scrolling";
@@ -358,8 +359,9 @@
 "Open the keyboard when a supported Mac reports a text field in focus. Fommi checks the field type only. Secure fields are excluded." = "Open the keyboard when a supported Mac reports a text field in focus. Fommi checks the field type only. Secure fields are excluded.";
 "Physical keyboard" = "Physical keyboard";
 "Picture on external display" = "Picture on external display";
-"Picture zooms locally. Pan with two fingers when zoomed. Mac app and physical trackpad pinches use the app’s zoom shortcuts where supported." = "Picture zooms locally. Pan with two fingers when zoomed. Mac app and physical trackpad pinches use the app’s zoom shortcuts where supported.";
-"Pinch" = "Pinch";
+"Zoom the remote screen on this device. Drag with two fingers to pan when zoomed in. A physical trackpad still uses the remote app’s zoom shortcuts." = "Zoom the remote screen on this device. Drag with two fingers to pan when zoomed in. A physical trackpad still uses the remote app’s zoom shortcuts.";
+"Pinch to zoom within the remote app. The app must support keyboard shortcuts for zooming." = "Pinch to zoom within the remote app. The app must support keyboard shortcuts for zooming.";
+"Pinch to zoom" = "Pinch to zoom";
 "Put the mouse in pairing mode. In Settings → Bluetooth, select it and review any pairing prompt. Return to Fommi to use it." = "Put the mouse in pairing mode. In Settings → Bluetooth, select it and review any pairing prompt. Return to Fommi to use it.";
 "Reset zoom" = "Reset zoom";
 "Right Command twice" = "Right Command twice";
