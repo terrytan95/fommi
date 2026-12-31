@@ -59,22 +59,38 @@ enum ColorTheme: String, CaseIterable, Sendable {
 
 extension EnvironmentValues {
     @Entry var fommiTheme: ColorTheme = .mint
+    @Entry var fommiFrost = false
 }
 
 // Each hosting root observes its own workspace, including the Mac status popover.
 struct FommiColors: ViewModifier {
     let model: Workspace
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var solid
 
     func body(content: Content) -> some View {
         let theme = model.colorTheme
         content.environment(\.fommiTheme, theme)
+            .environment(\.fommiFrost, model.frostedBackground && !solid)
             #if os(macOS)
             .buttonStyle(.glass)
             .tint(theme == .mint ? nil : theme.accent(scheme))
             #else
             .tint(theme.accent(scheme))
             #endif
+    }
+}
+
+struct FrostSetting: View {
+    @Binding var enabled: Bool
+
+    var body: some View {
+        Toggle(isOn: $enabled) {
+            SettingLabel(title: L("Frosted background"), icon: "square.on.square")
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .toggleStyle(.switch).settingsRow()
+        .accessibilityIdentifier("settings.frost")
     }
 }
 

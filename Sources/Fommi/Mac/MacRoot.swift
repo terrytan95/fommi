@@ -4,6 +4,7 @@ struct MacRoot: View {
     @Bindable var model: Workspace
     let app: FommiApp
     @Environment(\.accessibilityReduceMotion) private var noMotion
+    @Environment(\.fommiFrost) private var frost
 
     var body: some View {
         VStack(spacing: 0) {
@@ -76,6 +77,7 @@ struct MacRoot: View {
         .onChange(of: model.language) { _, _ in app.updateLanguage() }
         .task { await model.refreshPins() }
         .onChange(of: model.appearance, initial: true) { _, mode in app.applyAppearance(mode) }
+        .onChange(of: frost, initial: true) { _, enabled in app.applyFrost(enabled) }
         .onChange(of: model.section) { _, _ in model.session.blur() }
         .animation(noMotion ? nil : .easeInOut(duration: 0.18), value: model.setup)
     }

@@ -133,6 +133,7 @@ import Testing
             AppearancePicker(selection: .constant(.system)).labelsHidden()
         }),
         AnyView(ColorThemeSetting(selection: .constant(.mint), demo: true)),
+        AnyView(FrostSetting(enabled: .constant(true))),
         AnyView(SettingLine(title: L("Language"), icon: "globe", id: "language") {
             LanguagePicker(selection: .constant(.system)).labelsHidden().controlSize(.large)
         }),
@@ -183,16 +184,44 @@ import Testing
     #expect(size.width == 348 && (500...580).contains(size.height))
 }
 
+@MainActor private func background(in view: NSView, material: NSVisualEffectView.Material) -> NSVisualEffectView? {
+    if let glass = view as? NSVisualEffectView, glass.material == material { return glass }
+    for child in view.subviews {
+        if let glass = background(in: child, material: material) { return glass }
+    }
+    return nil
+}
+
+@MainActor @Test func frostedBackgroundPersistsAndRespectsSystemTransparency() throws {
+    let suite = "Fommi.test.frost." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let model = Workspace(storage: defaults)
+    #expect(!model.frostedBackground)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 300),
+                          styleMask: .borderless, backing: .buffered, defer: true)
+    for enabled in [false, true, false] {
+        model.frostedBackground = enabled
+        let demo = Workspace(demoAt: .now, frostedBackground: enabled)
+        demo.frostedBackground.toggle()
+        #expect(Workspace(storage: defaults).frostedBackground == enabled)
+        let root = NSHostingView(rootView: Mist().modifier(FommiColors(model: model)))
+        window.contentView = root
+        root.layoutSubtreeIfNeeded()
+        let glass = background(in: root, material: .underWindowBackground)
+        if enabled && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+            #expect(glass?.blendingMode == .behindWindow && glass?.state == .active)
+        } else {
+            #expect(glass == nil)
+        }
+    }
+    window.contentView = nil
+    #expect(defaults.data(forKey: Workspace.storageKey) == nil)
+}
+
 @MainActor @Test func quickListAndPeekUseActiveWindowGlass() throws {
     let model = Workspace(demoAt: .now)
     let app = FommiApp()
-    func background(in view: NSView) -> NSVisualEffectView? {
-        if let glass = view as? NSVisualEffectView, glass.material == .popover { return glass }
-        for child in view.subviews {
-            if let glass = background(in: child) { return glass }
-        }
-        return nil
-    }
     for connected in [false, true] {
         if connected { model.connect(model.library.favorites[0]) }
         #expect(model.session.established == connected)
@@ -202,10 +231,10 @@ import Testing
         root.frame = NSRect(origin: .zero, size: size)
         root.layoutSubtreeIfNeeded()
         if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
-            #expect(background(in: root) == nil)
+            #expect(background(in: root, material: .popover) == nil)
             continue
         }
-        let glass = try #require(background(in: root))
+        let glass = try #require(background(in: root, material: .popover))
         #expect(glass.blendingMode == .behindWindow)
         #expect(glass.state == .active)
     }

@@ -242,6 +242,16 @@ final class ControllerUITests: XCTestCase {
         }
         XCTAssertEqual(rows[1].midY - rows[0].midY, 56, accuracy: 1)
         XCTAssertEqual(rows[3].midY - rows[2].midY, 56, accuracy: 1)
+        let frost = app.switches["settings.frost"].firstMatch
+        XCTAssertTrue(frost.waitForExistence(timeout: 3) && frost.isHittable)
+        let wasOn = frost.value as? String == "1"
+        let knob = frost.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -24, dy: 0))
+        knob.tap()
+        XCTAssertEqual(frost.value as? String, wasOn ? "0" : "1")
+        capture("Settings-Frost")
+        knob.tap()
+        XCTAssertEqual(frost.value as? String, wasOn ? "1" : "0")
         capture("22-Settings")
         select("settings.picture")
         XCTAssertTrue(app.staticTexts["picture.rate.label"].waitForExistence(timeout: 4))

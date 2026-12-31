@@ -275,6 +275,8 @@ struct MacSettings: View {
                     Divider()
                     ColorThemeSetting(selection: $model.colorTheme, demo: model.demo)
                     Divider()
+                    FrostSetting(enabled: $model.frostedBackground)
+                    Divider()
                     SettingLine(title: L("Language"), icon: "globe", id: "settings.language") {
                         LanguagePicker(selection: $model.language).labelsHidden().controlSize(.large)
                     }

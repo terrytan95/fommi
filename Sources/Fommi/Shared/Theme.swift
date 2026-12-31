@@ -116,20 +116,35 @@ extension Color {
 
 struct Mist: View {
     @Environment(\.fommiTheme) private var theme
+    @Environment(\.fommiFrost) private var frost
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var solid
 
     var body: some View {
         let dark = scheme == .dark
         ZStack {
-            theme.surface(scheme)
-            if !solid {
-                RadialGradient(colors: [theme.soft.opacity(theme == .mint ? (dark ? 0.15 : 0.22) : (dark ? 0.20 : 0.36)), .clear],
-                               center: .topLeading, startRadius: 0, endRadius: 500)
-                RadialGradient(colors: [theme.glow.opacity(theme == .mint ? (dark ? 0.055 : 0.09) : (dark ? 0.10 : 0.22)), .clear],
-                               center: .bottomTrailing, startRadius: 0, endRadius: 380)
+            #if os(macOS)
+            if frost {
+                WindowGlass(material: .underWindowBackground)
+                theme.surface(scheme).opacity(dark ? 0.48 : 0.30)
+            } else {
+                theme.surface(scheme)
             }
-        }.ignoresSafeArea()
+            #else
+            theme.surface(scheme)
+            #endif
+            if !solid {
+                let tint = theme == .mint ? (dark ? 0.15 : 0.22) : (dark ? 0.20 : 0.36)
+                let glow = theme == .mint ? (dark ? 0.055 : 0.09) : (dark ? 0.10 : 0.22)
+                RadialGradient(colors: [theme.soft.opacity(frost ? (dark ? 0.42 : 0.55) : tint), .clear],
+                               center: .topLeading, startRadius: 0, endRadius: 500)
+                RadialGradient(colors: [theme.glow.opacity(frost ? (dark ? 0.16 : 0.28) : glow), .clear],
+                               center: .bottomTrailing, startRadius: 0, endRadius: 380)
+                #if os(iOS)
+                if frost { Rectangle().fill(.ultraThinMaterial) }
+                #endif
+            }
+        }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
