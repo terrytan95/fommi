@@ -382,7 +382,7 @@
 "Open the keyboard when a supported Mac reports a text field in focus. Fommi checks the field type only. Secure fields are excluded." = "当支持此功能的 Mac 检测到文本框获得焦点时打开键盘。Fommi 只检查输入框类型，跳过密码框。";
 "Physical keyboard" = "实体键盘";
 "Picture on external display" = "画面已移至外接显示器";
-"Zoom the remote screen on this device. Drag with two fingers to pan when zoomed in. A physical trackpad still uses the remote app’s zoom shortcuts." = "只在本机缩放远程画面。放大后，可用双指拖动画面。使用实体触控板捏合时，仍会向远程应用发送缩放快捷键。";
+"Pinch to zoom the picture. Swipe up or down with two fingers to scroll the remote page. Drag sideways to pan a zoomed picture. A physical trackpad still zooms the remote app." = "捏合缩放画面。双指上下滑动可滚动远程页面，左右拖动可平移放大的画面。实体触控板仍会缩放远程应用。";
 "Pinch to zoom within the remote app. The app must support keyboard shortcuts for zooming." = "用双指缩放远程应用中的内容。应用需支持键盘缩放快捷键。";
 "Pinch to zoom" = "捏合缩放";
 "Put the mouse in pairing mode. In Settings → Bluetooth, select it and review any pairing prompt. Return to Fommi to use it." = "让鼠标进入配对模式。在「设置 → 蓝牙」中选中鼠标，并按系统提示确认。返回 Fommi 即可使用。";

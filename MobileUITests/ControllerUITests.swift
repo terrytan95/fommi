@@ -780,12 +780,21 @@ final class ControllerUITests: XCTestCase {
             }
         }
         let regular = ["fullscreen", "computers", "picture", "controls", "options", "disconnect"]
-        func checkScreen(_ name: String) {
+        func checkScreen(_ name: String, fill: Bool = false) {
             let canvas = app.descendants(matching: .any)["session.fullscreen.canvas"].firstMatch
             XCTAssertTrue(canvas.waitForExistence(timeout: 8))
             let screen = app.windows.firstMatch.frame
-            XCTAssertGreaterThanOrEqual(canvas.frame.width, screen.width - 2)
-            XCTAssertGreaterThanOrEqual(canvas.frame.height, screen.height - 2)
+            XCTAssertTrue(screen.insetBy(dx: -1, dy: -1).contains(canvas.frame))
+            if fill {
+                XCTAssertGreaterThanOrEqual(canvas.frame.width, screen.width - 2)
+                XCTAssertGreaterThanOrEqual(canvas.frame.height, screen.height - 2)
+            } else {
+                XCTAssertFalse(app.descendants(matching: .any)["session.overview"].firstMatch.exists)
+                if UIDevice.current.userInterfaceIdiom == .phone && screen.width > 2 * screen.height {
+                    XCTAssertGreaterThan(canvas.frame.minX, screen.minX)
+                    XCTAssertLessThan(canvas.frame.maxX, screen.maxX)
+                }
+            }
             XCTAssertTrue(app.staticTexts["demo.label"].firstMatch.exists)
             let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             shot.name = name
@@ -811,7 +820,7 @@ final class ControllerUITests: XCTestCase {
         tap("session.fullscreen")
         XCTAssertFalse(app.staticTexts["session.picture.heading"].exists)
         let overview = app.descendants(matching: .any)["session.overview"].firstMatch
-        XCTAssertTrue(overview.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["session.fill"].waitForExistence(timeout: 6))
         let window = app.windows.firstMatch
         if UIDevice.current.userInterfaceIdiom == .phone {
             let wide = expectation(for: NSPredicate { _, _ in window.frame.width > window.frame.height }, evaluatedWith: window)
@@ -820,8 +829,10 @@ final class ControllerUITests: XCTestCase {
             // In a fixed portrait window, the landscape toolbar runs down the right edge.
             XCTAssertGreaterThan(app.buttons["session.exitFullscreen"].frame.midX, window.frame.width * 0.8)
         }
-        checkButtons(["exitFullscreen", "fit", "fullscreen.more", "toolbar"])
+        checkButtons(["exitFullscreen", "fill", "fullscreen.more", "toolbar"])
         checkScreen("11-Automatic-Landscape")
+        tap("session.fill")
+        XCTAssertTrue(overview.waitForExistence(timeout: 6))
         let originalPosition = try XCTUnwrap(overview.value as? String)
         overview.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.9)).tap()
         let moved = expectation(for: NSPredicate(format: "value != %@", originalPosition), evaluatedWith: overview)
@@ -836,13 +847,18 @@ final class ControllerUITests: XCTestCase {
         tap("session.fill")
         XCTAssertTrue(app.buttons["session.exitFullscreen"].waitForExistence(timeout: 8))
         checkButtons(["exitFullscreen", "fit", "fullscreen.more", "toolbar"])
-        checkScreen("12-Fullscreen-Landscape")
+        checkScreen("12-Fullscreen-Landscape", fill: true)
         tap("session.fit")
         checkScreen("13-Fullscreen-Fit")
         tap("session.toolbar")
         XCTAssertFalse(app.buttons["session.exitFullscreen"].exists)
         tap("session.toolbar")
         tap("session.fullscreen.more")
+        XCTAssertTrue(app.buttons["session.fullscreen.picture"].waitForExistence(timeout: 4))
+        let menu = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        menu.name = "13a-Fullscreen-Menu"
+        menu.lifetime = .keepAlways
+        add(menu)
         tap("session.fullscreen.picture")
         XCTAssertTrue(app.staticTexts["session.picture.heading"].waitForExistence(timeout: 5))
         tap("Close picture settings")

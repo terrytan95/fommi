@@ -92,6 +92,51 @@ private func touch(_ controls: ControlPreferences, mode: ControlPreferences.Touc
     #expect(pinch.pinch(by: 0.5, at: .zero, physical: true) == RemoteInput.chord(45, modifiers: [227]))
 }
 
+@Test func twoFingerScrollTargetsTheTouchedPaneEvenWhenZoomed() {
+    for scale in [1.0, 2.0] {
+        var picture = PictureTransform()
+        picture.zoom(by: scale, at: CGPoint(x: 0.5, y: 0.5))
+        var direct = touch(ControlPreferences(), mode: .direct, picture: picture)
+        let pair = [firstFinger, Finger(id: 2, position: .init(x: 60, y: 30))]
+        _ = direct.update(pair)
+        func shifted(_ y: CGFloat) -> [Finger] {
+            pair.map { Finger(id: $0.id, position: CGPoint(x: $0.position.x, y: y)) }
+        }
+        let target = picture.imagePoint(CGPoint(x: 0.4, y: 0.3))
+        let first = direct.update(shifted(18))
+        #expect(first == [.init(kind: .move, x: target.x, y: target.y),
+                          .init(kind: .wheel, x: target.x, y: target.y, code: -12)])
+        #expect(direct.update(shifted(26)) == [.init(kind: .wheel, x: target.x, y: target.y, code: 8)])
+        #expect(direct.picture == picture && direct.update([]).isEmpty)
+        var pad = touch(ControlPreferences(), picture: picture)
+        _ = pad.update(pair)
+        #expect(pad.update(shifted(18)) == [.init(kind: .wheel, code: -12)])
+        #expect(pad.picture == picture)
+        if scale > 1 {
+            var pan = touch(ControlPreferences(), mode: .direct, picture: picture)
+            _ = pan.update(pair)
+            let right = pair.map { Finger(id: $0.id, position: .init(x: $0.position.x + 10, y: 30)) }
+            #expect(pan.update(right).isEmpty)
+            #expect(pan.picture.offset.x == 0.1)
+        }
+        var viewer = TouchInteraction(first: firstFinger, size: pad.size, controls: pad.controls, mode: .direct,
+                                      windows: false, pointer: RemotePointer(), picture: picture, canScroll: false)
+        _ = viewer.update(pair)
+        #expect(viewer.update(shifted(18)).isEmpty)
+        #expect(viewer.picture.offset.y == (scale == 1 ? 0 : -0.12))
+    }
+}
+
+@Test func scrollCoordinatesMustBeAPairInsideTheDesktop() throws {
+    let input = RemoteInput(kind: .wheel, x: 0.4, y: 0.3, code: -12)
+    let packet = try Packet(type: .input, input: input).encode()
+    #expect(try Packet.parse(Data(packet.dropFirst(4))).input == input)
+    #expect(input.valid && RemoteInput(kind: .wheel, code: 12).valid)
+    #expect(!RemoteInput(kind: .wheel, x: 0.4, code: 12).valid)
+    #expect(!RemoteInput(kind: .wheel, x: -0.1, y: 0.4, code: 12).valid)
+    #expect(!RemoteInput(kind: .wheel, x: 0.4, y: .nan, code: 12).valid)
+}
+
 @Test func twoFingerClicksRequireTwoStationaryFingers() {
     let second = Finger(id: 2, position: .init(x: 60, y: 30))
     let moved = Finger(id: 1, position: .init(x: 34, y: 30))

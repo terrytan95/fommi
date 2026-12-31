@@ -171,7 +171,7 @@ struct MobileSession: View {
     }
 
     @State private var fullScreen = false
-    @State private var fill = true
+    @State private var fill = false
     @State private var collapsed = false
     @State private var toolbarBelow = false
     private var externalID: UUID? { ControllerStore.shared.presentedID }
@@ -182,6 +182,7 @@ struct MobileSession: View {
         model.session.blur()
         model.pictureOpen = false
         model.session.transform = PictureTransform()
+        fill = false
         collapsed = false
         fullScreen = value
     }
@@ -200,6 +201,7 @@ struct MobileSession: View {
                     .environment(\.fullScreenPicture, true)
                     .accessibilityIdentifier("session.fullscreen.canvas")
                     .privacySensitive()
+                    .padding(fill ? EdgeInsets() : inset)
                 ZStack {
                     VStack {
                         if toolbarBelow { Spacer() }
@@ -300,8 +302,6 @@ struct MobileSession: View {
         .font(.system(size: 17, weight: .semibold))
         .labelStyle(.iconOnly)
         .buttonStyle(PressFeedback())
-        .foregroundStyle(.white)
-        .tint(.white)
         .animateLayout(collapsed)
         .pageArrival(model.session.target)
     }

@@ -12,6 +12,7 @@ struct TouchInteraction {
     let controls: ControlPreferences
     let mode: ControlPreferences.Touch
     let windows: Bool
+    private let canScroll: Bool
     private(set) var pointer: RemotePointer
     private(set) var picture: PictureTransform
     private var phase = Phase.tap
@@ -22,10 +23,12 @@ struct TouchInteraction {
     private var separation: CGFloat = 0
     private var zoomRemainder: CGFloat = 1
     private var scrollRemainder: CGFloat = 0
+    private var scrollTarget: CGPoint?
     private var began: ContinuousClock.Instant
 
     init(first: Finger, size: CGSize, controls: ControlPreferences, mode: ControlPreferences.Touch,
-         windows: Bool, pointer: RemotePointer, picture: PictureTransform, now: ContinuousClock.Instant = .now) {
+         windows: Bool, pointer: RemotePointer, picture: PictureTransform, canScroll: Bool = true,
+         now: ContinuousClock.Instant = .now) {
         primary = first.id
         start = first.position
         previous = first.position
@@ -33,6 +36,7 @@ struct TouchInteraction {
         self.controls = controls
         self.mode = mode
         self.windows = windows
+        self.canScroll = canScroll
         self.pointer = pointer
         self.picture = picture
         self.began = now
@@ -130,8 +134,12 @@ struct TouchInteraction {
                 } else if drift >= 6 {
                     if phase == .two {
                         let horizontal = abs(middle.x - start.x) >= abs(middle.y - start.y)
-                        let pan = picture.scale > 1 || (horizontal && picture.coverage.width > 1)
-                        phase = pan ? .pan : .scroll
+                        if !canScroll || (horizontal && picture.magnification.width > 1) {
+                            phase = .pan
+                        } else {
+                            phase = .scroll
+                            if mode == .direct { scrollTarget = picture.imagePoint(unit(start)) }
+                        }
                     }
                     // Measure a later pinch from the last intentional translation.
                     start = middle
@@ -156,7 +164,13 @@ struct TouchInteraction {
             scrollRemainder += delta.y
             guard let wheel = controls.wheel(scrollRemainder), let pixels = wheel.code else { return [] }
             scrollRemainder -= CGFloat(pixels) / controls.scrollingSpeed * (controls.naturalScrolling ? 1 : -1)
-            return [wheel]
+            // Older hosts scroll under the pointer. New hosts can target the first wheel immediately.
+            if let scrollTarget {
+                self.scrollTarget = nil
+                pointer.point = scrollTarget
+                return [event(.move), event(.wheel, pixels)]
+            }
+            return [mode == .direct ? event(.wheel, pixels) : wheel]
         }
 
         let position = touches[0].position
