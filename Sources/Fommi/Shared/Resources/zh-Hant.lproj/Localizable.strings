@@ -187,7 +187,7 @@
 "Save for this computer" = "為這台電腦儲存";
 "Saved data couldn’t be read. It is preserved. Changes won’t be saved." = "無法讀取原資料，已保留原件。更改不會儲存。";
 "Saved for this computer" = "已為這台電腦儲存";
-"Saving an address does not pair it. Verify both fingerprints when you connect." = "儲存位址後仍需配對。連線時請核對雙方裝置指紋。";
+"Saving an address does not pair the device. Connecting shares this device’s name with the computer." = "儲存位址不會完成配對。發起連線時，對方會看到本機名稱。";
 "Screen & System Audio Recording" = "螢幕與系統音訊錄製";
 "Screen access lets you share the main display after approving a request." = "核准請求後，Fommi 可使用螢幕權限分享主顯示器。";
 "Screen sharing request" = "螢幕分享請求";
@@ -292,7 +292,7 @@
 "Use a name with 1 to 128 characters." = "名稱長度應為 1 到 128 個字元。";
 "Use app defaults" = "使用 App 預設值";
 "Use this Mac’s host name or IP address. Fommi listens on TCP port 49271." = "使用這台 Mac 的主機名稱或 IP 位址。Fommi 監聽 TCP 連接埠 49271。";
-"Verify both devices" = "核對兩台裝置";
+"Confirm connection" = "確認連線";
 "View" = "顯示";
 "View only" = "僅供檢視";
 "Viewing this Mac" = "正在檢視這台 Mac";
@@ -384,7 +384,7 @@
 "Start dictation" = "開始聽寫";
 "Stop dictation" = "停止聽寫";
 "Tap where you want to click. Slide one finger to drag." = "輕點目標位置即可按一下，單指滑動可拖移。";
-"The guest sees the main display. Control also permits typing, pointer input, text field focus detection and fitting windows to this display." = "對方可以看到主顯示器。允許操控後，對方還能輸入文字、操作指標、偵測文字欄位焦點及將視窗填滿主顯示器。";
+"For this session only. Viewing shares the main display. Control also allows typing, pointer input, text field focus detection and fitting windows." = "授權僅本次有效。對方可檢視主螢幕。允許操控後，還可輸入文字、移動指標、偵測文字欄位焦點和調整視窗大小。";
 "The shortcut runs on the Mac. Its microphone and permissions stay under your control." = "快速鍵會在 Mac 上執行。Mac 的麥克風與權限由你控制。";
 "Touch" = "觸控";
 "Touch and hold" = "按住";
@@ -467,7 +467,7 @@
 "Check Fommi" = "檢查 Fommi";
 "Request control" = "要求控制";
 "Request view" = "要求檢視";
-"A request adds new computers to your list. Compare fingerprints and wait for approval." = "發出要求時會將新電腦加入列表。請核對指紋並等候核准。";
+"A request adds the computer to your list and shares this device’s name. Wait for approval." = "發起要求會將電腦加入列表，並向對方顯示本機名稱。請等候對方同意。";
 "This device · Fommi installed" = "本機 · 已安裝 Fommi";
 "Fommi unknown · Hosting unsupported" = "Fommi 安裝狀態未知 · 不支援被控";
 "Fommi unknown · Network approval required" = "Fommi 安裝狀態未知 · 等候網路核准";
@@ -616,3 +616,6 @@
 "Displayed" = "顯示影格率";
 "Recent decode rate" = "近期解碼影格率";
 "QUIC frame share" = "QUIC 影格佔比";
+"Request number" = "要求編號";
+"Only continue if both devices show the same request number." = "請確認兩台裝置上的要求編號相同。";
+"Numbers match" = "編號相符";

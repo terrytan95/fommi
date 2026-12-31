@@ -187,7 +187,7 @@
 "Save for this computer" = "Save for this computer";
 "Saved data couldn’t be read. It is preserved. Changes won’t be saved." = "Saved data couldn’t be read. It is preserved. Changes won’t be saved.";
 "Saved for this computer" = "Saved for this computer";
-"Saving an address does not pair it. Verify both fingerprints when you connect." = "Saving an address does not pair it. Verify both fingerprints when you connect.";
+"Saving an address does not pair the device. Connecting shares this device’s name with the computer." = "Saving an address does not pair the device. Connecting shares this device’s name with the computer.";
 "Screen & System Audio Recording" = "Screen & System Audio Recording";
 "Screen access lets you share the main display after approving a request." = "Screen access lets you share the main display after approving a request.";
 "Screen sharing request" = "Screen sharing request";
@@ -292,7 +292,7 @@
 "Use a name with 1 to 128 characters." = "Use a name with 1 to 128 characters.";
 "Use app defaults" = "Use app defaults";
 "Use this Mac’s host name or IP address. Fommi listens on TCP port 49271." = "Use this Mac’s host name or IP address. Fommi listens on TCP port 49271.";
-"Verify both devices" = "Verify both devices";
+"Confirm connection" = "Confirm connection";
 "View" = "View";
 "View only" = "View only";
 "Viewing this Mac" = "Viewing this Mac";
@@ -384,7 +384,7 @@
 "Start dictation" = "Start dictation";
 "Stop dictation" = "Stop dictation";
 "Tap where you want to click. Slide one finger to drag." = "Tap where you want to click. Slide one finger to drag.";
-"The guest sees the main display. Control also permits typing, pointer input, text field focus detection and fitting windows to this display." = "The guest sees the main display. Control also permits typing, pointer input, text field focus detection and fitting windows to this display.";
+"For this session only. Viewing shares the main display. Control also allows typing, pointer input, text field focus detection and fitting windows." = "For this session only. Viewing shares the main display. Control also allows typing, pointer input, text field focus detection and fitting windows.";
 "The shortcut runs on the Mac. Its microphone and permissions stay under your control." = "The shortcut runs on the Mac. Its microphone and permissions stay under your control.";
 "Touch" = "Touch";
 "Touch and hold" = "Touch and hold";
@@ -467,7 +467,7 @@
 "Check Fommi" = "Check Fommi";
 "Request control" = "Request control";
 "Request view" = "Request view";
-"A request adds new computers to your list. Compare fingerprints and wait for approval." = "A request adds new computers to your list. Compare fingerprints and wait for approval.";
+"A request adds the computer to your list and shares this device’s name. Wait for approval." = "A request adds the computer to your list and shares this device’s name. Wait for approval.";
 "This device · Fommi installed" = "This device · Fommi installed";
 "Fommi unknown · Hosting unsupported" = "Fommi unknown · Hosting unsupported";
 "Fommi unknown · Network approval required" = "Fommi unknown · Network approval required";
@@ -616,3 +616,6 @@
 "Displayed" = "Displayed";
 "Recent decode rate" = "Recent decode rate";
 "QUIC frame share" = "QUIC frame share";
+"Request number" = "Request number";
+"Only continue if both devices show the same request number." = "Only continue if both devices show the same request number.";
+"Numbers match" = "Numbers match";

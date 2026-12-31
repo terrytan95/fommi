@@ -161,7 +161,7 @@ struct ComputerEditor: View {
     private var identityNote: some View {
         Label(L("Verify identity when connecting."), systemImage: "checkmark.shield")
             .font(.callout).foregroundStyle(.secondary)
-            .accessibilityHint(L("Saving an address does not pair it. Verify both fingerprints when you connect."))
+            .accessibilityHint(L("Saving an address does not pair the device. Connecting shares this device’s name with the computer."))
     }
 
     private var moreOptions: some View {
@@ -262,7 +262,7 @@ struct ComputerEditor: View {
             Picker(L("Computer type"), selection: $kind) {
                 ForEach(DeviceKind.allCases, id: \.self) { item in Text(item.title).tag(item) }
             }
-            Text(L("Saving an address does not pair it. Verify both fingerprints when you connect."))
+            Text(L("Saving an address does not pair the device. Connecting shares this device’s name with the computer."))
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()

@@ -93,7 +93,7 @@ private final class LocalPair {
         let port = try #require(service.port)
         let key = try #require(client.session.begin(record.id, preferences: Picture()))
         client.startViewer(record, token: key, port: port)
-        try await waitFor { self.client.pairing != nil || self.client.session.problem != nil }
+        try await waitFor { (self.client.pairing != nil && self.host.incoming != nil) || self.client.session.problem != nil }
     }
 
     func grant(control: Bool) async throws {
@@ -101,6 +101,7 @@ private final class LocalPair {
         let verification = try #require(client.pairing)
         #expect(request.host == verification.host && request.controller == verification.controller)
         service.reply(request.id, allowControl: control)
+        #expect(host.host.guests.first?.name == PairDigits.localDeviceName)
         #expect(screen.captures == 0 && !client.canvas)
         client.viewer?.confirm(verification.id)
         try await waitFor { self.client.canvas || self.client.session.problem != nil }
@@ -203,7 +204,7 @@ private final class LocalPair {
     #expect(pair.client.session.problem == .changedPeer && pair.host.incoming == nil)
     let second = try #require(pair.client.session.begin(pair.record.id, preferences: Picture()))
     pair.client.startViewer(pair.record, token: second, port: port, expectedPeer: peer)
-    try await waitFor { pair.client.pairing != nil }
+    try await waitFor { pair.client.pairing != nil && pair.host.incoming != nil }
     let approval = try #require(pair.host.incoming?.id)
     do {
         _ = try await HostAvailability.check("100.64.0.2", expected: peer, open: open)
@@ -356,7 +357,7 @@ private final class LocalPair {
     pair.screen.stall = true
     try await waitFor { client.session.key != old }
     #expect(client.session.preview == nil && !client.session.live && client.session.media.frame == nil)
-    try await waitFor { client.pairing != nil || client.session.problem != nil }
+    try await waitFor { (client.pairing != nil && pair.host.incoming != nil) || client.session.problem != nil }
     let confirmation = try #require(client.pairing, "Failed to recover \(String(describing: client.session.problem))")
     let second = try #require(pair.host.incoming)
     #expect(pair.screen.held.keys.isEmpty && pair.host.host.guests.isEmpty)
@@ -450,6 +451,21 @@ private final class LocalPair {
     let outbound = try #require(pair.client.pairing)
     #expect(inbound.host.display == outbound.host.display)
     #expect(inbound.controller.display == outbound.controller.display)
+    #expect(!inbound.requestingTrust)
+    #expect(inbound.deviceName == PairDigits.localDeviceName)
+    #expect(outbound.deviceName == pair.record.displayName)
+    let number = try #require(inbound.requestNumber)
+    #expect(number == outbound.requestNumber)
+    #expect(number.wholeMatch(of: /[0-9]{4} [0-9]{4}/) != nil)
+    #expect(inbound.approvalName == PairDigits.localDeviceName)
+    #expect(outbound.approvalName == pair.record.displayName)
+    var legacy = inbound
+    legacy.requestNumber = nil
+    #expect(legacy.approvalName == nil)
+    legacy.requestingTrust = true
+    #expect(legacy.approvalName == PairDigits.localDeviceName)
+    legacy.deviceName = nil
+    #expect(legacy.approvalName == nil)
     #expect(inbound.host.display != inbound.controller.display)
     #expect(pair.screen.captures == 0 && pair.host.host.guests.isEmpty && !pair.client.canvas)
     guard let target = ProcessInfo.processInfo.environment["FOMMI_UI_PROOF"] else { return }
@@ -471,6 +487,25 @@ private final class LocalPair {
     try data.write(to: URL(fileURLWithPath: target), options: .atomic)
 }
 
+@MainActor @Test func incompleteNamedRequestNeverOpensApproval() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    pair.service.start()
+    try await waitFor { pair.service.port != nil }
+    let client = try Link(address: "127.0.0.1", port: #require(pair.service.port), device: DeviceIdentity())
+    defer { client.close() }
+    _ = try await client.start()
+    let check = try RequestCheck(client.connection, name: "Test")
+    client.send(.init(type: .hello, requestName: "Test", requestCommitment: check.commitment(check.nonce)))
+    let offer = try await client.read()
+    #expect(offer.requestChallenge?.count == 32 && pair.host.incoming == nil)
+    var different = check.nonce
+    different[0] ^= 1
+    client.send(.init(type: .requestReveal, requestNonce: different))
+    await #expect(throws: Problem.self) { _ = try await client.read() }
+    #expect(pair.host.incoming == nil && pair.screen.approvals == 0 && pair.screen.captures == 0)
+}
+
 @MainActor @Test func hostRejectsOutOfScopeInputIndependentlyOfControllerUI() async throws {
     let pair = try LocalPair()
     defer { pair.finish() }
@@ -483,7 +518,9 @@ private final class LocalPair {
     client.send(.init(type: .hello))
     let offer = try await client.read()
     #expect(offer.type == .offer)
+    #expect(offer.requestChallenge == nil)
     let request = try #require(pair.host.incoming)
+    #expect(request.approvalName == nil)
     pair.service.reply(request.id, allowControl: false)
     let grant = try await client.read()
     #expect(grant.control == false)

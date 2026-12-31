@@ -7,6 +7,7 @@ struct Packet: Codable, Sendable {
         case lane, burst, cursor, probe, hello, offer, grant, pull, frame, input, unsupported, end, denied, captureFailed, busy
         case pair, paired, cableOffer, availability, availabilityReply
         case codeStart, codeReply, codeProof
+        case requestReveal
         case relayOpen, relayDeliver, relayReady
     }
     static let port: UInt16 = 49271
@@ -23,6 +24,11 @@ struct Packet: Codable, Sendable {
     var trust: Bool?
     var acceptsDeviceName: Bool?
     var deviceName: String?
+    // Optional extensions ignored by older peers. Never confer trust.
+    var requestName: String?
+    var requestCommitment: Data?
+    var requestChallenge: Data?
+    var requestNonce: Data?
     var cable: CableOffer?
     var desktopOptions: DesktopOptions?
     var editingText: Bool?
@@ -88,6 +94,12 @@ struct Packet: Codable, Sendable {
     }
 
     private var validSize: Bool {
+        if (requestName == nil) != (requestCommitment == nil) { return false }
+        if let requestName, type != .hello || !PairDigits.validName(requestName) || requestCommitment?.count != 32 { return false }
+        if let requestChallenge, requestChallenge.count != 32 || type != .offer || trust != nil { return false }
+        if (type == .requestReveal) != (requestNonce != nil) { return false }
+        if let requestNonce, requestNonce.count != 32 || ticket != nil || input != nil || control != nil ||
+            choices != nil || picture != nil || cable != nil || desktopOptions != nil || editingText != nil || profile != nil { return false }
         if let burstLimit {
             guard (8...32).contains(burstLimit), datagrams == true,
                   (type == .offer && adaptive == true) || (type == .pull && budget != nil)

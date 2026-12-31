@@ -8,6 +8,13 @@ struct Comparison: Identifiable {
     let controller: Fingerprint
     var requestingTrust = false
     var deviceName: String?
+    var requestNumber: String?
+
+    // Legacy peers still require both sides of the manual comparison.
+    var approvalName: String? {
+        guard requestingTrust || requestNumber != nil else { return nil }
+        return deviceName
+    }
 }
 
 extension Workspace {
@@ -217,9 +224,14 @@ final class Viewer {
     private func exchange(_ channel: Link, comparison: Comparison, approved: Packet? = nil, pinned: Bool = false) async throws {
         let preferred = VideoDecoder.preferred
         let offer: Packet
-        if let approved { offer = approved }
+        let check: RequestCheck?
+        if let approved { offer = approved; check = nil }
         else {
-            channel.send(Packet(type: .hello, trust: pinned ? true : nil, video: preferred))
+            let name = PairDigits.localDeviceName
+            let request = try RequestCheck(channel.connection, name: name)
+            check = request
+            channel.send(Packet(type: .hello, trust: pinned ? true : nil,
+                                requestName: name, requestCommitment: request.commitment(request.nonce), video: preferred))
             offer = try await channel.read()
         }
         if offer.type == .busy { throw Problem.busy }
@@ -247,7 +259,14 @@ final class Viewer {
             channel.arm(for: .seconds(10))
         } else {
             channel.arm(for: .seconds(65))
-            model.pairing = comparison
+            var prompt = comparison
+            if let challenge = offer.requestChallenge {
+                guard let check else { throw Problem.incompatible }
+                channel.send(Packet(type: .requestReveal, requestNonce: check.nonce))
+                prompt.requestNumber = check.number(controller: check.nonce, host: challenge)
+                prompt.deviceName = record.displayName
+            }
+            model.pairing = prompt
             model.panel = .pairing
         }
         while active != nil {

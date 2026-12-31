@@ -21,7 +21,7 @@ Use **System Settings → Privacy & Security**. The input guide distinguishes Ac
 
 **Show Fommi in Finder** checks the running bundle identifier, executable and file URL. Confirm the correct app before granting access. Direct dragging stays disabled until a specific OS and permission pane are shown to accept a real application file. The illustration is a guide. Use the system list, picker or Add button where available.
 
-**Allow new connections** starts a listener on TCP 49271. When enabled, this listener can receive requests on multiple interfaces. Use it only on authorized networks. Compare both device fingerprints for each request. Disabling new requests leaves an approved guest visible in the main window and popover. **Stop control** ends that guest. Session loss, display change, screen sleep and failed access checks cause teardown. Test revocation and lock behavior on each supported OS.
+**Allow new connections** starts a listener on TCP 49271. When enabled, this listener can receive requests on multiple interfaces. Use it only on authorized networks. Check the request number with the person connecting. Names can repeat. If a peer uses the older verification screen, compare both fingerprint rows. Disabling new requests leaves an approved guest visible in the main window and popover. **Stop control** ends that guest. Session loss, display change, screen sleep and failed access checks cause teardown. Test revocation and lock behavior on each supported OS.
 
 ## Tailscale directory
 

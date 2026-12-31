@@ -257,6 +257,7 @@ final class HostService {
                     model.panel = nil
                 } else {
                     guard first.type == .hello else { throw Problem.incompatible }
+                    deviceName = first.requestName
                     if model.controlCode != nil {
                         channel.send(Packet(type: .busy), thenClose: true)
                         return
@@ -264,7 +265,8 @@ final class HostService {
                 }
                 candidates[id] = nil
                 video = first.video.map { VideoEncoder.preferred(for: $0) }
-                beginRequest(channel, local: local, peer: peer, model: model, byCode: byCode, trust: first.trust == true, deviceName: deviceName)
+                beginRequest(channel, local: local, peer: peer, model: model, byCode: byCode,
+                             trust: first.trust == true, deviceName: deviceName, commitment: first.requestCommitment)
             } catch { channel.close() }
         }
     }
@@ -324,7 +326,7 @@ final class HostService {
             model.relayActivity = L("Receiving via a trusted bridge")
             video = hello.video.map { VideoEncoder.preferred(for: $0) }
             beginRequest(inner, local: local, peer: controller, model: model, byCode: false,
-                         trust: hello.trust == true, deviceName: nil)
+                         trust: hello.trust == true, deviceName: hello.requestName, commitment: hello.requestCommitment)
             return
         }
         // Resolve only a local allowlist entry. The request carries no IP, hostname or port.
@@ -373,7 +375,7 @@ final class HostService {
     }
 
     private func beginRequest(_ channel: Link, local: Fingerprint, peer: Fingerprint, model: Workspace,
-                              byCode: Bool, trust: Bool, deviceName: String?) {
+                              byCode: Bool, trust: Bool, deviceName: String?, commitment: Data?) {
         stream = channel
         currentController = peer
         channel.onClose = { [weak self, weak channel] _ in
@@ -387,18 +389,34 @@ final class HostService {
                 let returning = !byCode && trust && !model.storageError && desktop.inputAllowed &&
                     model.refreshTrust() && model.trustedDevices.contains(TrustedDevice(host: local, controller: peer))
                 let immediate = returning || (byCode && !trust)
-                channel.arm(for: .seconds(immediate ? 5 : 60))
-                if !immediate {
-                    model.incoming = Comparison(host: local, controller: peer, requestingTrust: byCode, deviceName: deviceName)
-                    if byCode { model.panel = .incoming }
-                }
                 var offer = Packet.offer(desktop.choices)
+                var check: RequestCheck?
+                if !immediate, !byCode, let deviceName {
+                    check = try RequestCheck(channel.connection, name: deviceName)
+                    offer.requestChallenge = check?.nonce
+                }
+                channel.arm(for: .seconds(immediate || check != nil ? 5 : 60))
                 if returning { offer.trust = true }
                 offer.video = video
                 if video != nil { offer.adaptive = true; offer.datagrams = channel.videoTransport != nil ? true : nil; offer.refinement = true }
                 if channel.circuit != nil, offer.datagrams == true { offer.burstLimit = 32 }
                 channel.send(offer)
-                if immediate { admit(peer, allowControl: true) }
+                if immediate {
+                    admit(peer, allowControl: true, name: deviceName)
+                } else {
+                    var request = Comparison(host: local, controller: peer, requestingTrust: byCode, deviceName: deviceName)
+                    if let check {
+                        let reveal = try await channel.read()
+                        guard stream === channel, channel.closed == nil, model.host.accepting,
+                              model.library.roles.host, desktop.screenAllowed,
+                              reveal.type == .requestReveal, let nonce = reveal.requestNonce,
+                              check.commitment(nonce) == commitment else { throw Problem.identity }
+                        request.requestNumber = check.number(controller: nonce, host: check.nonce)
+                        channel.arm(for: .seconds(60))
+                    }
+                    model.incoming = request
+                    if byCode { model.panel = .incoming }
+                }
                 while stream === channel {
                     let packet = try await channel.read()
                     guard stream === channel else { return }
@@ -459,7 +477,7 @@ final class HostService {
                   model.setTrust(TrustedDevice(host: request.host, controller: request.controller), allowed: true)
             else { end(.denied); return }
         }
-        admit(request.controller, allowControl: allowControl)
+        admit(request.controller, allowControl: allowControl, name: request.deviceName)
     }
 
     func disconnectTrusted(_ peer: Fingerprint) {
@@ -468,11 +486,11 @@ final class HostService {
         end(.end)
     }
 
-    private func admit(_ peer: Fingerprint, allowControl: Bool?) {
+    private func admit(_ peer: Fingerprint, allowControl: Bool?, name: String?) {
         guard let model, let stream else { return }
         guard let control = allowControl, model.host.accepting, model.library.roles.host,
               desktop.screenAllowed, !control || desktop.inputAllowed else { end(.denied); return }
-        let admitted = Host.Guest(name: String(peer.display.prefix(14)), canControl: control, awaitingFrame: true)
+        let admitted = Host.Guest(name: name ?? String(peer.display.prefix(14)), canControl: control, awaitingFrame: true)
         desktop.begin()
         guest = admitted
         model.incoming = nil

@@ -72,6 +72,7 @@ func swiftAndWindowsEngineInteroperate() async throws {
     model.startViewer(record, token: key, port: port, retryAvailable: false, expectedPeer: availability.peer)
     try await waitFor { model.pairing != nil || model.session.problem != nil }
     let request = try #require(model.pairing, "Handshake \(String(describing: model.session.problem))")
+    #expect(request.approvalName == nil && request.requestNumber == nil)
     model.viewer?.confirm(request.id)
     try await waitFor { model.canvas && model.session.canControl }
     #expect(model.session.media.frame?.width == 96 && model.session.media.frame?.height == 54)
