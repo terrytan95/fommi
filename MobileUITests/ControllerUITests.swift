@@ -13,6 +13,62 @@ final class ControllerUITests: XCTestCase {
     }
 
     @MainActor
+    func testDeleteFromFavoritesAndAllDevices() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let device = XCUIDevice.shared
+        let original = device.orientation
+        defer { app.terminate(); device.orientation = original }
+        device.orientation = .portrait
+        app.launchArguments = ["--demo", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        func visit(_ section: String, tab: Int) {
+            let bar = app.tabBars.firstMatch
+            let item = app.buttons["sidebar." + section].firstMatch
+            if !item.exists && !bar.exists {
+                let toggle = app.navigationBars.buttons.matching(
+                    NSPredicate(format: "identifier == 'ToggleSidebar' OR label CONTAINS[c] 'sidebar'")
+                ).firstMatch
+                if toggle.exists { toggle.tap() }
+            }
+            let button = item.exists ? item : bar.buttons.element(boundBy: tab)
+            XCTAssertTrue(button.waitForExistence(timeout: 5))
+            button.tap()
+        }
+        func menu(_ name: String) -> XCUIElement {
+            app.buttons["Computer actions · " + name].firstMatch
+        }
+        func remove(_ name: String, cancel: Bool = false) {
+            let actions = menu(name)
+            XCTAssertTrue(actions.waitForExistence(timeout: 5))
+            actions.tap()
+            let delete = app.buttons["Delete device…"].firstMatch
+            XCTAssertTrue(delete.waitForExistence(timeout: 4))
+            delete.tap()
+            let alert = app.alerts.firstMatch
+            XCTAssertTrue(alert.waitForExistence(timeout: 4))
+            XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", name)).firstMatch.exists)
+            alert.buttons[cancel ? "Cancel" : "Delete device"].tap()
+            XCTAssertTrue(alert.waitForNonExistence(timeout: 4))
+            if cancel { XCTAssertTrue(actions.exists) }
+            else { XCTAssertTrue(actions.waitForNonExistence(timeout: 4)) }
+        }
+        XCTAssertTrue(menu("Mac mini").waitForExistence(timeout: 8))
+        visit("favorites", tab: 2)
+        remove("Mac mini", cancel: true)
+        remove("Mac mini")
+        visit("all", tab: 1)
+        XCTAssertTrue(menu("Windows PC").waitForExistence(timeout: 4))
+        XCTAssertFalse(menu("Mac mini").exists)
+        remove("Windows PC")
+        visit("recent", tab: 0)
+        XCTAssertTrue(menu("MacBook Air").waitForExistence(timeout: 4))
+        XCTAssertFalse(menu("Windows PC").exists || menu("Mac mini").exists)
+        visit("favorites", tab: 2)
+        XCTAssertTrue(app.staticTexts["Star a computer to pin it here."].waitForExistence(timeout: 4))
+    }
+
+    @MainActor
     func testComputerSheetActions() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -300,6 +356,40 @@ final class ControllerUITests: XCTestCase {
         XCTAssertTrue(remoteApp.isSelected && !screen.isSelected)
         screen.tap()
         XCTAssertTrue(screen.isSelected && !remoteApp.isSelected)
+    }
+
+    @MainActor
+    func testPastePermissionGuide() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let tablet = UIDevice.current.userInterfaceIdiom == .pad
+        app.launchArguments = ["-Fommi.language", tablet ? "en" : "zh-Hans"]
+        app.launch()
+        defer { app.terminate() }
+        let settings = app.buttons[tablet ? "Settings" : "设置"].firstMatch
+        if tablet && !settings.waitForExistence(timeout: 3) { app.buttons["Show Sidebar"].firstMatch.tap() }
+        XCTAssertTrue(settings.waitForExistence(timeout: 6))
+        settings.tap()
+        let link = app.buttons[tablet ? "Paste from other apps" : "从其他 App 粘贴"].firstMatch
+        if !link.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(link.waitForExistence(timeout: 4) && link.isHittable)
+        let sending = app.switches["settings.clipboard"].firstMatch
+        let initial = sending.value as? String
+        XCTAssertNotNil(initial)
+        link.tap()
+        let open = app.buttons[tablet ? "Open Settings" : "打开设置"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 4) && open.isHittable)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@",
+            tablet ? "Apps → Fommi" : "App → Fommi")).firstMatch.exists)
+        XCTAssertTrue(app.buttons[tablet ? "Test paste" : "测试粘贴"].firstMatch.isHittable)
+        captureSheet("Paste-Guide")
+        app.buttons[tablet ? "Cancel" : "取消"].firstMatch.tap()
+        XCTAssertTrue(open.waitForNonExistence(timeout: 4))
+        XCTAssertEqual(sending.value as? String, initial)
+        link.tap()
+        XCTAssertTrue(open.waitForExistence(timeout: 4) && open.isHittable)
+        open.tap()
+        XCTAssertTrue(XCUIApplication(bundleIdentifier: "com.apple.Preferences").wait(for: .runningForeground, timeout: 5))
     }
 
     @MainActor

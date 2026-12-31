@@ -3,6 +3,15 @@ import GameController
 import SwiftUI
 import UIKit
 
+extension UIPasteboard {
+    @MainActor var fommiText: String? {
+        guard UIApplication.shared.applicationState == .active, numberOfItems == 1, hasStrings,
+              !contains(pasteboardTypes: ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"])
+        else { return nil }
+        return string
+    }
+}
+
 // Scope rotation to the window hosting this canvas, including when another display is attached.
 private struct LandscapeRequest: UIViewRepresentable {
     final class Anchor: UIView {
@@ -96,9 +105,8 @@ struct MobileSession: View {
         let board = UIPasteboard.general
         let count = board.changeCount
         guard model.session.media.currentDisplay(at: .now) != nil, model.session.clipboardState != .sending,
-              model.newCopy(count, starting: starting), board.numberOfItems == 1, board.hasStrings,
-              !board.contains(pasteboardTypes: ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"]),
-              let text = board.string, clipboardSession == key, board.changeCount == count,
+              model.newCopy(count, starting: starting), let text = board.fommiText,
+              clipboardSession == key, board.changeCount == count,
               UIApplication.shared.applicationState == .active else { return }
         model.viewer?.sendClipboard(text)
     }

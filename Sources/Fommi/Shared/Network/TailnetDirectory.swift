@@ -353,7 +353,7 @@ final class TailnetDirectory {
 extension Workspace {
     var canUseDirectory: Bool {
         !accessLocked && !demo && section == .tailscale && library.roles.controller && !storageError &&
-            !pairingByCode && session.target == nil && panel == nil
+            !pairingByCode && deletingDevice == nil && session.target == nil && panel == nil
     }
 
     func tailnetMatch(_ node: TailnetDevice, pins: [UUID: Fingerprint], peer: Fingerprint?) throws -> Computer? {

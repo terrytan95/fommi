@@ -709,6 +709,8 @@ struct DeviceMenu: View {
     let model: Workspace
     let computer: Computer
     @State private var forgetting = false
+    @State private var deletion: Computer?
+    @State private var deletionFailed = false
     @State private var showingStatus = false
     var body: some View {
         Menu {
@@ -736,6 +738,11 @@ struct DeviceMenu: View {
             } else {
                 Button(L("Add favorite")) { model.library.toggleFavorite(computer.id) }
             }
+            Divider()
+            Button(role: .destructive) { deletion = computer } label: {
+                Label(L("Delete device…"), systemImage: "trash")
+            }
+            .disabled(!model.canDeleteDevice(computer))
         } label: {
             #if os(iOS)
             Image(systemName: "ellipsis").font(.body.weight(.semibold))
@@ -750,6 +757,26 @@ struct DeviceMenu: View {
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
         #endif
         .accessibilityLabel(L("Computer actions") + " · " + computer.displayName)
+        .disabled(model.deletingDevice == computer.id)
+        .alert(String(format: L("Delete “%@”?"), deletion?.displayName ?? ""),
+               isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
+               presenting: deletion) { record in
+            Button(L("Cancel"), role: .cancel) {}
+            Button(L("Delete device"), role: .destructive) {
+                Task {
+                    do { try await model.deleteDevice(record) }
+                    catch { deletionFailed = true }
+                }
+            }
+            .disabled(!model.canDeleteDevice(record))
+        } message: { _ in
+            Text(L("This removes the saved device, its pairing, favorites entry, history and snapshot from this device only."))
+        }
+        .alert(L("Couldn’t delete device"), isPresented: $deletionFailed) {
+            Button(L("Cancel"), role: .cancel) {}
+        } message: {
+            Text(L("Check that the device is idle and Keychain is unlocked, then try again."))
+        }
         .popover(isPresented: $showingStatus) {
             DeviceStatus(model: model, computer: computer)
         }

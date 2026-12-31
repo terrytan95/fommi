@@ -146,6 +146,7 @@ final class Workspace {
     }
     var pairing: Comparison?
     var pairingByCode = false
+    private(set) var deletingDevice: UUID?
     var trustChallenge: Comparison?
     var endpoint: String?
     var viaBridge: String?
@@ -414,8 +415,36 @@ final class Workspace {
         if picture { pictureOpen = true; session.blur() }
     }
 
+    func canDeleteDevice(_ computer: Computer) -> Bool {
+        guard !accessLocked, !storageError, !pairingByCode, deletingDevice == nil,
+              panel == nil, pendingSwitch == nil, library.computer(computer.id) == computer,
+              session.target != computer.id,
+              library.computer(session.target)?.bridge?.computer != computer.id else { return false }
+        #if os(macOS)
+        if relayActivity != nil && relayTargets[computer.id] != nil { return false }
+        #endif
+        return true
+    }
+
+    func deleteDevice(_ computer: Computer) async throws {
+        guard canDeleteDevice(computer) else { throw Problem.busy }
+        let id = computer.id
+        deletingDevice = id
+        defer { deletingDevice = nil }
+
+        // Fail before changing the library if the outbound pairing cannot be removed.
+        if !demo { try await pairingStore.forget(id) }
+        var updated = library
+        updated.favorites.removeAll { $0 == id }
+        updated.computers.removeAll { $0.id == id }
+        library = updated
+        pins[id] = nil
+        paths[id] = nil
+        if selection == id { selection = nil }
+    }
+
     func saveComputer(_ computer: Computer) {
-        guard computer.valid else { return }
+        guard computer.valid, computer.id != deletingDevice else { return }
         if library.computer(computer.id) != nil {
             if library.computer(computer.id)?.addresses != computer.addresses {
                 paths[computer.id] = nil
@@ -453,7 +482,7 @@ final class Workspace {
     }
 
     func connect(_ id: UUID) {
-        guard !accessLocked, pendingSwitch == nil, !pairingByCode, !reviewingIdentity,
+        guard !accessLocked, pendingSwitch == nil, !pairingByCode, !reviewingIdentity, deletingDevice == nil,
               let computer = library.computer(id) else { return }
         session.blur()
         if let current = session.target {
