@@ -28,19 +28,35 @@ final class DisplayFrame: @unchecked Sendable {
 struct VideoSurface: View {
     let frame: DisplayFrame
     let cursor: CursorPosition?
+    var transform = PictureTransform()
     var body: some View {
         Group {
             if let renderer = VideoRenderer.shared {
-                MetalPicture(renderer: renderer, picture: frame).allowsHitTesting(false)
+                MetalPicture(renderer: renderer, picture: frame, mapping: transform).allowsHitTesting(false)
             } else if let image = frame.image {
-                Image(decorative: image, scale: 1).resizable()
+                GeometryReader { area in
+                    Image(decorative: image, scale: 1).resizable()
+                        .scaleEffect(x: transform.magnification.width, y: transform.magnification.height)
+                        .offset(x: transform.offset.x * area.size.width, y: transform.offset.y * area.size.height)
+                }.clipped()
             }
         }
         .overlay {
             if let cursor {
-                RemoteArrow(point: CGPoint(x: cursor.x, y: cursor.y))
+                RemoteArrow(point: transform.viewPoint(CGPoint(x: cursor.x, y: cursor.y)))
             }
         }
+    }
+}
+
+extension PictureTransform {
+    // Sample the original pixels once. Core Image's origin is at the bottom left.
+    func videoMapping(source: CGSize, target: CGSize) -> CGAffineTransform {
+        let zoom = magnification
+        return CGAffineTransform(a: target.width * zoom.width / source.width, b: 0,
+                                 c: 0, d: target.height * zoom.height / source.height,
+                                 tx: target.width * ((1 - zoom.width) / 2 + offset.x),
+                                 ty: target.height * ((1 - zoom.height) / 2 - offset.y))
     }
 }
 
@@ -79,6 +95,9 @@ private final class VideoRenderer {
 
 private final class VideoView: MTKView {
     var renderer: VideoRenderer?
+    var mapping = PictureTransform() {
+        didSet { if mapping != oldValue { setNeedsDisplay(bounds) } }
+    }
     private var inFlight = 0
     private var pending = false
     var picture: DisplayFrame? {
@@ -93,11 +112,10 @@ private final class VideoView: MTKView {
         // Coalesce while the GPU is busy. Always submit the newest decoded picture.
         guard inFlight < 2 else { pending = true; return }
         pending = false
-        guard let renderer, let picture, let source = picture.source, let target = currentDrawable,
+        guard let renderer, let picture, let source = picture.source, !source.extent.isEmpty, let target = currentDrawable,
               let command = renderer.queue.makeCommandBuffer() else { return }
         let bounds = CGRect(x: 0, y: 0, width: target.texture.width, height: target.texture.height)
-        let scale = CGAffineTransform(scaleX: bounds.width / source.extent.width,
-                                      y: bounds.height / source.extent.height)
+        let scale = mapping.videoMapping(source: source.extent.size, target: bounds.size)
         let fitted = source.clampedToExtent().transformed(by: scale).cropped(to: bounds)
             .settingAlphaOne(in: bounds)
         renderer.context.render(fitted, to: target.texture, commandBuffer: command,
@@ -136,6 +154,7 @@ private typealias VideoRepresentable = UIViewRepresentable
 private struct MetalPicture: VideoRepresentable {
     let renderer: VideoRenderer
     let picture: DisplayFrame
+    let mapping: PictureTransform
 
     private func make() -> VideoView {
         let view = VideoView(frame: .zero, device: renderer.queue.device)
@@ -148,15 +167,20 @@ private struct MetalPicture: VideoRepresentable {
         view.framebufferOnly = false
         view.isPaused = true
         view.enableSetNeedsDisplay = true
-        view.picture = picture
+        update(view)
         return view
+    }
+
+    private func update(_ view: VideoView) {
+        view.mapping = mapping
+        view.picture = picture
     }
 
     #if os(macOS)
     func makeNSView(context: Context) -> VideoView { make() }
-    func updateNSView(_ view: VideoView, context: Context) { view.picture = picture }
+    func updateNSView(_ view: VideoView, context: Context) { update(view) }
     #else
     func makeUIView(context: Context) -> VideoView { make() }
-    func updateUIView(_ view: VideoView, context: Context) { view.picture = picture }
+    func updateUIView(_ view: VideoView, context: Context) { update(view) }
     #endif
 }

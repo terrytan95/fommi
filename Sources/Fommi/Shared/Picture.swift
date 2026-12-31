@@ -156,20 +156,30 @@ struct PictureState: Equatable {
 // Auto follows the physical viewport. Never change the user's saved size or rate.
 struct MobilePictureTarget {
     private static let sizes: [[Picture.Resolution]] = [
-        [.r960x540, .hd, .r1600x900, .fullHD, .qhd],
-        [.r1024x768, .r1280x800, .r1440x900, .r1920x1200, .r2560x1600],
-        [.r1024x768, .r1280x960, .r1600x1200, .r2048x1536, .r2880x1800]
+        [.r960x540, .hd, .r1600x900, .fullHD, .qhd, .r3840x2160],
+        [.r1024x768, .r1280x800, .r1440x900, .r1920x1200, .r2560x1600, .r3840x2160],
+        [.r1024x768, .r1280x960, .r1600x1200, .r2048x1536, .r2880x1800, .r3840x2160]
     ]
-    private var limit = 4
+    static let topTier = sizes[0].count - 1
+    private var limit = Self.topTier
     private var slow = 0
     private var fast = 0
 
-    func request(_ preference: Picture, choices: PictureCapabilities, viewport: CGSize?, aspect: CGFloat, maxTier: Int = 3) -> Picture {
+    func request(_ preference: Picture, choices: PictureCapabilities, viewport: CGSize?, aspect: CGFloat,
+                 maxTier: Int = Self.topTier) -> Picture {
         let result = choices.controllerRequest(preference)
         guard preference.resolution == .auto, let viewport,
               viewport.width > 0, viewport.height > 0, aspect > 0 else { return result }
         let longEdge = max(viewport.width, viewport.height)
-        let desired = longEdge <= 1000 ? 0 : longEdge <= 1360 ? 1 : longEdge <= 1640 ? 2 : longEdge <= 2048 ? 3 : 4
+        let desired: Int
+        switch longEdge {
+        case ...1000: desired = 0
+        case ...1360: desired = 1
+        case ...1640: desired = 2
+        case ...2048: desired = 3
+        case ...2880: desired = 4
+        default: desired = Self.topTier
+        }
         let sizes = Self.sizes[aspect >= 1.7 ? 0 : aspect >= 1.5 ? 1 : 2]
         for resolution in sizes.prefix(min(desired, limit, maxTier) + 1).reversed() {
             let candidate = Picture(resolution: resolution, rate: result.rate)
@@ -188,7 +198,7 @@ struct MobilePictureTarget {
             limit = max(0, tier - 1)
             slow = 0
         }
-        if fast >= 8 { limit = min(4, limit + 1); fast = 0 }
+        if fast >= 8 { limit = min(Self.topTier, limit + 1); fast = 0 }
     }
 }
 

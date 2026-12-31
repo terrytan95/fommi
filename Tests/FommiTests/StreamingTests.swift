@@ -47,7 +47,7 @@ func testScreenPixels(width: Int = 640, height: Int = 360) throws -> CVPixelBuff
 @Test func mobileAutoFitsTheViewportAndOnlyRespondsToSustainedMotion() {
     var auto = MobilePictureTarget()
     let portrait = CGSize(width: 1179, height: 663)
-    let landscape = CGSize(width: 2532, height: 1170)
+    let landscape = CGSize(width: 1920, height: 1080)
     let full = Picture(resolution: .fullHD, rate: .sixty)
     func request(_ size: CGSize) -> Fommi.Picture {
         auto.request(Picture(), choices: .jpeg, viewport: size, aspect: 16.0 / 9)
@@ -101,6 +101,33 @@ func testScreenPixels(width: Int = 640, height: Int = 360) throws -> CVPixelBuff
     #expect(request(.balanced) == .fullHD)
 }
 
+@Test func ultraHDRespectsCapsAndRecoversAfterSustainedMotion() {
+    var target = MobilePictureTarget()
+    let screen = CGSize(width: 3840, height: 2160)
+    let uhd = Picture(resolution: .r3840x2160, rate: .sixty)
+    let qhd = Picture(resolution: .qhd, rate: .sixty)
+    func request(_ quality: StreamQuality, choices: PictureCapabilities = .jpeg) -> Fommi.Picture {
+        target.request(Picture(), choices: choices, viewport: screen, aspect: 16.0 / 9,
+                       maxTier: quality.maxAutoTier)
+    }
+    #expect(request(.balanced) == uhd && request(.detail) == uhd)
+    #expect(uhd.resolution.title == "4K · 3840 × 2160")
+    #expect(target.request(Picture(), choices: .jpeg, viewport: screen, aspect: 1.6) == uhd)
+    #expect(request(.balanced, choices: PictureCapabilities(pairs: [qhd])) == qhd)
+    #expect(request(.responsive).resolution == .r1600x900)
+    #expect(request(.economy).resolution == .hd)
+    for _ in 0..<4 { target.observe(fps: 1, applied: uhd, continuous: false) }
+    #expect(request(.balanced) == uhd)
+    for _ in 0..<2 { target.observe(fps: 30, applied: uhd, continuous: true) }
+    #expect(request(.balanced) == qhd)
+    let fixed = Picture(resolution: .r3840x2160, rate: .oneTwenty)
+    #expect(target.request(fixed, choices: .jpeg, viewport: screen, aspect: 1.78) == fixed)
+    for _ in 0..<8 { target.observe(fps: 58, applied: qhd, continuous: true) }
+    #expect(request(.balanced) == uhd)
+    #expect(uhd.resolution.fitted(CGSize(width: 5120, height: 2880)) == screen)
+    #expect(uhd.resolution.fitted(CGSize(width: 1920, height: 1080)).width == 1920)
+}
+
 @Test func videoRejectsMissingKeyframesTruncationAndInBandParameterChanges() throws {
     let key = Data([0, 0, 0, 2, 0x65, 0xff])
     let delta = Data([0, 0, 0, 2, 0x41, 0xff])
@@ -152,6 +179,22 @@ func videoEncodesAndDecodesKeyAndDeltaFramesAndValidatesBounds() async throws {
                "Requires a Mac with hardware HEVC"))
 func videoEncodesAndDecodesHEVCWithFormatChanges() async throws {
     try await checkCodec(.hevc)
+}
+
+@Test(.enabled(if: VideoEncoder.preferred(for: .hevc) == .hevc && VideoDecoder.preferred == .hevc,
+               "Requires a Mac with hardware HEVC"))
+func ultraHDHighRateRoundTrip() async throws {
+    let encoder = VideoEncoder(rate: .oneTwenty)
+    let decoder = VideoDecoder()
+    let frame = ScreenFrame(pixels: try testScreenPixels(width: 3840, height: 2160), received: .now)
+    await encoder.prepare(width: 3840, height: 2160, preferred: .hevc)
+    for i in 0..<6 {
+        let sample = try await frame.encode(using: encoder, percent: i < 3 ? 100 : 130, forceKey: i == 3)
+        let params = try #require(sample.parameters)
+        try #require(params.codec == .hevc)
+        let image = try await decoder.decode(sample.bytes, parameters: params, resolution: .r3840x2160)
+        #expect(image.width == 3840 && image.height == 2160)
+    }
 }
 
 private func checkCodec(_ codec: Packet.Video) async throws {

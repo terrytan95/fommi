@@ -266,6 +266,19 @@ import Testing
     window.contentView = nil
 }
 
+@Test func zoomedUHDRenderingMatchesTouchCoordinates() {
+    let source = CGSize(width: 3840, height: 2160)
+    let target = CGSize(width: 2266, height: 1488)
+    var zoom = PictureTransform().fitting(CGSize(width: 1.17, height: 1))
+    let anchor = CGPoint(x: 0.21, y: 0.74)
+    zoom.zoom(by: 2, at: anchor)
+    let input = zoom.imagePoint(anchor)
+    let pixel = CGPoint(x: input.x * source.width, y: (1 - input.y) * source.height)
+    let mapped = pixel.applying(zoom.videoMapping(source: source, target: target))
+    #expect(abs(mapped.x - anchor.x * target.width) < 0.01)
+    #expect(abs(mapped.y - (1 - anchor.y) * target.height) < 0.01)
+}
+
 @MainActor @Test func pictureSettingsFitCompactAndDesktopLayouts() throws {
     let model = Workspace(demoAt: .now)
     let id = try #require(model.library.favorites.first)
