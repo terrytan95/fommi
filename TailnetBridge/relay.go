@@ -37,6 +37,39 @@ func visiblePeer(s *ipnstate.Status, binding, id string, ip netip.Addr) bool {
 // The relay is single-use. Authenticate the local caller before dialing.
 type relayDial func(context.Context) (net.Conn, error)
 
+// ListenPacket is unconnected. Expose only the previously checked peer to the
+// local relay, matching Dial's read and write semantics on both IP families.
+type mediaConn struct {
+	net.PacketConn
+	peer *net.UDPAddr
+}
+
+func pairedMedia(listen func(string, string) (net.PacketConn, error), control net.Addr, peer netip.AddrPort) (net.Conn, error) {
+	local, err := netip.ParseAddrPort(control.String())
+	if err != nil || local.Port() == 0 || local.Addr().IsUnspecified() || local.Addr().Is4() != peer.Addr().Is4() {
+		return nil, net.ErrClosed
+	}
+	socket, err := listen("udp", local.String())
+	if err != nil {
+		return nil, err
+	}
+	return &mediaConn{socket, net.UDPAddrFromAddrPort(peer)}, nil
+}
+
+func (c *mediaConn) RemoteAddr() net.Addr        { return c.peer }
+func (c *mediaConn) Write(p []byte) (int, error) { return c.WriteTo(p, c.peer) }
+func (c *mediaConn) Read(p []byte) (int, error) {
+	for {
+		n, from, err := c.ReadFrom(p)
+		if err != nil {
+			return 0, err
+		}
+		if src, ok := from.(*net.UDPAddr); ok && src.Port == c.peer.Port && src.IP.Equal(c.peer.IP) {
+			return n, nil
+		}
+	}
+}
+
 func relay(ticket [32]byte, dial relayDial, media ...relayDial) (uint16, error) {
 	listener, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {

@@ -153,9 +153,11 @@ final class Viewer {
         do {
             guard active != nil, model.pins[option.computer] == option.bridgePin else { throw Problem.cancelled }
             carrier.arm(for: .seconds(80))
-            carrier.send(Packet(type: .relayOpen, ticket: pinned.bytes))
-            guard try await carrier.read().type == .relayReady else { throw Problem.refused }
-            let (inner, actual) = try await SessionCircuit(carrier).open(device: local, server: false)
+            carrier.send(Packet(type: .relayOpen, ticket: pinned.bytes, relayVideo: true))
+            let reply = try await carrier.read()
+            guard reply.type == .relayReady else { throw Problem.refused }
+            let circuit = SessionCircuit(carrier, video: reply.relayVideo == true)
+            let (inner, actual) = try await circuit.open(device: local, server: false)
             guard actual == pinned, model.pins[record.id] == pinned, active != nil else { throw Problem.changedPeer }
             link = inner
             model.viaBridge = bridge.displayName
@@ -228,7 +230,7 @@ final class Viewer {
         adaptive = offer.adaptive == true && video != nil
         refinement = adaptive && offer.refinement == true
         model.session.supportsQuality = refinement
-        datagrams = channel.circuit == nil && adaptive && offer.datagrams == true && video != .jpeg
+        datagrams = channel.videoTransport != nil && adaptive && offer.datagrams == true && video != .jpeg
         guard choices.supports(model.session.picture.requested) else { throw Problem.pictureUnsupported }
         model.session.waitForApproval(token)
         if approved != nil {
@@ -286,7 +288,7 @@ final class Viewer {
                 let bytes: Data?
                 if let burst = packet.burst {
                     guard lane != nil else { throw Problem.incompatible }
-                    bytes = await lane?.read(burst)
+                    bytes = await lane?.read(burst, relayFPS: channel.circuit == nil ? nil : applied.rate.rawValue)
                 } else {
                     bytes = try await channel.readImage(packet)
                 }

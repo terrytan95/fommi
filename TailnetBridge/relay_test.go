@@ -62,18 +62,64 @@ func TestRelayToAppleHost(t *testing.T) {
 	for i := range token {
 		token[i] = byte(i)
 	}
+	var control net.Addr
 	local, err := relay(token, func(ctx context.Context) (net.Conn, error) {
 		var d net.Dialer
-		return d.DialContext(ctx, "tcp4", net.JoinHostPort("127.0.0.1", raw))
+		conn, err := d.DialContext(ctx, "tcp4", net.JoinHostPort("127.0.0.1", raw))
+		if err == nil {
+			control = conn.LocalAddr()
+		}
+		return conn, err
 	}, func(ctx context.Context) (net.Conn, error) {
-		var d net.Dialer
-		return d.DialContext(ctx, "udp4", net.JoinHostPort("127.0.0.1", raw))
+		return pairedMedia(net.ListenPacket, control, netip.MustParseAddrPort("127.0.0.1:"+raw))
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	fmt.Println(local)
 	_, _ = io.Copy(io.Discard, os.Stdin)
+}
+
+func TestPairedMediaPinsBothEndpoints(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	open := func() *net.UDPConn {
+		conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		return conn
+	}
+	host, other := open(), open()
+	media, err := pairedMedia(net.ListenPacket, listener.Addr(), host.LocalAddr().(*net.UDPAddr).AddrPort())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer media.Close()
+	if media.LocalAddr().String() != listener.Addr().String() {
+		t.Fatal("mismatched media port")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	media.SetDeadline(deadline)
+	host.SetDeadline(deadline)
+	if _, err = media.Write([]byte("one")); err != nil {
+		t.Fatal(err)
+	}
+	var buf [32]byte
+	n, src, err := host.ReadFromUDP(buf[:])
+	if err != nil || string(buf[:n]) != "one" || src.String() != listener.Addr().String() {
+		t.Fatal("wrong destination", err)
+	}
+	other.WriteToUDP([]byte("wrong"), src)
+	host.WriteToUDP([]byte("two"), src)
+	n, err = media.Read(buf[:])
+	if err != nil || string(buf[:n]) != "two" {
+		t.Fatal("wrong peer", err)
+	}
 }
 
 func TestSingleUseLocalRelay(t *testing.T) {

@@ -70,10 +70,18 @@ struct BurstBuffer {
     }
 
     func listen(on link: Link, device: DeviceIdentity, peer: Fingerprint, loopback: Bool) throws {
-        guard let port = link.localPort else { throw Problem.noRoute }
+        guard let transport = link.videoTransport, let port = transport.localPort else { throw Problem.noRoute }
         let options = try Self.options(device, peer: peer)
+        let bridge: NWEndpoint?
+        if link.circuit != nil {
+            guard let remote = transport.remote, let local = transport.connection.currentPath?.localEndpoint
+            else { throw Problem.noRoute }
+            bridge = remote
+            options.requiredLocalEndpoint = local
+        } else { bridge = nil }
         if loopback { options.requiredInterfaceType = .loopback }
-        let listener = try NWListener(using: options, on: port)
+        // A required local endpoint already specifies the listening port.
+        let listener = try NWListener(using: options, on: bridge == nil ? port : .any)
         self.listener = listener
         let nonce = UUID()
         listener.stateUpdateHandler = { [weak self, weak link] state in
@@ -87,6 +95,7 @@ struct BurstBuffer {
             }
         }
         listener.newConnectionHandler = { [weak self] candidate in
+            if let bridge, candidate.endpoint != bridge { candidate.cancel(); return }
             Task { @MainActor [weak self] in
                 guard let self, !stopped, connection == nil else { candidate.cancel(); return }
                 start(candidate, nonce: nonce, server: true)
@@ -97,15 +106,16 @@ struct BurstBuffer {
     }
 
     func dial(on link: Link, device: DeviceIdentity, peer: Fingerprint, nonce: UUID) throws {
-        guard let endpoint = link.remote else { throw Problem.noRoute }
+        guard let transport = link.videoTransport, let endpoint = transport.remote else { throw Problem.noRoute }
         let options = try Self.options(device, peer: peer)
-        if link.embedded {
-            guard let source = link.localPort else { throw Problem.noRoute }
-            options.requiredInterfaceType = .loopback
-            options.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: source)
+        if transport.embedded || link.circuit != nil {
+            guard let local = transport.connection.currentPath?.localEndpoint else { throw Problem.noRoute }
+            if transport.embedded { options.requiredInterfaceType = .loopback }
+            options.requiredLocalEndpoint = local
         }
         expire()
-        start(NWConnection(to: endpoint, using: options), nonce: nonce, server: false)
+        start(NWConnection(to: endpoint, using: options), nonce: nonce, server: false,
+              reads: link.circuit == nil ? 1 : 8)
     }
 
     private func expire() {
@@ -115,7 +125,7 @@ struct BurstBuffer {
         }
     }
 
-    private func start(_ candidate: NWConnection, nonce: UUID, server: Bool) {
+    private func start(_ candidate: NWConnection, nonce: UUID, server: Bool, reads: Int = 1) {
         connection = candidate
         candidate.stateUpdateHandler = { [weak self] state in
             Task { @MainActor [weak self] in
@@ -123,7 +133,7 @@ struct BurstBuffer {
                 switch state {
                 case .ready:
                     if !server { send(Data(nonce.uuidString.utf8)); ready = true }
-                    receive(server ? nonce : nil)
+                    for _ in 0..<reads { receive(server ? nonce : nil) }
                 case .failed, .cancelled: close()
                 default: break
                 }
@@ -163,16 +173,19 @@ struct BurstBuffer {
         guard ready, !stopped, sequence < .max, (1...BurstHeader.maximum).contains(bytes.count) else { return nil }
         sequence += 1
         let header = BurstHeader(id: sequence, bytes: bytes.count)
-        for data in header.fragments(bytes) { send(data) }
+        let parts = header.fragments(bytes)
+        connection?.batch { for data in parts { self.send(data) } }
         return header
     }
 
-    func read(_ header: BurstHeader) async -> Data? {
+    func read(_ header: BurstHeader, relayFPS: Int? = nil) async -> Data? {
         guard !stopped, header.valid, header.id > buffer.consumed,
               header.id - buffer.consumed == 1, waiting == nil else { return nil }
         if let frame = buffer.take(header) { return frame }
+        // On a relay, wait about two frames for reordering before requesting a keyframe.
+        let waitMS = relayFPS.map { min(75, max(25, 2_000 / max(1, $0))) } ?? 75
         let deadline = Task { [weak self] in
-            do { try await Task.sleep(for: .milliseconds(75)) } catch { return }
+            do { try await Task.sleep(for: .milliseconds(waitMS)) } catch { return }
             if self?.waiting?.0.id == header.id { self?.close() }
         }
         defer { deadline.cancel() }

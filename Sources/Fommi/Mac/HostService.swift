@@ -314,8 +314,9 @@ final class HostService {
         guard valid(), try identity.credentials().fingerprint == local else { throw Problem.refused }
         if delivery {
             guard model.acceptRelayed else { throw Problem.refused }
-            channel.send(Packet(type: .relayReady))
-            let (inner, controller) = try await SessionCircuit(channel).open(device: identity, server: true)
+            channel.send(Packet(type: .relayReady, relayVideo: request.relayVideo))
+            let circuit = SessionCircuit(channel, video: request.relayVideo == true)
+            let (inner, controller) = try await circuit.open(device: identity, server: true)
             guard controller.bytes == requested, valid(), model.acceptRelayed else { throw Problem.changedPeer }
             let hello = try await inner.read()
             guard hello.type == .hello, valid(), model.acceptRelayed else { throw Problem.refused }
@@ -341,14 +342,17 @@ final class HostService {
         else { throw Problem.changedPeer }
         channel.arm(for: .seconds(75))
         onward.arm(for: .seconds(65))
-        onward.send(Packet(type: .relayDeliver, ticket: peer.bytes))
-        guard try await onward.read().type == .relayReady, valid(), onward.closed == nil,
+        onward.send(Packet(type: .relayDeliver, ticket: peer.bytes, relayVideo: request.relayVideo))
+        let reply = try await onward.read()
+        guard reply.type == .relayReady, valid(), onward.closed == nil,
               model.library.roles.controller, model.relayTargets[match.key] == match.value,
               model.library.computer(match.key)?.addresses == target.addresses else { throw Problem.refused }
         model.relayActivity = target.displayName
         pendingDestination = nil
-        channel.send(Packet(type: .relayReady))
-        SessionCircuit(channel).join(onward)
+        let circuit = SessionCircuit(channel)
+        let video = request.relayVideo == true && reply.relayVideo == true && circuit.startMedia(to: onward)
+        channel.send(Packet(type: .relayReady, relayVideo: video ? true : nil))
+        circuit.join(onward)
         joined = true
     }
 
@@ -391,7 +395,7 @@ final class HostService {
                 var offer = Packet.offer(desktop.choices)
                 if returning { offer.trust = true }
                 offer.video = video
-                if video != nil { offer.adaptive = true; offer.datagrams = channel.circuit == nil ? true : nil; offer.refinement = true }
+                if video != nil { offer.adaptive = true; offer.datagrams = channel.videoTransport != nil ? true : nil; offer.refinement = true }
                 channel.send(offer)
                 if immediate { admit(peer, allowControl: true) }
                 while stream === channel {
@@ -409,7 +413,7 @@ final class HostService {
                             guard video?.supports(limit) == true else { throw Problem.incompatible }
                             video = limit
                         }
-                        if channel.circuit == nil, packet.datagrams == true, packet.budget != nil, video != nil, lane == nil {
+                        if channel.videoTransport != nil, packet.datagrams == true, packet.budget != nil, video != nil, lane == nil {
                             let candidate = VideoLane()
                             lane = candidate
                             if let identity = try? await model.pairingStore.identity(), stream === channel, validScope() {
