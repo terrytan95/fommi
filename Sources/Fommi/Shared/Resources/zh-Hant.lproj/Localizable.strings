@@ -302,7 +302,6 @@
 "This ends the outgoing connection and all incoming control sessions, including any demos." = "這會結束主動連線和所有接入控制連線，包括示範連線。";
 "This host cannot use the saved picture settings. Choose Auto and reconnect." = "被控端不支援已儲存的畫質。請選擇自動並重新連線。";
 "This host is already paired. Add the address to its existing record." = "此被控端已配對。請將位址加入現有記錄。";
-"This saves your role preference. It does not grant access or start sharing." = "此操作僅儲存用途偏好，不會授予存取權限或開啟分享。";
 "Toggle computer list" = "展開或收起電腦清單";
 "Toggle reachability" = "切換可達狀態";
 "Transmission target" = "傳輸目標";
@@ -485,7 +484,6 @@
 "Refresh devices" = "重新整理裝置";
 "Unlink Tailscale" = "解除 Tailscale 綁定";
 "Unlink Tailscale?" = "解除 Tailscale 綁定？";
-"Remove this binding and its saved credential from Fommi. Paired computers, Tailscale and active sessions stay as they are." = "從 Fommi 移除此綁定和已儲存的憑證。已配對的電腦、Tailscale 和目前的連線都不會變更。";
 "Find computers on your private network. Each session still needs approval on the host." = "尋找私人網路中的電腦。每次連線仍需在被控端核准。";
 "Use this Mac’s Tailscale account" = "使用這台 Mac 的 Tailscale 帳號";
 "Show devices visible to the Tailscale app on this Mac. Your network policy can limit this list." = "顯示這台 Mac 上的 Tailscale 用戶端可見的裝置。網路政策可能會限制可見範圍。";
@@ -537,7 +535,6 @@
 "Fommi verified" = "已驗證 Fommi";
 "Fommi responded · Verify identity" = "已偵測到 Fommi · 身分待核對";
 "Control can be requested" = "可要求控制";
-"Fommi unconfirmed · Cannot request a session" = "未確認 Fommi · 暫時無法發起連線";
 "Status expired · Check again" = "狀態已過期 · 請重新檢查";
 "Fommi and remote control not checked" = "尚未檢查 Fommi 和遠端控制可用性";
 "Install the signed Tailscale app in Applications and open it to sign in." = "請將官方簽署的 Tailscale 安裝在「應用程式」目錄，打開並登入。";
@@ -680,7 +677,6 @@
 "Remote computers" = "遠端電腦";
 "Other devices" = "其他裝置";
 "No devices visible" = "目前沒有可見的裝置";
-"Online means connected to Tailscale. Check Fommi on a computer before requesting access." = "上線表示已連接 Tailscale。請先檢查 Fommi，再要求遠端控制。";
 "This device and devices that can’t host a session appear here." = "這裡列出本機和不支援遠端控制的裝置。";
 "Network approval required" = "等待網路管理員核准";
 "No usable Tailscale address" = "沒有可用的 Tailscale 位址";
@@ -795,3 +791,13 @@
 "This removes the saved device, its pairing, favorites entry, history and snapshot from this device only." = "將從本機移除此裝置及其配對、收藏、連線記錄和快照。不會影響遠端裝置。";
 "Couldn’t delete device" = "無法刪除裝置";
 "Check that the device is idle and Keychain is unlocked, then try again." = "請確認裝置未在使用且鑰匙圈已解鎖，然後再試一次。";
+"Allow my Tailscale devices" = "允許我的 Tailscale 裝置連線";
+"Resume Tailscale access" = "恢復 Tailscale 存取";
+"Allow other connections" = "允許其他連線";
+"Devices signed in to your Tailscale account can access the main display without approval. Turn this off to end that access." = "同一 Tailscale 帳號下的裝置無需確認即可存取主顯示器。關閉後會中斷這類連線。";
+"My Tailscale devices only" = "僅限我的 Tailscale 裝置";
+"Hosting allows your own linked Tailscale devices to connect by default. You can turn this off in Sharing." = "啟用主機後，預設允許同一 Tailscale 帳號下的裝置連線。可在分享設定中關閉。";
+"Connect checks Fommi and shares your device name. Your own Macs can allow access without a prompt." = "點選「連線」會檢查 Fommi 並傳送此裝置名稱。同一帳號下的 Mac 可免確認連線。";
+"No reply from Fommi. Check sharing on the computer and Tailscale access." = "Fommi 未回應。請檢查電腦的分享設定和 Tailscale 存取權限。";
+"Unlinking ends access through this account. Paired computers stay saved." = "解除連結後，同帳號免確認存取將停止。已配對的電腦會保留。";
+"To also block access through your Tailscale account, turn off Allow my Tailscale devices." = "如需同時阻止透過 Tailscale 帳號存取，請關閉「允許我的 Tailscale 裝置連線」。";

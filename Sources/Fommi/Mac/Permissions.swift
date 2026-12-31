@@ -143,6 +143,7 @@ extension Workspace {
         if !host.guests.isEmpty { return String(format: L("%d connected"), host.guests.count) }
         if demo && host.accepting { return L("Demo sharing") }
         if host.accepting { return L("Waiting for requests") }
+        if host.accountOnly { return L("My Tailscale devices only") }
         if startingHost { return L("Starting…") }
         if library.roles.host && host.permissions[.screen] != .available { return L("Setup needed") }
         return L("Sharing off")

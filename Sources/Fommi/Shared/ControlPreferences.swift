@@ -70,6 +70,7 @@ final class ControllerStore {
         if phase == .active, !disappearing, inputOwner == nil { inputOwner = id }
         guard inputOwner == id else { return }
         activeOwner = phase == .active && !disappearing ? id : nil
+        model.controllerInactive = activeOwner == nil
         model.appLock?.setActive(activeOwner != nil)
         if activeOwner == nil { model.session.blur() }
         if phase != .active, let key = model.automaticClipboardSession,
@@ -86,8 +87,11 @@ final class ControllerStore {
             if resume { model.clipboardMarker = marker }
         }
         model.invalidatePaths()
-        model.tailnet.suspend()
-        if model.panel == .pairingCode || model.pairingByCode { model.panel = nil }
+        // A pending trust request may still own the relay. Release the window, not the request.
+        if model.codeAttempt?.trust != true || disappearing {
+            model.tailnet.suspend()
+            if model.panel == .pairingCode || model.pairingByCode || model.codeAttempt != nil { model.panel = nil }
+        }
         inputOwner = nil
     }
 }

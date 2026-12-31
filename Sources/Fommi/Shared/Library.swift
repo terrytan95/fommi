@@ -114,6 +114,8 @@ struct Host {
     }
 
     var accepting = false
+    var accountOnly = false
+    var listening: Bool { accepting || accountOnly }
     var sharesClipboard = false
     var guests: [Guest] = []
     var permissions: [Capability: Access] = [:]

@@ -302,7 +302,6 @@
 "This ends the outgoing connection and all incoming control sessions, including any demos." = "This ends the outgoing connection and all incoming control sessions, including any demos.";
 "This host cannot use the saved picture settings. Choose Auto and reconnect." = "This host cannot use the saved picture settings. Choose Auto and reconnect.";
 "This host is already paired. Add the address to its existing record." = "This host is already paired. Add the address to its existing record.";
-"This saves your role preference. It does not grant access or start sharing." = "This saves your role preference. It does not grant access or start sharing.";
 "Toggle computer list" = "Toggle computer list";
 "Toggle reachability" = "Toggle reachability";
 "Transmission target" = "Transmission target";
@@ -485,7 +484,6 @@
 "Refresh devices" = "Refresh devices";
 "Unlink Tailscale" = "Unlink Tailscale";
 "Unlink Tailscale?" = "Unlink Tailscale?";
-"Remove this binding and its saved credential from Fommi. Paired computers, Tailscale and active sessions stay as they are." = "Remove this binding and its saved credential from Fommi. Paired computers, Tailscale and active sessions stay as they are.";
 "Find computers on your private network. Each session still needs approval on the host." = "Find computers on your private network. Each session still needs approval on the host.";
 "Use this Mac’s Tailscale account" = "Use this Mac’s Tailscale account";
 "Show devices visible to the Tailscale app on this Mac. Your network policy can limit this list." = "Show devices visible to the Tailscale app on this Mac. Your network policy can limit this list.";
@@ -537,7 +535,6 @@
 "Fommi verified" = "Fommi verified";
 "Fommi responded · Verify identity" = "Fommi responded · Verify identity";
 "Control can be requested" = "Control can be requested";
-"Fommi unconfirmed · Cannot request a session" = "Fommi unconfirmed · Cannot request a session";
 "Status expired · Check again" = "Status expired · Check again";
 "Fommi and remote control not checked" = "Fommi and remote control not checked";
 "Install the signed Tailscale app in Applications and open it to sign in." = "Install the signed Tailscale app in Applications and open it to sign in.";
@@ -680,7 +677,6 @@
 "Remote computers" = "Remote computers";
 "Other devices" = "Other devices";
 "No devices visible" = "No devices visible";
-"Online means connected to Tailscale. Check Fommi on a computer before requesting access." = "Online means connected to Tailscale. Check Fommi on a computer before requesting access.";
 "This device and devices that can’t host a session appear here." = "This device and devices that can’t host a session appear here.";
 "Network approval required" = "Network approval required";
 "No usable Tailscale address" = "No usable Tailscale address";
@@ -795,3 +791,13 @@
 "This removes the saved device, its pairing, favorites entry, history and snapshot from this device only." = "This removes the saved device, its pairing, favorites entry, history and snapshot from this device only.";
 "Couldn’t delete device" = "Couldn’t delete device";
 "Check that the device is idle and Keychain is unlocked, then try again." = "Check that the device is idle and Keychain is unlocked, then try again.";
+"Allow my Tailscale devices" = "Allow my Tailscale devices";
+"Resume Tailscale access" = "Resume Tailscale access";
+"Allow other connections" = "Allow other connections";
+"Devices signed in to your Tailscale account can access the main display without approval. Turn this off to end that access." = "Devices signed in to your Tailscale account can access the main display without approval. Turn this off to end that access.";
+"My Tailscale devices only" = "My Tailscale devices only";
+"Hosting allows your own linked Tailscale devices to connect by default. You can turn this off in Sharing." = "Hosting allows your own linked Tailscale devices to connect by default. You can turn this off in Sharing.";
+"Connect checks Fommi and shares your device name. Your own Macs can allow access without a prompt." = "Connect checks Fommi and shares your device name. Your own Macs can allow access without a prompt.";
+"No reply from Fommi. Check sharing on the computer and Tailscale access." = "No reply from Fommi. Check sharing on the computer and Tailscale access.";
+"Unlinking ends access through this account. Paired computers stay saved." = "Unlinking ends access through this account. Paired computers stay saved.";
+"To also block access through your Tailscale account, turn off Allow my Tailscale devices." = "To also block access through your Tailscale account, turn off Allow my Tailscale devices.";

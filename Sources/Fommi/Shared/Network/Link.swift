@@ -120,7 +120,11 @@ final class Link {
     }
 
     var selectedAddress: String? {
-        guard case let .hostPort(host, _) = connection.currentPath?.remoteEndpoint else { return nil }
+        Self.address(remote)
+    }
+
+    static func address(_ endpoint: NWEndpoint?) -> String? {
+        guard case let .hostPort(host, _) = endpoint else { return nil }
         switch host {
         case .ipv4(let ip): return IPv4Address(ip.rawValue)?.debugDescription
         case .ipv6(let ip): return IPv6Address(ip.rawValue)?.debugDescription
@@ -194,6 +198,12 @@ final class Link {
                 if self.deadline <= .now { self.close(self.expiry); return }
             }
         }
+    }
+
+    // A suspended app can resume before the socket's timer task runs.
+    func checkDeadline(at now: ContinuousClock.Instant = .now) throws {
+        if let closed { throw closed }
+        if now >= deadline { throw expiry }
     }
 
     // The existing sleeper checks the new deadline when it wakes.

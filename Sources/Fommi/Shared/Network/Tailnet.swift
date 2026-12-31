@@ -15,6 +15,7 @@ struct TailnetDevice: Identifiable, Equatable, Sendable {
     let online: Bool?
     let authorized: Bool?
     let isLocal: Bool
+    let sameAccount: Bool
 
     var desktop: DeviceKind? {
         switch os.lowercased() {
@@ -49,6 +50,8 @@ struct TailnetSnapshot: Sendable {
     let binding: String
     let account: String
     let devices: [TailnetDevice]
+    // Tunnel state changes as we dial. Keep it out of directory row equality.
+    let activeNodeKeys: [String: String]
     var isLocal: Bool { binding.hasPrefix("local:") }
     var isEmbedded: Bool { binding.hasPrefix("embedded:") }
 
@@ -61,7 +64,8 @@ struct TailnetSnapshot: Sendable {
     }
 
     private static func node(id: String, hostname: String?, dns: String?, os: String?, owner: String?,
-                             addresses: [String]?, online: Bool?, authorized: Bool?, local: Bool = false) throws -> TailnetDevice {
+                             addresses: [String]?, online: Bool?, authorized: Bool?, local: Bool = false,
+                             sameAccount: Bool = false) throws -> TailnetDevice {
         guard !id.isEmpty, id.utf8.count <= 128, id == label(id) else { throw TailnetError.invalid }
         let host = label(hostname)
         let domain = label(dns).trimmingCharacters(in: CharacterSet(charactersIn: "."))
@@ -70,13 +74,14 @@ struct TailnetSnapshot: Sendable {
         let ordered = valid.filter { !$0.contains(":") } + valid.filter { $0.contains(":") }
         return TailnetDevice(id: id, name: host.isEmpty ? (domain.isEmpty ? id : domain) : host,
                              os: label(os), owner: label(owner), addresses: ordered, online: online,
-                             authorized: authorized, isLocal: local)
+                             authorized: authorized, isLocal: local, sameAccount: sameAccount)
     }
 
-    private init(binding: String, account: String, devices: [TailnetDevice]) throws {
+    private init(binding: String, account: String, devices: [TailnetDevice], activeNodeKeys: [String: String] = [:]) throws {
         guard Set(devices.map(\.id)).count == devices.count else { throw TailnetError.invalid }
         self.binding = binding
         self.account = account
+        self.activeNodeKeys = activeNodeKeys
         self.devices = devices.sorted {
             if $0.isLocal != $1.isLocal { return $0.isLocal }
             let compare = $0.name.localizedStandardCompare($1.name)
@@ -84,7 +89,14 @@ struct TailnetSnapshot: Sendable {
         }
     }
 
-    // Decode only the fields we display. In particular, never persist a CLI response.
+    func ownPeer(at address: String) -> TailnetDevice? {
+        let matches = devices.filter { $0.addresses.contains(address) }
+        guard matches.count == 1, let peer = matches.first, peer.sameAccount,
+              activeNodeKeys[peer.id] != nil else { return nil }
+        return peer
+    }
+
+    // A display name or an OAuth directory entry cannot identify the signed-in user.
     static func client(_ data: Data, embedded: Bool = false) throws -> Self {
         struct Network: Decodable { let StableID: String?; let Name: String? }
         struct User: Decodable { let LoginName: String? }
@@ -94,6 +106,15 @@ struct TailnetSnapshot: Sendable {
             let UserID: UInt64?
             let TailscaleIPs: [String]?
             let Online: Bool?
+            let Tags: [String]?
+            let Expired, ShareeNode: Bool?
+            let InNetworkMap, InEngine: Bool?
+            let PublicKey: String?
+            let AltSharerUserID: UInt64?
+            var personal: Bool {
+                Online == true && Tags?.isEmpty != false && Expired != true && ShareeNode != true &&
+                    (AltSharerUserID ?? 0) == 0
+            }
         }
         struct Status: Decodable {
             let BackendState: String
@@ -116,13 +137,17 @@ struct TailnetSnapshot: Sendable {
         let profile = [login, login.caseInsensitiveCompare(network) == .orderedSame ? "" : network]
             .filter { !$0.isEmpty }
         let nodes = [local] + Array((status.Peer ?? [:]).values)
+        var activeKeys: [String: String] = [:]
         let devices = try nodes.map { item in
-            try node(id: item.ID, hostname: item.HostName, dns: item.DNSName, os: item.OS,
+            let own = item.ID != local.ID && local.personal && item.personal && item.UserID == user && item.InNetworkMap == true
+            if own, item.InEngine == true, let key = item.PublicKey, !key.isEmpty { activeKeys[item.ID] = key }
+            return try node(id: item.ID, hostname: item.HostName, dns: item.DNSName, os: item.OS,
                      owner: item.UserID.flatMap { users[String($0)]?.LoginName }, addresses: item.TailscaleIPs,
-                     online: item.Online, authorized: nil, local: item.ID == local.ID)
+                     online: item.Online, authorized: nil, local: item.ID == local.ID,
+                     sameAccount: own)
         }
         let binding = embedded ? "embedded:\(id):\(user):\(local.ID)" : "local:\(id):\(user)"
-        return try Self(binding: binding, account: profile.joined(separator: " · "), devices: devices)
+        return try Self(binding: binding, account: profile.joined(separator: " · "), devices: devices, activeNodeKeys: activeKeys)
     }
 
     static func api(_ data: Data, clientID: String) throws -> Self {

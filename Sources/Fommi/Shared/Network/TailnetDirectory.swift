@@ -277,14 +277,20 @@ final class TailnetDirectory {
         return TailnetRelay(port: port, ticket: ticket)
     }
 
+    func ownsRoute(_ path: TailnetRoute) async -> Bool {
+        guard embedded, binding == path.binding, let latest = try? await current(),
+              !Task.isCancelled, binding == path.binding else { return false }
+        return latest.ownPeer(at: path.address)?.id == path.peer
+    }
+
     // Revalidate scope and the selected device before each network action. Never enumerate ports or peers.
     func act(on node: TailnetDevice, in model: Workspace, connect: Bool,
              check: (@MainActor (String, Fingerprint?) async throws -> HostAvailability)? = nil) async {
         guard !busy, !model.demo, model.canUseDirectory, node.endpoint != nil,
               snapshot?.devices.contains(node) == true else { return }
         let previous = fresh(node)
-        if connect && previous == nil { return }
-        if !connect { outcomes[node.id] = nil }
+        if connect && previous == nil && !node.sameAccount { return }
+        if !connect || previous == nil { outcomes[node.id] = nil }
         busy = true
         checking = node.id
         error = nil
@@ -340,7 +346,13 @@ final class TailnetDirectory {
                 }
                 guard generation == page, !Task.isCancelled, model.canUseDirectory,
                       result.address == address, result.expires > .now else { return }
-                _ = try model.tailnetMatch(node, pins: pins, peer: result.peer)
+                let matched = try model.tailnetMatch(node, pins: pins, peer: result.peer)
+                if connect {
+                    try model.requestTailnet(node, address: address, record: matched,
+                                             expected: result.peer, route: route(address))
+                    clear()
+                    return
+                }
                 outcomes[node.id] = .available(result)
                 return
             }

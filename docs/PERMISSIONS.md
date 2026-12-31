@@ -27,6 +27,8 @@ Use **System Settings → Privacy & Security**. The input guide distinguishes Ac
 
 ## Tailscale directory
 
+After host setup, a Mac linked to the local Tailscale client listens on TCP 49271 for your own devices by default. Fommi checks the connection endpoints, the current account and the peer reported by the signed Tailscale client. The selected main display and screen permission are required. Without input permission the session is view-only. Ordinary approval, saved device trust and Tailscale account access are separate. Revoking a saved fingerprint does not remove the device from Tailscale. Turn off **Allow my Tailscale devices** to end account access, or remove the device from your tailnet.
+
 The optional iPhone and iPad sign-in uses an app-specific [Tailscale node](https://tailscale.com/docs/features/tsnet). Only a user action opens the Tailscale authorization page in Safari. The node stores its state in non-synchronizing, device-only Keychain items. Fommi binds the network, user and local node together. It never installs a VPN profile. Unlink removes the node state locally. Revoke its entry separately in the Tailscale console if needed.
 
 A single-use loopback connection carries the existing end-to-end Fommi TLS stream to the selected peer on port 49271. The node checks the bound account, peer ID and address again. It cannot be used as a general proxy. The app builds the library with log uploads disabled.

@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import Observation
 #if os(macOS)
 import FommiCode
 #elseif os(iOS)
@@ -139,7 +140,40 @@ struct CodeGrant {
     }
 }
 
+struct CodeAttempt {
+    let address: String
+    let service: NWEndpoint?
+    let trust: Bool
+    let result: Task<Void, Error>
+}
+
+#if os(iOS)
+@MainActor private final class ApprovalBackgroundTime {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init() {
+        id = UIApplication.shared.beginBackgroundTask(withName: "Fommi pairing") { [weak self] in self?.end() }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
+}
+#endif
+
 extension Workspace {
+    func submitCode(_ digits: String, address: String, nearby: NWEndpoint?, trust: Bool, port: UInt16 = Packet.port) {
+        guard codeAttempt == nil, panel == .computer(nil), !accessLocked else { return }
+        let result = Task {
+            try Task.checkCancellation()
+            defer { if controllerInactive { tailnet.suspend() } }
+            try await joinWithCode(digits, address: address, nearby: nearby, trust: trust, port: port)
+        }
+        codeAttempt = CodeAttempt(address: address, service: nearby, trust: trust, result: result)
+    }
+
     // An advertisement only locates a candidate. Validate the code on this very TLS
     // connection, including both certificate identities, before saving or streaming.
     func joinWithCode(_ digits: String, address: String, nearby: NWEndpoint? = nil, trust: Bool = false,
@@ -200,6 +234,10 @@ extension Workspace {
         defer { if !handedOff { channel.close() } }
         let result = try await withTaskCancellationHandler {
             try Task.checkCancellation()
+            #if os(iOS)
+            let background = trust ? ApprovalBackgroundTime() : nil
+            defer { background?.end() }
+            #endif
             guard host != client else { throw Problem.sameDevice }
             let target: String
             if nearby != nil {
@@ -244,11 +282,21 @@ extension Workspace {
             Task { @MainActor in channel.close(.cancelled) }
         }
         let (id, target, peers, offer) = result
+        // Approval can arrive while iOS has removed the sheet or is waiting for App Lock.
+        if channel.closed == nil, controllerInactive || accessLocked {
+            holdingCodeGrant = true
+            channel.onClose = { [weak self] _ in self?.holdingCodeGrant = false }
+            defer { channel.onClose = nil; holdingCodeGrant = false }
+            for await waiting in Observations({ self.holdingCodeGrant && (self.controllerInactive || self.accessLocked) }) {
+                if !waiting { break }
+            }
+        }
         try Task.checkCancellation()
-        guard panel == .computer(nil), library.roles.controller, channel.closed == nil else { throw Problem.cancelled }
+        try channel.checkDeadline()
+        guard !controllerInactive, panel == .computer(nil), library.roles.controller else { throw Problem.cancelled }
         try await saveVerified(peers.host, id: id, name: name, kind: .desktop,
                                addresses: [target], connected: target)
-        guard !accessLocked, !Task.isCancelled, channel.closed == nil, library.roles.controller, !storageError,
+        guard !controllerInactive, !accessLocked, !Task.isCancelled, channel.closed == nil, library.roles.controller, !storageError,
               let computer = library.computer(id),
               let token = session.begin(id, preferences: computer.picture ?? library.defaults) else { throw Problem.cancelled }
         endpoint = relayAddress ?? channel.selectedAddress ?? target

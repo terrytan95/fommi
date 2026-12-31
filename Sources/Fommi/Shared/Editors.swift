@@ -16,6 +16,7 @@ struct ComputerEditor: View {
         _nickname = State(initialValue: computer?.nickname ?? "")
         _addresses = State(initialValue: computer?.addresses.joined(separator: ", ") ?? "")
         _kind = State(initialValue: computer?.kind ?? .desktop)
+        _enteringCode = State(initialValue: computer == nil && model.codeAttempt != nil)
     }
 
     private var record: Computer {
@@ -26,7 +27,7 @@ struct ComputerEditor: View {
 
     @State private var more = false
     @State private var extra = ""
-    @State private var enteringCode = false
+    @State private var enteringCode: Bool
     @FocusState private var focus: Field?
     private enum Field { case address, name }
     #if os(iOS)

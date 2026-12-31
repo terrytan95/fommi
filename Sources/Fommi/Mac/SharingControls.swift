@@ -26,10 +26,30 @@ struct SharingControls: View {
                     Divider()
                 }
             }
-            sharingToggle(L("Allow new connections"), icon: "person.badge.plus", isOn: Binding(
-                get: { model.host.accepting || model.startingHost },
+            if !model.demo, model.library.roles.host, model.tailnet.binding?.hasPrefix("local:") == true {
+                sharingToggle(L("Allow my Tailscale devices"), icon: "person.crop.circle", isOn: Binding(
+                    get: { model.allowAccountAccess },
+                    set: { enabled in
+                        if enabled { model.sharingInterruption = nil }
+                        model.allowAccountAccess = enabled
+                        model.updateAccountSharing()
+                    }
+                ))
+                Text(L("Devices signed in to your Tailscale account can access the main display without approval. Turn this off to end that access."))
+                    .foregroundStyle(.secondary)
+                if model.accountListenerBinding != nil, model.sharingInterruption != nil {
+                    Button(L("Resume Tailscale access")) {
+                        model.sharingInterruption = nil
+                        model.updateAccountSharing()
+                    }
+                }
+                Divider()
+            }
+            sharingToggle(model.accountBinding == nil ? L("Allow new connections") : L("Allow other connections"),
+                          icon: "person.badge.plus", isOn: Binding(
+                get: { model.host.accepting },
                 set: { model.allowConnections($0) }
-            )).disabled(!model.demo && (!model.library.roles.host || model.sharedDisplay == nil))
+            )).disabled(!model.demo && (!model.library.roles.host || model.sharedDisplay == nil || model.startingHost))
             if model.demo {
                 Text(L("Turning this off keeps existing demo sessions open."))
             } else if !model.library.roles.host {
@@ -53,7 +73,7 @@ struct SharingControls: View {
                 Label(issue.message, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
             }
             if !model.demo && model.library.roles.host {
-                if model.host.accepting {
+                if model.host.listening {
                     Divider()
                     let note = L("Keeps the display on until you stop accepting requests. Auto-lock may be delayed. Lock or sleep ends sharing.")
                     sharingToggle(L("Keep this Mac awake"), icon: "sun.max", isOn: Binding(
@@ -150,6 +170,9 @@ struct TrustedDevices: View {
                 revokeFailed = !model.revokeTrust(selected)
             }
         } message: {
+            if model.accountBinding != nil {
+                Text(L("To also block access through your Tailscale account, turn off Allow my Tailscale devices."))
+            }
             if let selected {
                 Text(verbatim: selected.displayName + "\n" + selected.controller.display)
             }
