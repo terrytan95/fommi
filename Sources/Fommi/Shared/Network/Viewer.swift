@@ -20,14 +20,15 @@ struct Comparison: Identifiable {
 extension Workspace {
     func startViewer(_ computer: Computer, token: StreamKey, port: UInt16 = Packet.port,
                      retryAvailable: Bool = true, expectedPeer: Fingerprint? = nil, route: TailnetRoute? = nil,
-                     authorized: CodeGrant? = nil) {
-        guard !demo, session.key == token, session.target == computer.id else { return }
+                     authorized: CodeGrant? = nil, recovering: SessionRecovery? = nil) {
+        guard !demo, viewer == nil, session.key == token, session.target == computer.id else { return }
         let current = Viewer(workspace: self, record: computer, token: token,
                              port: port, retryAvailable: retryAvailable, expectedPeer: expectedPeer, route: route)
         viewer = current
+        if let probe, probe.id != computer.id { paths[probe.id] = nil }
         paths[computer.id] = .checking
         session.onBlur = { [weak current] in current?.release() }
-        current.start(authorized: authorized)
+        current.start(authorized: authorized, recovering: recovering)
     }
 
     @discardableResult
@@ -103,6 +104,16 @@ final class Viewer {
     private var mobileTarget = MobilePictureTarget()
     private var meter = FrameMeter()
     private var firstPull: ContinuousClock.Instant?
+    private var context: SessionRecovery?
+
+    var interruptedSession: SessionRecovery? {
+        guard let model = active, var context, model.session.phase != .revoked,
+              model.pins[record.id] == context.host,
+              model.library.roles.controller, !model.storageError,
+              model.library.computer(record.id)?.lastUsed != nil else { return nil }
+        if model.session.phase == .connected { context.transform = model.session.transform }
+        return context
+    }
 
     init(workspace: Workspace, record: Computer, token: StreamKey, port: UInt16, retryAvailable: Bool,
          expectedPeer: Fingerprint? = nil, route: TailnetRoute? = nil) {
@@ -122,7 +133,8 @@ final class Viewer {
         return workspace
     }
 
-    func start(authorized: CodeGrant? = nil) {
+    func start(authorized: CodeGrant? = nil, recovering: SessionRecovery? = nil) {
+        context = recovering
         link = authorized?.channel
         task = Task { [weak self] in
             guard let self, let model = active else { return }
@@ -136,6 +148,10 @@ final class Viewer {
                 guard active != nil else { return }
                 model.pins = pins
                 let client = try local.credentials().fingerprint
+                if let recovering {
+                    guard recovering.target == record.id, pins[record.id] == recovering.host,
+                          client == recovering.controller else { throw Problem.changedPeer }
+                }
                 let (channel, peer) = try await dial(local: local, pinned: pins[record.id])
                 guard active != nil else { channel.close(); return }
                 guard peer != client else { throw Problem.sameDevice }
@@ -183,18 +199,26 @@ final class Viewer {
     }
 
     private func direct(_ addresses: [String], local: DeviceIdentity, pinned: Fingerprint?) async throws -> (Link, Fingerprint) {
+        if let pinned, let expectedPeer, pinned != expectedPeer { throw Problem.changedPeer }
+        if let route, route.address != addresses.first || expectedPeer == nil { throw Problem.noRoute }
+        let budget = DialBudget()
+        var saved: [String: TailnetRoute]?
         var failure = Problem.unreachable
-        for address in addresses {
+        for (index, address) in addresses.enumerated() {
             guard let model = active else { throw Problem.cancelled }
-            var attempts = [route]
+            var attempts: [TailnetRoute?] = [nil]
             // A directory selection is bound to a single peer. Saved, pinned
             // computers may also have an external system route to the same host.
-            if route == nil, pinned != nil, port == Packet.port,
-               let saved = await model.tailnet.savedRoute(for: address) {
-                attempts.insert(saved, at: 0)
+            if let route {
+                attempts = [TailnetRoute(binding: route.binding, peer: route.peer, address: address)]
+            } else if expectedPeer == nil, pinned != nil, port == Packet.port, TailnetDevice.address(address) != nil {
+                if saved == nil { saved = try await model.tailnet.savedRoutes(for: addresses) }
+                if let path = saved?[address] { attempts.insert(path, at: 0) }
             }
-            for path in attempts {
-                guard active != nil else { throw Problem.cancelled }
+            let binding = attempts[0]?.binding
+            for (offset, path) in attempts.enumerated() {
+                guard active != nil, binding == nil || model.tailnet.binding == binding else { throw Problem.cancelled }
+                guard ContinuousClock.now < budget.deadline else { throw failure }
                 do {
                     let candidate: Link
                     if let path {
@@ -206,19 +230,19 @@ final class Viewer {
                         candidate = try Link(address: address, port: port, device: local)
                     }
                     link = candidate
-                    let peer = try await candidate.start()
+                    let remaining = addresses.count - index + attempts.count - offset - 1
+                    let peer = try await candidate.start(timeout: budget.timeout(remaining: remaining))
                     if let pinned, pinned != peer { throw Problem.changedPeer }
                     if let expectedPeer, expectedPeer != peer { throw Problem.changedPeer }
-                    guard active != nil else { throw Problem.cancelled }
+                    guard active != nil, binding == nil || model.tailnet.binding == binding else { throw Problem.cancelled }
                     model.endpoint = path?.address ?? candidate.selectedAddress ?? address
                     return (candidate, peer)
                 } catch {
-                    let problem = error as? Problem ?? .unreachable
+                    let problem = error as? Problem ?? (error is CancellationError ? .cancelled : .identity)
                     link?.close(problem)
                     link = nil
-                    if record.bridge != nil && !problem.permitsRelayFallback { throw problem }
-                    if path != nil && (problem == .changedPeer || problem == .identity) { throw problem }
-                    if failure != .changedPeer && problem != .unreachable { failure = problem }
+                    guard problem.permitsRelayFallback else { throw problem }
+                    if problem != .unreachable { failure = problem }
                 }
             }
         }
@@ -248,7 +272,9 @@ final class Viewer {
         adaptive = offer.adaptive == true && video != nil
         refinement = adaptive && offer.refinement == true
         model.session.supportsQuality = refinement
+        if offer.systemAudio == true { model.session.audio = .off }
         model.session.acceptsClipboard = offer.acceptsClipboard == true
+        model.session.sharesClipboard = offer.sharesClipboard == true
         datagrams = transportMode != .tcp && channel.videoTransport != nil && adaptive && offer.datagrams == true && video != .jpeg
         if datagrams { fragmentLimit = offer.fragmentLimit }
         if datagrams && channel.circuit != nil { relayLimit = offer.burstLimit }
@@ -279,6 +305,25 @@ final class Viewer {
             let packet = try await channel.read()
             guard active != nil else { return }
             switch packet.type {
+            case .audio, .audioStop:
+                guard streaming, offer.systemAudio == true, let id = packet.audioID,
+                      model.session.phase == .connected else { throw Problem.incompatible }
+                if packet.type == .audioStop {
+                    if model.session.audio.id == id { model.session.audio = .stopped }
+                    continue
+                }
+                // Drain in-flight packets after mute, including across a rapid off/on.
+                let bytes = try await channel.readAudio(packet)
+                guard active != nil, channel.closed == nil else { return }
+                guard model.session.audio.id == id else { continue }
+                guard model.session.media.currentDisplay(at: .now) != nil else { throw Problem.lost }
+                do {
+                    try model.session.audioPlayer.play(bytes)
+                    if model.session.audio == .waiting(id) { model.session.audio = .receiving(id) }
+                } catch {
+                    model.session.audio = .stopped
+                    channel.send(Packet(type: .audioStop, audioID: id))
+                }
             case .lane:
                 guard streaming, datagrams, lane == nil, let id = packet.laneID else { throw Problem.incompatible }
                 let candidate = VideoLane()
@@ -305,6 +350,19 @@ final class Viewer {
             case .denied: throw Problem.refused
             case .end: throw Problem.ended
             case .captureFailed: throw Problem.capture
+            case .clipboardReply:
+                guard streaming, grant == true, offer.sharesClipboard == true else { throw Problem.incompatible }
+                guard case let .waiting(id, deadline, copy) = model.session.clipboardRead,
+                      id == packet.clipboardID else { continue }
+                model.session.clipboardRead = .unavailable
+                if clipboardReader != nil, ContinuousClock.now < deadline,
+                   let bytes = packet.clipboardText, let text = Packet.plainText(bytes), copy(text) {
+                    model.session.clipboardRead = .copied
+                }
+            case .file:
+                guard streaming, grant == true, let files = model.session.files,
+                      let message = packet.file else { throw Problem.incompatible }
+                files.receive(message)
             case .clipboardResult:
                 guard streaming, grant == true, model.session.clipboardState == .sending,
                       let result = packet.clipboardResult else { throw Problem.incompatible }
@@ -409,6 +467,7 @@ final class Viewer {
                     model.firstFrameMS = Int(duration.seconds * 1000 + duration.attoseconds / 1_000_000_000_000_000)
                     firstPull = nil
                 }
+                if displayedPicture == nil, let context, model.pins[record.id] != context.host { throw Problem.changedPeer }
                 if model.pins[record.id] == nil {
                     try await model.pairingStore.remember(comparison.host, for: record.id)
                     guard active != nil, channel.closed == nil else { return }
@@ -416,6 +475,20 @@ final class Viewer {
                 }
                 let first = model.session.receive(image, token: token, identityVerified: confirmed,
                                                   inputAllowed: grant, video: packet.patch == nil ? packet.parameters?.codec ?? .jpeg : model.session.receivedVideo)
+                if displayedPicture == nil {
+                    if let context { model.session.transform = context.transform }
+                    else {
+                        context = SessionRecovery(target: record.id, host: comparison.host,
+                                                  controller: comparison.controller, port: port, transform: .init())
+                    }
+                }
+                if grant, offer.acceptsFiles == true, model.session.files == nil {
+                    model.session.files = FileTransfer(allowed: { [weak self] in
+                        guard let model = self?.active else { return false }
+                        return !model.demo && model.session.canControl && model.session.media.currentDisplay(at: .now) != nil
+                    }, send: channel.sendFile)
+                    channel.send(Packet(type: .filesReady))
+                }
                 displayedPicture = applied
                 model.session.updateTextFocus(model.controls.keyboardForText && packet.editingText == true,
                                               token: token)
@@ -482,10 +555,10 @@ final class Viewer {
         let picture = model.session.picture
         let preset = refinement ? model.streamQuality : .balanced
         let desktop = adaptive ? CGSize(width: 1920, height: 1080) : nil
-        let videoCap = refinement && video != .jpeg ? preset.maxAutoTier : min(MobilePictureTarget.topTier - 1, preset.maxAutoTier)
+        let videoCap = refinement && video != .jpeg ? MobilePictureTarget.topTier : MobilePictureTarget.topTier - 1
         let target = mobileTarget.request(picture.requested, choices: choices,
-                                             viewport: model.session.viewportPixels ?? desktop,
-                                             aspect: model.session.frameAspect, maxTier: videoCap)
+                                          viewport: model.session.viewportPixels ?? desktop,
+                                          aspect: model.session.frameAspect, quality: preset, maxTier: videoCap)
         let requested = policy.target(target, automatic: adaptive && picture.requested.rate == .auto, choices: choices)
         guard !awaitingKey || outstanding.isEmpty else { return }
         let window = adaptive ? min(policy.depth, preset == .responsive ? 2 : 5) : 2
@@ -518,9 +591,43 @@ final class Viewer {
         }
     }
 
+    private var clipboardReader: Link? {
+        guard let model = active, model.pendingSwitch == nil, confirmed, grant == true, streaming, !model.demo, model.canvas,
+              model.panel == .keyboard, model.session.phase == .connected, model.session.canControl,
+              model.session.sharesClipboard, model.session.media.currentDisplay(at: .now) != nil,
+              let link, link.closed == nil else { return nil }
+        return link
+    }
+
+    @discardableResult
+    func requestClipboard(copy: @escaping @MainActor (String) -> Bool) -> Bool {
+        guard let link = clipboardReader, let session = active?.session,
+              session.clipboardRead.id == nil else { return false }
+        let id = UUID()
+        session.clipboardRead = .waiting(id, .now + .seconds(5), copy)
+        link.send(Packet(type: .clipboardRead, clipboardID: id))
+        return link.closed == nil
+    }
+
+    func setAudio(_ enabled: Bool) {
+        guard let model = active, !model.demo, let link, link.closed == nil else { return }
+        let session = model.session
+        if enabled {
+            guard model.pendingSwitch == nil, confirmed, streaming, session.phase == .connected, model.canvas,
+                  session.media.currentDisplay(at: .now) != nil,
+                  session.audio == .off || session.audio == .stopped else { return }
+            let id = UUID()
+            session.audio = .waiting(id)
+            link.send(Packet(type: .audioRequest, audioID: id))
+        } else if let id = session.audio.id {
+            session.audio = .off
+            link.send(Packet(type: .audioStop, audioID: id))
+        }
+    }
+
     @discardableResult
     func sendClipboard(_ text: String) -> Bool {
-        guard let model = active, confirmed, grant == true, streaming, !model.demo, model.canvas,
+        guard let model = active, model.pendingSwitch == nil, confirmed, grant == true, streaming, !model.demo, model.canvas,
               model.session.canControl, model.session.acceptsClipboard, model.session.clipboardState != .sending,
               model.session.clipboardState != .disabled,
               model.session.media.currentDisplay(at: .now) != nil, let link, link.closed == nil else { return false }
@@ -550,7 +657,7 @@ final class Viewer {
     // This reports local queue admission only. The peer can still reject input.
     @discardableResult
     func send(_ event: RemoteInput) -> Bool {
-        guard let model = active, confirmed, grant == true, streaming, model.canvas,
+        guard let model = active, model.pendingSwitch == nil, confirmed, grant == true, streaming, model.canvas,
               model.session.focused, model.session.canControl, let link,
               model.session.media.currentDisplay(at: .now) != nil, event.valid, link.closed == nil else { return false }
         if event.kind == .move {
@@ -581,21 +688,24 @@ final class Viewer {
 
     private func failed(_ problem: Problem) {
         guard let model = active else { return }
+        let recovery = problem == .lost || problem.permitsRelayFallback ? interruptedSession : nil
         // A dropped relay may mean either host revoked access. Require a new user action.
-        if problem == .lost, model.viaBridge == nil, retryAvailable,
-           model.session.established, model.pins[record.id] != nil {
+        if problem == .lost, model.viaBridge == nil, link?.embedded == false, retryAvailable,
+           model.session.phase == .connected, let recovery {
+            model.stopViewer()
             model.session.invalidate(token, reason: .reconnecting)
-            stop()
-            model.endpoint = nil
-            model.viaBridge = nil
-            model.firstFrameMS = nil
             if let next = model.session.key {
-                model.startViewer(record, token: next, port: port, retryAvailable: false, expectedPeer: expectedPeer, route: route)
+                model.startViewer(record, token: next, port: port, retryAvailable: false,
+                                  expectedPeer: expectedPeer, route: route, recovering: recovery)
             }
-        } else { model.disconnect(problem) }
+        } else { model.disconnect(problem, recovery: recovery) }
     }
 
     func stop() {
+        if let model = active {
+            model.session.stopTransfers()
+            if model.panel == .files { model.panel = nil }
+        }
         displayedPicture = nil
         lane?.close()
         task?.cancel()

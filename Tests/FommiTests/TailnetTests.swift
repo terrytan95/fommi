@@ -88,6 +88,7 @@ private actor TestDirectory: TailnetSecrets {
     var data = localStatus
     var reads = 0
     func changeAccount() { data = Data(String(decoding: data, as: UTF8.self).replacingOccurrences(of: "net1", with: "net2").utf8) }
+    func changeAddress() { data = Data(String(decoding: data, as: UTF8.self).replacingOccurrences(of: "::5", with: "::6").utf8) }
     func tailnetCredential() -> TailnetCredential? { secret }
     func storeTailnet(_ credential: TailnetCredential?) { secret = credential }
     func load(_ credential: TailnetCredential?) throws -> TailnetSnapshot {
@@ -188,6 +189,61 @@ private actor TestDirectory: TailnetSecrets {
     #expect(directory.error == nil && !directory.busy)
 }
 
+@MainActor @Test func tailnetChecksOnlyCurrentAddressesAndStopsOnDenial() async throws {
+    let suite = "dev.terrytan.Fommi.routes." + UUID().uuidString
+    let storage = try #require(UserDefaults(suiteName: suite))
+    defer { storage.removePersistentDomain(forName: suite) }
+    let model = Workspace(storage: storage)
+    model.pairingStore = try TemporaryVault()
+    model.endSetup()
+    model.navigate(.tailscale)
+    let fake = TestDirectory()
+    let dir = TailnetDirectory(store: storage, secrets: fake, read: { try await fake.load($0) })
+    await dir.bind()
+    let desktop = try #require(dir.snapshot?.devices.first { $0.id == "work" })
+    let pin = try DeviceIdentity().credentials().fingerprint
+    var attempts = [String]()
+    await dir.act(on: desktop, in: model, connect: false) { address, _ in
+        attempts.append(address)
+        if address == desktop.endpoint { throw Problem.timeout }
+        return HostAvailability(address: address, peer: pin, control: false, expires: .now + .seconds(30))
+    }
+    #expect(attempts == desktop.addresses)
+    #expect(dir.fresh(desktop)?.peer == pin)
+    #expect(dir.fresh(desktop)?.address == desktop.addresses.last)
+    for failure in [Problem.changedPeer, .identity, .refused, .localNetwork, .incompatible, .busy, .cancelled] {
+        attempts = []
+        await dir.act(on: desktop, in: model, connect: false) { address, _ in
+            attempts.append(address)
+            throw failure
+        }
+        #expect(attempts == [desktop.addresses[0]] && dir.fresh(desktop) == nil)
+        guard case .failed(failure) = dir.outcomes[desktop.id] else {
+            Issue.record("Lost terminal failure")
+            return
+        }
+    }
+    attempts = []
+    await dir.act(on: desktop, in: model, connect: false) { address, _ in
+        attempts.append(address)
+        dir.clear()
+        throw Problem.noRoute
+    }
+    #expect(attempts.count == 1 && dir.outcomes.isEmpty && !dir.busy)
+    await dir.refresh()
+    await dir.act(on: desktop, in: model, connect: false) { address, _ in
+        HostAvailability(address: address, peer: pin, control: true, expires: .now)
+    }
+    #expect(dir.fresh(desktop) == nil && dir.outcomes.isEmpty)
+    await dir.act(on: desktop, in: model, connect: false) { address, _ in
+        HostAvailability(address: address, peer: pin, control: true, expires: .now + .seconds(30))
+    }
+    await fake.changeAddress()
+    await dir.act(on: desktop, in: model, connect: true)
+    #expect(dir.error == .changed && dir.fresh(desktop) == nil)
+    #expect(model.library.computers.isEmpty && model.session.target == nil)
+}
+
 @MainActor @Test func tailnetRefreshRejectsOtherAccountsAndNeverAutoConnects() async throws {
     let suite = "dev.terrytan.Fommi.directory." + UUID().uuidString
     let storage = try #require(UserDefaults(suiteName: suite))
@@ -206,7 +262,7 @@ private actor TestDirectory: TailnetSecrets {
     func check(_ address: String, _ pin: Fingerprint?) throws -> HostAvailability {
         attempts += 1
         #expect(address == "100.65.0.2" && pin == nil)
-        return HostAvailability(peer: certificate, control: true, expires: .now + .seconds(30))
+        return HostAvailability(address: address, peer: certificate, control: true, expires: .now + .seconds(30))
     }
     await dir.act(on: desktop, in: model, connect: true, check: check)
     #expect(attempts == 0 && model.session.target == nil)
@@ -221,7 +277,7 @@ private actor TestDirectory: TailnetSecrets {
     await dir.act(on: desktop, in: model, connect: false) { address, expected in
         #expect(address == "100.65.0.2")
         #expect(expected == certificate)
-        return HostAvailability(peer: other, control: true, expires: .now + .seconds(30))
+        return HostAvailability(address: address, peer: other, control: true, expires: .now + .seconds(30))
     }
     #expect(model.pins[saved.id] == certificate)
     #expect(dir.fresh(desktop) == nil)
@@ -229,9 +285,9 @@ private actor TestDirectory: TailnetSecrets {
         Issue.record("A previously pinned IPv6 route must protect the preferred IPv4 route")
         return
     }
-    await dir.act(on: desktop, in: model, connect: false) { _, expected in
+    await dir.act(on: desktop, in: model, connect: false) { address, expected in
         #expect(expected == certificate)
-        return HostAvailability(peer: certificate, control: true, expires: .now + .seconds(30))
+        return HostAvailability(address: address, peer: certificate, control: true, expires: .now + .seconds(30))
     }
     #expect(dir.fresh(desktop) != nil)
     await fake.changeAccount()
@@ -310,13 +366,16 @@ private func loginStatus(_ url: String) throws -> Data {
     await restored.refresh()
     let snapshot = try #require(restored.snapshot)
     #expect(snapshot.isEmbedded && !snapshot.isLocal && snapshot.devices.count == 4)
-    let route = try #require(await restored.savedRoute(for: "100.65.0.2"))
+    let before = await node.reads
+    let routes = try await restored.savedRoutes(for: ["100.65.0.2", "fd7a:115c:a1e0::5", "192.168.1.1", "100.65.0.3"])
+    #expect(await node.reads == before + 1)
+    let route = try #require(routes["100.65.0.2"])
+    #expect(routes.count == 2 && routes["fd7a:115c:a1e0::5"]?.peer == route.peer)
     let tunnel = try await restored.relay(for: route)
     #expect(tunnel.port == 12001 && tunnel.ticket.count == 32)
-    #expect(await restored.savedRoute(for: "192.168.1.1") == nil)
-    #expect(await restored.savedRoute(for: "100.65.0.3") == nil)
     await node.change(Data(String(decoding: localStatus, as: UTF8.self)
         .replacingOccurrences(of: "self", with: "other").utf8))
+    await #expect(throws: Problem.cancelled) { _ = try await restored.savedRoutes(for: ["100.65.0.2"]) }
     await restored.refresh()
     #expect(restored.error == .changed && restored.snapshot == nil)
     await node.blockDelete(true)

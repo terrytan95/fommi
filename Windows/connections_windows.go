@@ -37,6 +37,7 @@ func (a *application) refresh() {
 	active := a.outgoing != nil
 	a.code.Hwnd().EnableWindow(!active && a.inbound == nil && a.pairing == nil)
 	a.directory.Hwnd().EnableWindow(!active && a.inbound == nil && a.pairing == nil)
+	a.updates.Hwnd().EnableWindow(!active && a.inbound == nil && a.pairing == nil)
 	a.pair.Hwnd().EnableWindow(!active && a.sessionWatch && a.inbound == nil)
 	a.connect.Hwnd().EnableWindow(a.pairing == nil)
 	a.share.Hwnd().EnableWindow(a.sessionWatch && a.pairing == nil)
@@ -94,13 +95,14 @@ func (a *application) connectComputer(retry bool) {
 }
 
 func (a *application) connectRoute(retry bool, address string, expected *session.Fingerprint) {
-	a.connectTarget(a.index, a.db.Computers[a.index], retry, address, expected, "", false)
-}
-
-func (a *application) connectTarget(idx int, record computer, retry bool, address string, expected *session.Fingerprint, code string, trust bool) {
+	record := a.db.Computers[a.index]
 	if address != "" {
 		record.Addresses = []string{address}
 	}
+	a.connectTarget(a.index, record, retry, address, expected, "", false)
+}
+
+func (a *application) connectTarget(idx int, record computer, retry bool, address string, expected *session.Fingerprint, code string, trust bool) {
 	identity := a.db.Identity
 	ctx, cancel := context.WithCancel(context.Background())
 	controller := &session.Controller{Expected: expected, RequestTrust: trust}

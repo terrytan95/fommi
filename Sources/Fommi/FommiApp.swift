@@ -63,11 +63,11 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
                            name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         for event in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
                       NSWorkspace.sessionDidResignActiveNotification] {
-            center.addObserver(self, selector: #selector(suspendSessions), name: event, object: nil)
+            center.addObserver(self, selector: #selector(suspendSessions(_:)), name: event, object: nil)
         }
         // This extra lock signal can only revoke a session, never authenticate a user.
-        DistributedNotificationCenter.default().addObserver(self, selector: #selector(suspendSessions),
-            name: Notification.Name("com.apple.screenIsLocked"), object: nil)
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(suspendSessions(_:)),
+            name: SharingInterruption.screenLocked, object: nil, suspensionBehavior: .deliverImmediately)
         NotificationCenter.default.addObserver(self, selector: #selector(releaseInput),
                                                name: NSMenu.didBeginTrackingNotification, object: nil)
         mount()
@@ -114,6 +114,7 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
     }
 
     private func mount() {
+        model.refreshDisplays()
         updateLanguage()
         let view = NSHostingView(rootView: MacRoot(model: model, app: self).modifier(FommiColors(model: model)))
         view.sizingOptions = []
@@ -124,10 +125,12 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
     private func updateIndicator() {
         let generation = indicatorGeneration
         withObservationTracking {
-            let prompt = model.incoming != nil
+            let prompt = model.incoming != nil ? L("Screen sharing request") :
+                model.host.guests.first?.audio?.allowed == false ? L("Share system audio") :
+                model.guestFiles?.phase == .incoming ? L("Incoming file") : nil
             let count = model.host.guests.count
-            item.button?.title = prompt ? " !" : count > 0 ? " • \(count)" : ""
-            item.button?.toolTip = prompt ? L("Screen sharing request") : count > 0 ? model.sharingStatus : window.title
+            item.button?.title = prompt != nil ? " !" : count > 0 ? " • \(count)" : ""
+            item.button?.toolTip = prompt ?? (count > 0 ? model.sharingStatus : window.title)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.indicatorGeneration == generation else { return }
@@ -255,24 +258,15 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
         if notification.object as? NSPopover === popover { popover = nil }
     }
 
-    @objc private func suspendSessions() {
-        guard !model.demo else { return }
-        hideCode()
-        model.stopSharing()
-        if model.session.target != nil { model.disconnect() }
+    @objc private func suspendSessions(_ notification: Notification) {
+        model.suspendSessions(for: notification.name)
     }
 
     @objc private func releaseInput() { model.session.blur() }
 
     func windowDidResignKey(_ notification: Notification) { model.session.blur() }
-    private func hideCode() {
-        if model?.panel == .pairingCode || model?.panel == .controlCode || model?.pairingByCode == true {
-            model.panel = nil
-        }
-    }
-
     private func concealWindow() {
-        hideCode()
+        model.hideCode()
         model.windowPresented = false
         model.tailnet.clear()
     }
@@ -286,6 +280,9 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
     }
     func applicationDidResignActive(_ notification: Notification) { model?.session.blur() }
     func applicationDidBecomeActive(_ notification: Notification) { model?.recheck() }
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        model?.refreshDisplays()
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {

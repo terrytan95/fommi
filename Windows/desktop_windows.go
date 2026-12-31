@@ -36,6 +36,7 @@ func interactive() bool {
 type localDesktop struct {
 	width, height int
 	held          heldInput
+	dib           captureBitmap
 }
 
 func (d *localDesktop) Begin() error {
@@ -71,77 +72,129 @@ func (d *localDesktop) Capture(p session.Picture) ([]byte, error) {
 	if w <= 0 || h <= 0 {
 		return nil, session.ErrCapture
 	}
-	frame, err := d.copyPixels(w, h)
+	err := d.copyPixels(w, h)
+	defer clear(d.dib.pixels)
 	if err != nil || !d.valid() {
 		return nil, session.ErrCapture
 	}
-	encoded, err := session.EncodeFrame(frame)
+	frame := captureRGBA(d.dib.pixels, w, h)
+	encoded, err := session.EncodeFrame(&frame)
 	if err != nil || !d.valid() {
 		return nil, session.ErrCapture
 	}
 	return encoded, nil
 }
 
-func (d *localDesktop) copyPixels(w, h int) (*image.RGBA, error) {
+// ServeWithTrust serializes captures and Close. Never retain a screen DC.
+type captureBitmap struct {
+	handle win.HBITMAP
+	size   image.Point
+	pixels []byte
+}
+
+func (b *captureBitmap) close() error {
+	if b.handle != 0 {
+		if err := b.handle.DeleteObject(); err != nil {
+			return err
+		}
+		*b = captureBitmap{}
+	}
+	return nil
+}
+
+func (b *captureBitmap) prepare(src win.HDC, w, h int) error {
+	if b.handle != 0 && b.size == image.Pt(w, h) {
+		return nil
+	}
+	if err := b.close(); err != nil {
+		return err
+	}
+	description := info(w, h)
+	bitmap, data, err := src.CreateDIBSection(&description, co.DIB_COLORS_RGB, 0, 0)
+	if err != nil {
+		return err
+	}
+	if data == nil {
+		bitmap.DeleteObject()
+		return session.ErrCapture
+	}
+	*b = captureBitmap{handle: bitmap, size: image.Pt(w, h), pixels: unsafe.Slice(data, w*h*4)}
+	return nil
+}
+
+func (d *localDesktop) copyPixels(w, h int) error {
 	// GetDC and ReleaseDC must run on the same thread.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	src, err := win.HWND(0).GetDC()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer win.HWND(0).ReleaseDC(src)
 	dest, err := src.CreateCompatibleDC()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer dest.DeleteDC()
-	description := info(w, h)
-	bitmap, data, err := src.CreateDIBSection(&description, co.DIB_COLORS_RGB, 0, 0)
-	if err != nil {
-		return nil, err
+	if err := d.dib.prepare(src, w, h); err != nil {
+		return err
 	}
-	defer bitmap.DeleteObject()
-	old, err := dest.SelectObjectBmp(bitmap)
+	old, err := dest.SelectObjectBmp(d.dib.handle)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer dest.SelectObjectBmp(old)
-	dest.SetStretchBltMode(co.STRETCH_COLORONCOLOR)
 	destSize := win.SIZE{Cx: int32(w), Cy: int32(h)}
 	sourceSize := win.SIZE{Cx: int32(d.width), Cy: int32(d.height)}
-	err = dest.StretchBlt(win.POINT{}, destSize, src, win.POINT{}, sourceSize, co.ROP_SRCCOPY)
+	if destSize == sourceSize {
+		err = dest.BitBlt(win.POINT{}, destSize, src, win.POINT{}, co.ROP_SRCCOPY)
+	} else {
+		if _, err := dest.SetStretchBltMode(co.STRETCH_COLORONCOLOR); err != nil {
+			return err
+		}
+		err = dest.StretchBlt(win.POINT{}, destSize, src, win.POINT{}, sourceSize, co.ROP_SRCCOPY)
+	}
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if cursor, err := win.GetCursorInfo(); err == nil && cursor.Flags == co.CURSOR_SHOWING {
 		icon := win.HICON(cursor.HCursor)
-		location := cursor.PtScreenPos
-		if details, err := icon.GetIconInfo(); err == nil {
-			location.X -= int32(details.XHotspot)
-			location.Y -= int32(details.YHotspot)
-			if details.HbmMask != 0 {
-				details.HbmMask.DeleteObject()
-			}
-			if details.HbmColor != 0 {
-				details.HbmColor.DeleteObject()
+		hotspot, size := cursorMetrics(icon)
+		x, cx := cursorAxis(int(cursor.PtScreenPos.X), hotspot.X, size.X, d.width, w)
+		y, cy := cursorAxis(int(cursor.PtScreenPos.Y), hotspot.Y, size.Y, d.height, h)
+		dest.DrawIconEx(win.POINT{X: int32(x), Y: int32(y)}, icon,
+			win.SIZE{Cx: int32(cx), Cy: int32(cy)}, 0, 0, co.DI_NORMAL)
+	}
+	if !win.GdiFlush() {
+		return session.ErrCapture
+	}
+	return nil
+}
+
+func cursorMetrics(icon win.HICON) (hotspot, size image.Point) {
+	if details, err := icon.GetIconInfo(); err == nil {
+		hotspot = image.Pt(int(details.XHotspot), int(details.YHotspot))
+		bitmap := details.HbmColor
+		if details.HbmMask != 0 {
+			defer details.HbmMask.DeleteObject()
+		}
+		if bitmap != 0 {
+			defer bitmap.DeleteObject()
+		} else {
+			bitmap = details.HbmMask
+		}
+		if bmp, err := bitmap.GetObject(); err == nil {
+			size = image.Pt(int(bmp.Width), int(bmp.Height))
+			if details.HbmColor == 0 {
+				size.Y /= 2 // Monochrome cursors stack the AND and XOR masks.
 			}
 		}
-		location.X = location.X * int32(w) / int32(d.width)
-		location.Y = location.Y * int32(h) / int32(d.height)
-		cursorSize := win.SIZE{Cx: win.GetSystemMetrics(co.SM_CXCURSOR) * int32(w) / int32(d.width),
-			Cy: win.GetSystemMetrics(co.SM_CYCURSOR) * int32(h) / int32(d.height)}
-		dest.DrawIconEx(location, icon, cursorSize, 0, 0, co.DI_NORMAL)
 	}
-	if data == nil || !win.GdiFlush() {
-		return nil, session.ErrCapture
+	if size.X <= 0 || size.Y <= 0 {
+		size = image.Pt(max(1, int(win.GetSystemMetrics(co.SM_CXCURSOR))),
+			max(1, int(win.GetSystemMetrics(co.SM_CYCURSOR))))
 	}
-	pixels := unsafe.Slice(data, w*h*4)
-	rgba := image.NewRGBA(image.Rect(0, 0, w, h))
-	for i := 0; i < len(pixels); i += 4 {
-		rgba.Pix[i], rgba.Pix[i+1], rgba.Pix[i+2], rgba.Pix[i+3] = pixels[i+2], pixels[i+1], pixels[i], 255
-	}
-	return rgba, nil
+	return hotspot, size
 }
 
 func (d *localDesktop) Input(e session.Input) error {
@@ -150,7 +203,9 @@ func (d *localDesktop) Input(e session.Input) error {
 	}
 	return d.held.send(e)
 }
+
 func (d *localDesktop) Close() {
 	d.held.release()
+	d.dib.close()
 	d.width, d.height = 0, 0
 }

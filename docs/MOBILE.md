@@ -12,6 +12,8 @@ The universal iOS 26 and iPadOS 26 target shares Swift transport, certificate ha
 4. With control enabled, tap to click, hold for a right click, drag with one finger or scroll with two. The fitted surface excludes the surrounding bars. Use a hardware keyboard or the **Keyboard** panel to send committed Unicode text and specific shortcuts. Device-reserved shortcuts and IME composition remain hardware checks.
 5. Picture appears below the canvas in portrait or beside it in landscape. Returning to the computer list preserves a session. Inactivity releases held input. Moving to the background ends the real session. The temporary Demo remains separate and view-only.
 
+When you return from the background, use **Reconnect** to request a new session with the same computer. Fommi restores the previous view only after verifying the saved identity and receiving a new grant. Switch computers from the session toolbar or full-screen menu. Confirming ends the old session even if the new computer cannot connect.
+
 ## Add a computer
 
 Paste or type a host name or IP address. Adjust the suggested name and open **More options** for a local nickname, computer type or additional addresses. Saving the address leaves the computer unpaired.
@@ -39,11 +41,13 @@ Open **Settings → Controls** or tap the hand in a session. Search by setting n
 | Trackpad | Set independent pointer and scroll speeds from 0.25× to 2.5×. Natural scrolling changes two-finger direction. Hardware scroll events retain the system’s direction. |
 | Pinch | Picture zooms locally from 1× to 5×. Pan a magnified picture with two fingers. You can pan and pinch in one gesture. Full screen and view-only sessions always zoom the picture with touch. Outside full screen, App mode sends zoom shortcuts during control. Physical trackpad pinches still send shortcuts when control is allowed. Support depends on the app and keyboard layout. |
 | Keyboard | Opt into showing the keyboard for text fields. A supported Mac reports a focus flag under an approved control grant. The keyboard panel always includes Esc. You can also show Esc on the session bar when a physical keyboard is present. |
-| Windows | Fill each eligible foreground window on the main display once per session. Manual resizing stays in effect. Disabling this option leaves earlier window changes in place. |
+| Windows | Fill each eligible foreground window on the shared display once per session. Manual resizing stays in effect. Disabling this option leaves earlier window changes in place. |
 | External display | With a separate display scene connected, move the picture to it and use the device as a keyboard and touchpad. The OS can also mirror the device independently of Fommi. |
-| Voice | Ask each time, compose a draft here, or send a configured Mac dictation or Skydive shortcut. The device asks for microphone and speech access only for local dictation. Fommi requires on-device recognition and sends text only on your explicit action. |
+| Voice | Ask each time, compose a draft here, open Developer actions or send a configured Mac dictation or Skydive shortcut. The device asks for microphone and speech access only for local dictation. Fommi requires on-device recognition and sends text only on your explicit action. |
 
 [Skydive](https://learn.chatgpt.com/docs/features/skydive) and [Mac dictation](https://support.apple.com/guide/mac-help/mh40584/mac) must be configured separately. Match the shortcut in Fommi to the one you use on your Mac. For Skydive input, choose to type on the Mac or compose locally and review the target before sending. A shortcut is a request. Fommi cannot verify the destination or forward microphone audio. If local dictation is unavailable, type in the draft instead.
+
+**Developer actions** keeps the draft local until you choose to send it. Multiline sends use Shift + Return between lines and require a separate confirmation. Verify the destination first because some terminals execute commands on that combination.
 
 External presentation uses a read-only scene delegate. The 27-series SDK build setting adds [scene accessory registration](https://developer.apple.com/documentation/uikit/presenting-content-on-a-connected-display). The iOS 26 SDK uses the external scene configuration. Verify both generations with physical displays.
 

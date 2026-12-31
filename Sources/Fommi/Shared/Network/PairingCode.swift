@@ -74,29 +74,31 @@ extension Workspace {
         let known = try await pairingStore.pins()
         let id = known.first(where: { $0.value.bytes == code.fingerprint })?.key ?? UUID()
         var failure = Problem.unreachable
-        for address in code.addresses {
+        let budget = DialBudget()
+        for (index, address) in code.addresses.enumerated() {
             try Task.checkCancellation()
             try code.validate(at: .now)
             if let existing = library.computer(id), existing.addresses.count == 8,
                !existing.addresses.contains(address) { failure = .fullAddressList; continue }
-            let channel = try open(address, local)
-            defer { channel.close() }
             let peer: Fingerprint
+            var sent = false
             do {
+                let channel = try open(address, local)
+                defer { channel.close() }
                 peer = try await withTaskCancellationHandler {
-                    let verified = try await channel.start()
+                    let verified = try await channel.start(timeout: budget.timeout(remaining: code.addresses.count - index))
                     guard verified.bytes == code.fingerprint else { throw Problem.changedPeer }
                     try Task.checkCancellation()
                     try code.validate(at: .now)
+                    sent = true
                     channel.send(Packet(type: .pair, ticket: code.ticket))
                     guard try await channel.read().type == .paired else { throw Problem.invalidCode }
                     return verified
                 } onCancel: {
                     Task { @MainActor in channel.close(.cancelled) }
                 }
-            } catch let problem as Problem {
-                if [.invalidCode, .localNetwork, .cancelled].contains(problem) { throw problem }
-                if failure != .changedPeer { failure = problem }
+            } catch let problem as Problem where !sent && problem.permitsRelayFallback {
+                if problem != .unreachable { failure = problem }
                 continue
             }
             try Task.checkCancellation()

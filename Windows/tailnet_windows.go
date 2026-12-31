@@ -28,6 +28,7 @@ type tailnetBinding struct {
 
 type tailnetCheck struct {
 	node    tailnet.Node
+	address string
 	peer    session.Fingerprint
 	control bool
 	expiry  time.Time
@@ -102,7 +103,8 @@ func (a *application) tailnetRecord(node tailnet.Node, peer *session.Fingerprint
 }
 
 func (a *application) requestFromTailnet(check tailnetCheck) {
-	if a.outgoing != nil || a.inbound != nil || a.pairing != nil || !time.Now().Before(check.expiry) {
+	if a.outgoing != nil || a.inbound != nil || a.pairing != nil ||
+		!time.Now().Before(check.expiry) || !check.node.HasAddress(check.address) {
 		return
 	}
 	idx, err := a.tailnetRecord(check.node, &check.peer)
@@ -112,7 +114,7 @@ func (a *application) requestFromTailnet(check tailnetCheck) {
 	}
 	if idx < 0 {
 		idx = len(a.db.Computers)
-		a.db.Computers = append(a.db.Computers, computer{Name: check.node.Name, Addresses: []string{check.node.Address()}, Picture: session.Auto()})
+		a.db.Computers = append(a.db.Computers, computer{Name: check.node.Name, Addresses: []string{check.address}, Picture: session.Auto()})
 		if a.db.save() != nil {
 			a.db.Computers = a.db.Computers[:idx]
 			a.storageError()
@@ -120,7 +122,14 @@ func (a *application) requestFromTailnet(check tailnetCheck) {
 		}
 	}
 	a.reload(idx)
-	a.connectRoute(true, check.node.Address(), &check.peer)
+	record := a.db.Computers[idx]
+	record.Addresses = []string{check.address}
+	for _, ip := range check.node.Addresses {
+		if ip.String() != check.address {
+			record.Addresses = append(record.Addresses, ip.String())
+		}
+	}
+	a.connectTarget(idx, record, true, check.address, &check.peer, "", false)
 }
 
 func (a *application) showTailnet() {
@@ -267,7 +276,7 @@ func (a *application) showTailnet() {
 					err = tailnet.ErrUnavailable
 				} else if action == "check" {
 					answer.node = chosen
-					answer.peer, answer.control, probeErr = session.Availability(ctx, chosen.Addresses[0], session.Port, pin)
+					answer.peer, answer.control, answer.address, probeErr = session.Availability(ctx, chosen.Addresses, session.Port, pin)
 					answer.expiry = time.Now().Add(30 * time.Second)
 				}
 			}
@@ -320,6 +329,8 @@ func (a *application) showTailnet() {
 						state += " · " + tr("View only")
 						connect.SetText(tr("Request view"))
 					}
+				} else if errors.Is(probeErr, session.ErrBusy) {
+					state = tr("Computer busy · Try again later")
 				} else if errors.Is(probeErr, session.ErrChanged) {
 					state = problem(session.ErrChanged)
 				}

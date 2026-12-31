@@ -7,6 +7,7 @@ struct MobileLibrary: View {
     let toggleDemo: () -> Void
     @State private var searching = false
     @State private var scanning = false
+    @State private var manualAfterScan = false
     @FocusState private var searchFocus: Bool
     @Environment(\.accessibilityReduceTransparency) private var solid
 
@@ -56,8 +57,13 @@ struct MobileLibrary: View {
         }
         .defaultScrollAnchor(model.library.computers.isEmpty && !searching ? .center : .top, for: .alignment)
         .scrollDismissesKeyboard(.interactively)
-        .fullScreenCover(isPresented: $scanning) {
-            PairingScanner(model: model).preferredColorScheme(model.appearance.scheme)
+        .fullScreenCover(isPresented: $scanning, onDismiss: {
+            guard manualAfterScan else { return }
+            manualAfterScan = false
+            if model.panel == nil { model.panel = .computer(nil) }
+        }) {
+            PairingScanner(model: model, addManually: { manualAfterScan = true })
+                .preferredColorScheme(model.appearance.scheme)
         }
         .background(Mist())
         .toolbar {
@@ -67,14 +73,14 @@ struct MobileLibrary: View {
                 }.accessibilityIdentifier("library.picture")
                 if !model.demo && !model.library.computers.isEmpty {
                     Menu {
-                        Button { model.panel = .pairingCode } label: {
-                            Label(L("Pair with a Mac"), systemImage: "laptopcomputer")
-                        }
                         Button { scanning = true } label: {
                             Label(L("Scan QR code"), systemImage: "qrcode.viewfinder")
                         }.accessibilityIdentifier("library.scan")
+                        Button { model.panel = .pairingCode } label: {
+                            Label(L("Pair with a Mac"), systemImage: "laptopcomputer")
+                        }
                     } label: {
-                        Label(L("Pair a computer"), systemImage: "link")
+                        Label(L("Pair a computer"), systemImage: "qrcode.viewfinder")
                     }.accessibilityIdentifier("library.pair")
                         .disabled(model.storageError || model.session.target != nil)
                 }
@@ -105,10 +111,10 @@ struct MobileLibrary: View {
     }
 
     @ViewBuilder private var notice: some View {
-        if let problem = model.session.problem {
+        if let problem = model.connectionNotice, model.session.recovery == nil {
             HStack(alignment: .top) {
                 Image(systemName: "info.circle")
-                Text(problem.message).font(.callout)
+                Text(model.noticeText(problem)).font(.callout)
                 Spacer()
                 Button { model.session.finish(nil) } label: { Image(systemName: "xmark.circle") }
                     .accessibilityLabel(L("Dismiss"))
@@ -157,6 +163,12 @@ struct MobileLibrary: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(computer.displayName).font(.headline).lineLimit(2)
                         ConnectionLabel(model: model, computer: computer, dot: true).font(.subheadline)
+                        if !model.demo, section == .all, model.selection == computer.id,
+                           model.session.target == nil, computer.lastUsed == nil, !model.storageError {
+                            Text(L("Tap to request access. The computer decides whether to allow control."))
+                                .font(.footnote).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         if model.session.target != computer.id, computer.lastUsed != nil {
                             Text(model.lastUsed(computer)).font(.caption).foregroundStyle(.secondary)
                         }

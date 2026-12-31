@@ -142,10 +142,12 @@ actor DeviceKeychain: PairingStore {
 }
 
 #if os(macOS)
-struct TrustedDevice: Codable, Equatable {
+struct TrustedDevice: Codable, Equatable, Identifiable {
     let host: Fingerprint
     let controller: Fingerprint
     var name: String?
+
+    var id: Data { host.bytes + controller.bytes }
 
     var displayName: String {
         if let name, PairDigits.validName(name) { return name }

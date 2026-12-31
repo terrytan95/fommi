@@ -1,5 +1,6 @@
 import XCTest
 import UIKit
+import VisionKit
 
 final class ControllerUITests: XCTestCase {
     #if targetEnvironment(simulator)
@@ -59,9 +60,6 @@ final class ControllerUITests: XCTestCase {
         device.orientation = .portrait
         app.launchArguments = ["-Fommi.language", "en"]
         app.launch()
-        if app.buttons["welcome.continue"].waitForExistence(timeout: 2) {
-            app.buttons["welcome.continue"].tap()
-        }
         let manual = app.buttons["empty.add"].firstMatch
         XCTAssertTrue(manual.waitForExistence(timeout: 6))
         manual.tap()
@@ -102,14 +100,25 @@ final class ControllerUITests: XCTestCase {
             image.lifetime = .keepAlways
             add(image)
         }
-        for (language, appearance) in [("en", "dark"), ("zh-Hans", "light")] {
+        for (language, appearance) in [("en", "dark"), ("zh-Hans", "light"), ("zh-Hant", "light")] {
             app.launchArguments = ["-Fommi.language", language, "-Fommi.appearance", appearance]
             app.launch()
-            if app.buttons["welcome.continue"].waitForExistence(timeout: 2) {
-                app.buttons["welcome.continue"].tap()
-            }
             let scan = app.buttons["empty.scan"].firstMatch
             XCTAssertTrue(scan.waitForExistence(timeout: 6))
+            XCTAssertFalse(app.buttons["welcome.continue"].exists)
+            XCTAssertTrue(scan.isHittable && scan.isEnabled)
+            XCTAssertTrue(app.staticTexts["empty.guidance"].exists)
+            XCTAssertLessThan(scan.frame.maxY, app.buttons["empty.pair"].firstMatch.frame.minY)
+            if language == "en", !DataScannerViewController.isSupported {
+                scan.tap()
+                let fallback = app.buttons["scan.alternative"].firstMatch
+                XCTAssertTrue(fallback.waitForExistence(timeout: 5))
+                fallback.tap()
+                XCTAssertTrue(app.textFields["computer.addresses"].waitForExistence(timeout: 5))
+                XCTAssertFalse(app.buttons["computer.save"].isEnabled)
+                app.buttons["computer.cancel"].tap()
+                XCTAssertTrue(scan.waitForExistence(timeout: 4))
+            }
             let all = app.buttons["sidebar.all"].firstMatch
             if !all.exists && !app.tabBars.firstMatch.exists {
                 let toggle = app.navigationBars.buttons.matching(
@@ -226,7 +235,6 @@ final class ControllerUITests: XCTestCase {
             XCTAssertTrue(element.isHittable, id)
             element.tap()
         }
-        if app.buttons["welcome.continue"].waitForExistence(timeout: 2) { select("welcome.continue") }
         let settings = tablet ? "设置" : "Settings"
         if tablet && !app.buttons[settings].firstMatch.waitForExistence(timeout: 2) {
             select("Show Sidebar")
@@ -324,9 +332,6 @@ final class ControllerUITests: XCTestCase {
                                "-Fommi.appearance", tablet ? "dark" : "light"]
         func openThemes() {
             app.launch()
-            if app.buttons["welcome.continue"].waitForExistence(timeout: 2) {
-                app.buttons["welcome.continue"].tap()
-            }
             let settings = app.buttons[tablet ? "Settings" : "设置"].firstMatch
             if !settings.waitForExistence(timeout: 3), tablet { app.buttons["Show Sidebar"].firstMatch.tap() }
             XCTAssertTrue(settings.waitForExistence(timeout: 4))
@@ -372,9 +377,6 @@ final class ControllerUITests: XCTestCase {
                                "-Fommi.appearance", tablet ? "dark" : "light"]
         func openGallery() {
             app.launch()
-            if app.buttons["welcome.continue"].waitForExistence(timeout: 2) {
-                app.buttons["welcome.continue"].tap()
-            }
             let settings = app.buttons[tablet ? "Settings" : "设置"].firstMatch
             if !settings.waitForExistence(timeout: 3), tablet { app.buttons["Show Sidebar"].firstMatch.tap() }
             XCTAssertTrue(settings.waitForExistence(timeout: 4))
@@ -436,7 +438,6 @@ final class ControllerUITests: XCTestCase {
                                    "-Fommi.appearance", "light"]
             app.launch()
             defer { app.terminate() }
-            if app.buttons["welcome.continue"].exists { app.buttons["welcome.continue"].tap() }
             let add = app.buttons["library.add"].firstMatch
             XCTAssertTrue(add.waitForExistence(timeout: 5))
             add.tap()
@@ -472,9 +473,6 @@ final class ControllerUITests: XCTestCase {
             XCTAssertTrue(button.isHittable)
             button.tap()
         }
-        #if targetEnvironment(simulator)
-        if app.buttons["welcome.continue"].waitForExistence(timeout: 2) { tap("welcome.continue") }
-        #endif
         func capture(_ label: String) {
             let image = XCTAttachment(screenshot: app.screenshot())
             image.name = label
@@ -528,6 +526,34 @@ final class ControllerUITests: XCTestCase {
         XCTAssertTrue(login.waitForExistence(timeout: 3) || refresh.waitForExistence(timeout: 3))
         if login.exists && !refresh.exists && !app.secureTextFields["tailnet.secret"].exists {
             capture("Tailscale-Return")
+        }
+    }
+
+    @MainActor
+    func testSwitchComputerInSession() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+        func tap(_ name: String) {
+            let button = app.buttons[name].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 6) && button.isHittable, name)
+            button.tap()
+        }
+        tap("featured.connect.mini")
+        for action in ["Cancel", "End and switch"] {
+            tap("session.switch")
+            tap("Windows PC")
+            let alert = app.alerts.firstMatch
+            XCTAssertTrue(alert.waitForExistence(timeout: 4))
+            XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@",
+                                                                   "Mac mini", "Windows PC")).firstMatch.exists)
+            alert.buttons[action].tap()
+            XCTAssertTrue(alert.waitForNonExistence(timeout: 4))
+            let expected = action == "Cancel" ? "Mac mini" : "Windows PC"
+            let name = app.staticTexts.matching(NSPredicate(format: "label == %@", expected)).firstMatch
+            XCTAssertTrue(name.waitForExistence(timeout: 4))
         }
     }
 
@@ -655,10 +681,9 @@ final class ControllerUITests: XCTestCase {
             app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-Fommi.appearance", appearance]
             app.launch()
             defer { app.terminate() }
-            if app.buttons["welcome.continue"].waitForExistence(timeout: 3) {
-                app.buttons["welcome.continue"].tap()
-            }
-            app.buttons["Tailscale"].firstMatch.tap()
+            let tailscale = app.buttons["Tailscale"].firstMatch
+            XCTAssertTrue(tailscale.waitForExistence(timeout: 5))
+            tailscale.tap()
             let login = app.buttons["tailnet.login"].firstMatch
             XCTAssertTrue(login.waitForExistence(timeout: 5) && login.isEnabled)
             let secret = app.secureTextFields["tailnet.secret"].firstMatch
@@ -673,7 +698,7 @@ final class ControllerUITests: XCTestCase {
             XCTAssertTrue(secret.waitForExistence(timeout: 5))
             XCTAssertFalse(app.buttons["tailnet.bind"].firstMatch.isEnabled)
             app.buttons["Settings"].firstMatch.tap()
-            app.buttons["Tailscale"].firstMatch.tap()
+            tailscale.tap()
             XCTAssertTrue(login.waitForExistence(timeout: 5) && login.isEnabled)
             XCTAssertFalse(secret.exists)
         }
@@ -705,11 +730,6 @@ final class ControllerUITests: XCTestCase {
             add(shot)
         }
 
-        if app.buttons["welcome.continue"].waitForExistence(timeout: 4) {
-            XCTAssertFalse(app.buttons["featured.connect.mini"].exists)
-            capture("01-Welcome")
-            button("welcome.continue").tap()
-        }
         _ = button("empty.add")
         _ = button("empty.scan")
         XCTAssertFalse(app.buttons["featured.connect.mini"].exists)
@@ -848,6 +868,8 @@ final class ControllerUITests: XCTestCase {
 
         button("settings.controls").tap()
         search("Shortcut")
+        button("controls.voice").tap()
+        button("Developer actions").tap()
         button("controls.voice").tap()
         button("Dictate here").tap()
         _ = button("controls.skydive")

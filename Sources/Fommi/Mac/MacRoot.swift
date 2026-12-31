@@ -56,6 +56,14 @@ struct MacRoot: View {
                 case .pairing: PairingCard(model: model)
                 case .incoming: PairingCard(model: model, incoming: true)
                 case .keyboard: RemoteKeyboard(model: model)
+                case .files:
+                    if let files = model.session.files, let peer = model.library.computer(model.session.target) {
+                        FilePanel(files: files, peer: peer.displayName, pausesInput: !model.host.guests.isEmpty)
+                    }
+                case .guestFiles:
+                    if let files = model.guestFiles, let peer = model.host.guests.first {
+                        FilePanel(files: files, peer: peer.name, pausesInput: true)
+                    }
                 case .pairingCode: PairingInviteView(model: model)
                 case .controlCode: ShowControlCode(model: model)
                 }
@@ -65,14 +73,7 @@ struct MacRoot: View {
             .frame(width: panel.isPermission ? 690 : panel == .computer(nil) ? nil : 470)
             .background(Mist()).onAppear { model.session.blur() }
         }
-        .alert(L("Switch computer?"), isPresented: Binding(get: { model.switchTarget != nil },
-                                                            set: { if !$0 { model.switchTarget = nil } }),
-               presenting: model.library.computer(model.switchTarget)) { target in
-            Button(L("Cancel"), role: .cancel) { model.switchTarget = nil }
-            Button(L("End and switch"), role: .destructive) { model.confirmSwitch(to: target.id) }
-        } message: { target in
-            Text(String(format: L("The current session will end before connecting to %@."), target.displayName))
-        }
+        .computerSwitchAlert(model)
         .environment(\.locale, model.language.locale)
         .onChange(of: model.language) { _, _ in app.updateLanguage() }
         .task { await model.refreshPins() }
@@ -128,10 +129,53 @@ struct Incoming: View {
                         guest.canControl ? L("Controlling this Mac") : L("Viewing this Mac"))
                     .font(.callout)
                 Spacer()
-                Button(L("Stop control"), role: .destructive) { model.stopGuest(guest.id) }
+                if let files = model.guestFiles {
+                    FileButton(model: model, files: files, panel: .guestFiles, openWindow: openWindow)
+                        .buttonStyle(.glass).labelStyle(.iconOnly)
+                }
+                Button(L("End session"), role: .destructive) { model.stopGuest(guest.id) }
                     .buttonStyle(.glass).fixedSize()
+                    .accessibilityLabel(String(format: L("End session with %@"), guest.name))
+                    .accessibilityHint(L("Ending a session keeps any saved trust."))
+                    .help(L("Ending a session keeps any saved trust."))
             }.padding(.horizontal, 14).padding(.vertical, 8)
+            if !model.demo, let request = guest.audio {
+                AudioApproval(model: model, request: request).id(request.id)
+            }
         }
+    }
+}
+
+private struct AudioApproval: View {
+    let model: Workspace
+    let request: Host.Guest.AudioRequest
+    @State private var ready = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !request.allowed {
+                Text(L("Share this Mac’s system audio, including notifications, for this session? The microphone stays off."))
+                    .font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                if request.allowed {
+                    Label(L("System audio allowed"), systemImage: "speaker.wave.2")
+                }
+                Spacer()
+                Button(request.allowed ? L("Stop audio") : L("Decline")) {
+                    model.service?.answerAudio(request.id, allow: false)
+                }
+                if !request.allowed {
+                    Button(L("Share system audio")) { model.service?.answerAudio(request.id, allow: true) }
+                        .disabled(!ready).accessibilityIdentifier("host.allowSystemAudio")
+                        .task {
+                            // Let already posted input drain before enabling the local decision.
+                            try? await Task.sleep(for: .milliseconds(350))
+                            if !Task.isCancelled { ready = true }
+                        }
+                }
+            }.buttonStyle(.glass)
+        }.padding(.horizontal, 14).padding(.bottom, 8)
     }
 }
 

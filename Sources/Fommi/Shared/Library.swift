@@ -16,7 +16,15 @@ enum DeviceKind: String, CaseIterable, Codable {
 
 enum Route: Equatable { case lan, tailscale, subnetRouter }
 enum PathStatus: Equatable {
-    case unknown, checking, unreachable, available(Route, checkedAt: Date)
+    case unknown, checking, probing
+    case recent(Outcome, address: String?, expires: ContinuousClock.Instant)
+    // Only Demo supplies a simulated route.
+    case unreachable, available(Route, checkedAt: Date)
+
+    enum Outcome: Equatable {
+        case replied(verified: Bool)
+        case failed(Problem)
+    }
 }
 
 struct Computer: Identifiable, Codable, Equatable {
@@ -93,13 +101,20 @@ enum Access: Equatable {
 
 struct Host {
     struct Guest: Identifiable, Equatable {
+        struct AudioRequest: Identifiable, Equatable {
+            let id = UUID()
+            let stream: UUID
+            var allowed = false
+        }
         let id = UUID()
         let name: String
         var canControl: Bool
         var awaitingFrame = false
+        var audio: AudioRequest?
     }
 
     var accepting = false
+    var sharesClipboard = false
     var guests: [Guest] = []
     var permissions: [Capability: Access] = [:]
 
@@ -139,6 +154,13 @@ struct Library: Codable, Equatable {
     var pinned: [Computer] { favorites.compactMap(computer) }
     var recent: [Computer] {
         computers.filter { $0.lastUsed != nil }.sorted { ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) }
+    }
+
+    func switchChoices(excluding current: UUID) -> (favorites: [Computer], recent: [Computer], others: [Computer]) {
+        let excluded = Set(favorites).union([current])
+        return (pinned.filter { $0.id != current },
+                recent.filter { !excluded.contains($0.id) },
+                computers.filter { $0.lastUsed == nil && !excluded.contains($0.id) })
     }
 
     func quickList(showing pending: UUID?) -> [Computer] {

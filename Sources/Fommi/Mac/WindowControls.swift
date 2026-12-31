@@ -9,7 +9,7 @@ struct WindowControls {
     private var lastOptions: DesktopOptions?
     private var editing: Bool?
 
-    mutating func apply(_ options: DesktopOptions, bounds: CGRect) -> Bool? {
+    mutating func apply(_ options: DesktopOptions, display: HostDisplay) -> Bool? {
         guard options.keyboardForText || options.fillWindows else { return nil }
         if options == lastOptions, let lastCheck, ContinuousClock.now - lastCheck < .milliseconds(240) {
             return editing
@@ -17,15 +17,10 @@ struct WindowControls {
         lastOptions = options
         lastCheck = .now
         editing = nil
-        guard AXIsProcessTrusted(), let front = NSWorkspace.shared.frontmostApplication,
-              front.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
-        let app = AXUIElementCreateApplication(front.processIdentifier)
-        guard AXUIElementSetMessagingTimeout(app, 0.06) == .success,
-              let window = item(app, kAXFocusedWindowAttribute),
-              let frame = rectangle(window), Self.inScope(frame, display: bounds) else { return nil }
+        guard let (app, window, frame) = focusedWindow(in: display.bounds) else { return nil }
         if options.fillWindows, filled.count < 256, !filled.contains(where: { CFEqual($0, window) }) {
             filled.append(window)
-            fill(window, frame: frame, bounds: bounds)
+            fill(window, frame: frame, display: display)
         }
         if options.keyboardForText {
             editing = false
@@ -48,19 +43,30 @@ struct WindowControls {
         !frame.isEmpty && !display.isEmpty && display.contains(CGPoint(x: frame.midX, y: frame.midY))
     }
 
-    private func fill(_ window: AXUIElement, frame: CGRect, bounds: CGRect) {
-        guard let screen = NSScreen.screens.first, !frame.contains(bounds),
+    func focusedWindow(in bounds: CGRect) -> (AXUIElement, AXUIElement, CGRect)? {
+        guard AXIsProcessTrusted(), let front = NSWorkspace.shared.frontmostApplication,
+              front.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
+        let app = AXUIElementCreateApplication(front.processIdentifier)
+        guard AXUIElementSetMessagingTimeout(app, 0.06) == .success,
+              let window = item(app, kAXFocusedWindowAttribute),
+              let frame = rectangle(window), Self.inScope(frame, display: bounds) else { return nil }
+        return (app, window, frame)
+    }
+
+    private func fill(_ window: AXUIElement, frame: CGRect, display: HostDisplay) {
+        guard let screen = NSScreen.screens.first(where: { $0.displayID == display.id }),
+              !frame.contains(display.bounds),
               attribute(window, kAXSubroleAttribute) as? String == kAXStandardWindowSubrole,
               attribute(window, kAXMinimizedAttribute) as? Bool == false else { return }
         var movable = DarwinBoolean(false), resizable = DarwinBoolean(false)
         guard AXUIElementIsAttributeSettable(window, kAXPositionAttribute as CFString, &movable) == .success,
               AXUIElementIsAttributeSettable(window, kAXSizeAttribute as CFString, &resizable) == .success,
               movable.boolValue, resizable.boolValue else { return }
-        let area = screen.visibleFrame
-        var origin = CGPoint(x: area.minX, y: screen.frame.maxY - area.maxY)
+        guard let area = display.visibleArea(frame: screen.frame, visible: screen.visibleFrame),
+              display.isCurrent else { return }
+        var origin = area.origin
         var size = area.size
-        guard bounds.contains(CGRect(origin: origin, size: size)),
-              let position = AXValueCreate(.cgPoint, &origin), let dimensions = AXValueCreate(.cgSize, &size),
+        guard let position = AXValueCreate(.cgPoint, &origin), let dimensions = AXValueCreate(.cgSize, &size),
               AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, position) == .success else { return }
         if AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, dimensions) != .success {
             var previous = frame.origin

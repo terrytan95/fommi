@@ -166,27 +166,37 @@ struct MobilePictureTarget {
         [.r1024x768, .r1280x960, .r1600x1200, .r2048x1536, .r2880x1800, .r3840x2160]
     ]
     static let topTier = sizes[0].count - 1
+    private static let edges: [CGFloat] = [1000, 1360, 1640, 2048, 2880]
+    private var previous = (quality: StreamQuality.balanced, tier: 0, aspect: CGFloat.zero)
     private var limit = Self.topTier
     private var slow = 0
     private var fast = 0
 
-    func request(_ preference: Picture, choices: PictureCapabilities, viewport: CGSize?, aspect: CGFloat,
-                 maxTier: Int = Self.topTier) -> Picture {
+    mutating func request(_ preference: Picture, choices: PictureCapabilities, viewport: CGSize?, aspect: CGFloat,
+                          quality: StreamQuality = .balanced, maxTier: Int = Self.topTier) -> Picture {
         let result = choices.controllerRequest(preference)
         guard preference.resolution == .auto, let viewport,
-              viewport.width > 0, viewport.height > 0, aspect > 0 else { return result }
-        let longEdge = max(viewport.width, viewport.height)
-        let desired: Int
-        switch longEdge {
-        case ...1000: desired = 0
-        case ...1360: desired = 1
-        case ...1640: desired = 2
-        case ...2048: desired = 3
-        case ...2880: desired = 4
-        default: desired = Self.topTier
+              viewport.width.isFinite, viewport.width > 0, viewport.height.isFinite, viewport.height > 0,
+              aspect.isFinite, aspect > 0 else {
+            previous = (quality, 0, 0)
+            return result
         }
-        let sizes = Self.sizes[aspect >= 1.7 ? 0 : aspect >= 1.5 ? 1 : 2]
-        for resolution in sizes.prefix(min(desired, limit, maxTier) + 1).reversed() {
+        // Even-pixel rounding can put the same desktop on alternate sides of an aspect boundary.
+        let stableAspect = previous.aspect > 0 && abs(aspect - previous.aspect) < 0.01 ? previous.aspect : aspect
+        let sizes = Self.sizes[stableAspect >= 1.7 ? 0 : stableAspect >= 1.5 ? 1 : 2]
+        let longEdge = max(viewport.width, viewport.height)
+        // The viewport already includes zoom. Leave room for small glyphs on both axes.
+        let desired = Self.edges.indices.first { tier in
+            // Upgrade immediately, but require a clear shrink before stepping back down.
+            let margin: CGFloat = previous.quality == quality && tier < previous.tier ? 0.96 : 1
+            if quality == .detail {
+                let box = sizes[tier].box
+                return viewport.width * 1.1 <= box.width * margin && viewport.height * 1.1 <= box.height * margin
+            }
+            return longEdge <= Self.edges[tier] * margin
+        } ?? Self.topTier
+        previous = (quality, desired, stableAspect)
+        for resolution in sizes.prefix(min(desired, limit, maxTier, quality.maxAutoTier) + 1).reversed() {
             let candidate = Picture(resolution: resolution, rate: result.rate)
             if choices.supports(candidate) { return candidate }
         }

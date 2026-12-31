@@ -24,7 +24,8 @@ struct ControlSettings: View {
                 if matches(L("Pinch to zoom"), Illustration.app.title, Illustration.picture.title) { pinch }
                 if matches(L("Keyboard"), L("Show for text fields"), L("Physical keyboard"), L("Escape key")) { keyboard }
                 if matches(L("Voice and typing"), L("Voice button"), L("Skydive input"), L("Dictate here"),
-                           L("Dictate on Mac"), L("Mac dictation shortcut"), L("Skydive shortcut")) { voice }
+                           L("Dictate on Mac"), L("Mac dictation shortcut"), L("Skydive shortcut"),
+                           L("Developer actions"), L("Terminal shortcuts")) { voice }
             }
             .disabled(model.controlsError)
             .disclosureGroupStyle(FullRowDisclosure())
@@ -65,7 +66,7 @@ struct ControlSettings: View {
             }
         } header: { Text(L("Windows")) }
         footer: {
-            Text(L("With control on a supported Mac, fit each standard window to the main display once. Later manual resizing is preserved. Turning this off won’t restore earlier sizes."))
+            Text(L("With control on a supported Mac, fit each standard window to the shared display once. Later manual resizing is preserved. Turning this off won’t restore earlier sizes."))
         }
     }
 
@@ -272,6 +273,7 @@ extension ControlPreferences.Voice {
         case .here: L("Dictate here")
         case .mac: L("Dictate on Mac")
         case .skydive: "Skydive"
+        case .developer: L("Developer actions")
         }
     }
 }

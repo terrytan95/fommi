@@ -29,6 +29,7 @@ type application struct {
 	codePanel                                        *codePanel
 	code                                             *ui.Button
 	directory                                        *ui.Button
+	updates                                          *ui.Button
 	closeDirectory                                   func()
 	languages                                        *ui.ComboBox
 	translations                                     []func()
@@ -177,15 +178,16 @@ func (a *application) build() {
 	a.send = button("Send text", 657, 73, 98, a.sendText)
 	label("Click to focus · Esc releases", 766, 78, 260)
 	a.status = label("Choose a computer or enter a pairing code.", 18, 112, 679)
-	a.code = button("Pairing code", 711, 105, 154, a.showCodePanel)
-	a.directory = button("Tailscale", 879, 105, 123, a.showTailnet)
+	a.code = button("Pairing code", 711, 105, 114, a.showCodePanel)
+	a.directory = button("Tailscale", 835, 105, 88, a.showTailnet)
+	a.updates = button("Updates", 933, 105, 83, a.showUpdates)
 	black, _ := win.GetStockObject(co.STOCK_BLACK_BRUSH)
 	a.surface = ui.NewControl(w, ui.OptsControl().Position(ui.Dpi(18, 139)).Size(ui.Dpi(1024, 494)).
 		Layout(ui.LAY_RESIZE_RESIZE).ClassBrush(win.HBRUSH(black)))
 	a.canvasEvents()
 	a.share = button("Allow requests", 18, 653, 151, a.toggleHost)
 	a.review = button("Review request", 180, 653, 146, a.reviewIncoming)
-	a.stop = button("Stop guest", 337, 653, 120, a.stopGuest)
+	a.stop = button("End session", 337, 653, 120, a.stopGuest)
 	a.hostStatus = label("Sharing off · TCP 49271", 475, 657, 380)
 	button("Trusted devices", 865, 653, 162, a.manageTrust)
 	a.login = ui.NewCheckBox(w, ui.OptsCheckBox().Text(tr("Open at sign-in")).Position(ui.Dpi(18, 698)).Size(ui.Dpi(175, 26)).Layout(ui.LAY_HOLD_MOVE))
@@ -500,8 +502,8 @@ func (a *application) changeLanguage() {
 
 func (a *application) manageTrust() {
 	w := ui.NewModal(a.window, ui.OptsModal().Title(tr("Trusted devices")).Size(ui.Dpi(520, 220)))
-	ui.NewStatic(w, ui.OptsStatic().Text(tr("These devices can control this computer without asking while sharing is on.")).Position(ui.Dpi(20, 18)).Size(ui.Dpi(475, 50)))
-	list := ui.NewComboBox(w, ui.OptsComboBox().Position(ui.Dpi(20, 72)).Width(ui.DpiX(475)))
+	ui.NewStatic(w, ui.OptsStatic().Text(tr("While sharing is on, trusted devices can view the main display and use the keyboard and pointer without asking. End session keeps trust.")).Position(ui.Dpi(20, 18)).Size(ui.Dpi(475, 72)))
+	list := ui.NewComboBox(w, ui.OptsComboBox().Position(ui.Dpi(20, 96)).Width(ui.DpiX(475)))
 	remove := ui.NewButton(w, ui.OptsButton().Text(tr("Revoke")).Position(ui.Dpi(20, 143)).Width(ui.DpiX(140)))
 	all := ui.NewButton(w, ui.OptsButton().Text(tr("Revoke all")).Position(ui.Dpi(170, 143)).Width(ui.DpiX(145)))
 	done := ui.NewButton(w, ui.OptsButton().Text(tr("Done")).Position(ui.Dpi(360, 143)).Width(ui.DpiX(135)))
@@ -524,7 +526,11 @@ func (a *application) manageTrust() {
 		if i < 0 || i >= len(shown) {
 			return
 		}
-		answer, err := w.Hwnd().MessageBox(tr("Revoke access and end the affected session?"), "Fommi", co.MB_YESNO|co.MB_DEFBUTTON2|co.MB_ICONQUESTION)
+		prompt := tr("Revoke trust for all devices and end their current sessions?")
+		if !every {
+			prompt = tr("Revoke trust for this device and end its current session?") + "\n\n" + tr("Controller") + "\n" + shown[i].Controller.String()
+		}
+		answer, err := w.Hwnd().MessageBox(prompt, tr("Trusted devices"), co.MB_YESNO|co.MB_DEFBUTTON2|co.MB_ICONQUESTION)
 		if err != nil || answer != co.ID_YES {
 			return
 		}
@@ -539,7 +545,7 @@ func (a *application) manageTrust() {
 		})
 		if a.db.replaceTrust(next) != nil {
 			a.stopListening()
-			w.Hwnd().MessageBox(tr("Could not save trust settings."), "Fommi", co.MB_OK|co.MB_ICONERROR)
+			w.Hwnd().MessageBox(tr("Trust may still be saved. Keep sharing off and try revoking again."), "Fommi", co.MB_OK|co.MB_ICONERROR)
 		}
 		refresh()
 	}

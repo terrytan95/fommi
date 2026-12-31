@@ -10,6 +10,9 @@ struct ShowControlCode: View {
         VStack(spacing: 17) {
             PairTickets().frame(height: 106)
             Text(L("Pairing code")).font(.system(.title, design: .rounded, weight: .bold))
+            if let display = model.sharedDisplay, model.host.accepting {
+                Label(display.title, systemImage: "display").lineLimit(2)
+            }
             if let code = model.controlCode {
                 Text(PairingInvite.computerName).font(.headline).lineLimit(2)
                 DigitBoxes(value: code.digits, focused: false)
@@ -25,11 +28,13 @@ struct ShowControlCode: View {
                 Text(L("Only share this code with someone you trust. Close this window to revoke it."))
                     .font(.callout)
             } else {
-                Text(L("Anyone with this code can control this Mac once. Long-term trust requires your separate approval."))
+                Text(model.sharedDisplay?.isMain == false
+                     ? L("Anyone with this code can control this Mac once. Choose This session only on the controller.")
+                     : L("Anyone with this code can control this Mac once. Long-term trust requires your separate approval."))
                 if !model.library.roles.host || !model.host.accepting || !model.host.missing.isEmpty {
                     Text(L("Enable sharing, screen capture and remote input in Settings first."))
                         .foregroundStyle(.secondary)
-                    Button(L("Settings")) { model.navigate(.settings) }.buttonStyle(PrimaryButton())
+                    Button(L("Settings")) { model.openSharingSettings() }.buttonStyle(PrimaryButton())
                 } else {
                     if opened { Text(L("Code closed or unavailable.")).foregroundStyle(.secondary) }
                     Text(L("Changes every minute. Stops after five attempts or five minutes."))

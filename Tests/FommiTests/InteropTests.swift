@@ -39,6 +39,7 @@ func swiftAndWindowsEngineInteroperate() async throws {
         UserDefaults.standard.removePersistentDomain(forName: suite)
     }
     model.pairingStore = try TemporaryVault()
+    model.trustStore = TestTrust()
     let identity = try await model.pairingStore.identity()
     model.endSetup()
     let (pairHost, qrOutput) = try launchPartner(identity, invitation: true)

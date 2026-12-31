@@ -14,6 +14,20 @@ private struct SetupAction: View {
     }
 }
 
+struct MobilePairingButton: View {
+    let model: Workspace
+
+    var body: some View {
+        Button { model.panel = .pairingCode } label: {
+            Label(L("Pair a mobile device"), systemImage: "qrcode")
+                .frame(minWidth: 190, minHeight: 27)
+        }
+        .buttonStyle(.glass).controlSize(.large)
+        .disabled(model.storageError || model.needsQuitConfirmation || model.incoming != nil)
+        .accessibilityIdentifier("pairing.mobile")
+    }
+}
+
 struct SetupCard: View {
     @Environment(\.fommiTheme) private var theme
     @Bindable var model: Workspace
@@ -34,9 +48,13 @@ struct SetupCard: View {
                             Mascot(size: 88)
                             heading(L("Welcome to Fommi"), L("Keep your computers together and pick up where you left off."))
                             DeviceArt(kind: .laptop, width: 138)
-                            Text(L("Connect by address and verify both devices before sharing."))
-                                .foregroundStyle(.secondary)
-                            advance(L("Continue"))
+                            if !model.demo {
+                                Text(L("A QR code saves this Mac. A six-digit code allows one control session."))
+                                    .foregroundStyle(.secondary).multilineTextAlignment(.center)
+                                    .frame(maxWidth: 450)
+                                MobilePairingButton(model: model)
+                            }
+                            advance(L("Continue setup"))
                         case .roles:
                             Mascot(size: 60)
                             heading(L("How will you use this Mac?"), L("Choose one or both. You can change this in Settings."))
@@ -67,21 +85,29 @@ struct SetupCard: View {
                                       systemImage: "checkmark.circle").font(.headline)
                             }
                             if let missing {
-                                SetupAction(title: L("Review permissions")) { model.setup = .permission(missing) }
-                                Button(L("Check again")) { model.recheck() }.buttonStyle(.glass)
+                                if missing == .input {
+                                    advance(L("Continue without setting up input"))
+                                }
+                                HStack {
+                                    Button(L("Review permissions")) { model.setup = .permission(missing) }
+                                    Button(L("Check again")) { model.recheck() }
+                                }.buttonStyle(.glass).controlSize(.large)
                             } else {
                                 advance(L("Continue"))
                             }
                         case .ready:
                             Mascot(size: 77)
-                            if let missing {
+                            if missing == .screen {
                                 heading(L("Review permissions"), L("Some permissions still need attention. Review them in Settings."))
-                                SetupAction(title: L("Review permissions")) { model.setup = .permission(missing) }
+                                SetupAction(title: L("Review permissions")) { model.setup = .permission(.screen) }
                             } else {
-                                heading(L("Local setup complete"), L("You can add computers and save preferences."))
-                                Label(L("Sharing is off until you allow new connections."), systemImage: "lock.shield").font(.headline)
-                                SetupAction(title: L("Open Fommi")) { model.endSetup() }
-                                    .keyboardShortcut(.defaultAction)
+                                heading(L("Local setup complete"), missing == .input
+                                        ? L("Remote input is unverified. You can check again in Settings.")
+                                        : L("You can add computers and save preferences."))
+                                if model.library.roles.host {
+                                    Label(L("Sharing is off until you allow new connections."), systemImage: "lock.shield").font(.headline)
+                                }
+                                advance(model.library.roles.host && !model.demo ? L("Open sharing settings") : L("Open Fommi"))
                             }
                         }
                     }
@@ -98,9 +124,9 @@ struct SetupCard: View {
                 }
                 Spacer()
                 if !model.demo, case .permission(let capability) = step, model.host.permissions[capability] != .available {
-                    Button(L("Skip this step"), action: next)
+                    Button(L("Skip this step")) { model.advanceSetup() }
                 }
-                if step != .ready || missing != nil {
+                if step != .ready || missing == .screen {
                     Button(L("Set up later")) { model.endSetup() }.buttonStyle(.plain).foregroundStyle(.secondary)
                 }
             }
@@ -124,13 +150,29 @@ struct SetupCard: View {
     }
 
     private func advance(_ label: String) -> some View {
-        SetupAction(title: label, action: next).keyboardShortcut(.defaultAction)
+        SetupAction(title: label) { model.advanceSetup() }.keyboardShortcut(.defaultAction)
+    }
+}
+
+extension Workspace {
+    func openSharingSettings() {
+        navigate(.settings)
+        revealSharing = true
     }
 
-    private func next() {
-        if step == .roles || step == .check { model.recheck() }
-        if step == .check, let missing { model.setup = .permission(missing); return }
-        if index + 1 < model.steps.count { model.setup = model.steps[index + 1] }
+    func advanceSetup(using check: (Capability) -> Access = MacPermissions.preflight) {
+        guard let setup, let index = steps.firstIndex(of: setup) else { return }
+        if setup == .roles || setup == .check || setup == .ready { recheck(using: check) }
+        if (setup == .check || setup == .ready), !demo, library.roles.host, host.permissions[.screen] != .available {
+            self.setup = .permission(.screen)
+        } else if setup == .ready {
+            endSetup(openSharing: library.roles.host && !demo)
+        } else {
+            self.setup = steps.dropFirst(index + 1).first { step in
+                guard case .permission(let item) = step else { return true }
+                return demo || host.permissions[item] != .available
+            }
+        }
     }
 }
 
@@ -186,7 +228,7 @@ struct PermissionCard: View {
             Text(capability.title).font(.system(size: 30, weight: .bold, design: .rounded))
                 .accessibilityAddTraits(.isHeader)
             Text(capability == .screen
-                 ? L("Screen access lets you share the main display after approving a request.")
+                 ? L("Screen access lets you share the selected display after approving a request.")
                  : L("Remote input lets a trusted device use the keyboard and mouse on this Mac."))
                 .font(.title3).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .frame(maxWidth: 515).fixedSize(horizontal: false, vertical: true)
@@ -219,7 +261,7 @@ struct PermissionCard: View {
                     Button(L("Check again")) {
                         model.recheck(capability)
                         feedback = model.host.permissions[capability] == .available ? nil : .verify
-                    }
+                    }.accessibilityIdentifier("permission.recheck")
                     if canRestart {
                         SetupAction(title: L("Restart and check again")) {
                             guard !restarting else { return }
@@ -270,6 +312,16 @@ struct MacSettings: View {
     let app: FommiApp
 
     var body: some View {
+        ScrollViewReader { reader in
+            settings.onChange(of: model.revealSharing, initial: true) { _, requested in
+                guard requested else { return }
+                reader.scrollTo("settings.remoteAccess", anchor: .top)
+                model.revealSharing = false
+            }
+        }
+    }
+
+    private var settings: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 Text(L("Settings")).font(.system(size: 32, weight: .bold, design: .rounded))
@@ -312,20 +364,25 @@ struct MacSettings: View {
                     }
                 }
                 if !model.demo {
-                    group(L("Pair devices")) {
-                        SettingsLink(title: L("Show a pairing code"), icon: "number.square") {
-                            model.panel = .controlCode
-                        }.accessibilityIdentifier("settings.showCode")
-                        Divider()
-                        SettingsLink(title: L("Pair a mobile device"), icon: "iphone.and.arrow.forward") {
-                            model.panel = .pairingCode
-                        }
-                    }.disabled(model.storageError || model.needsQuitConfirmation || model.incoming != nil)
+                    VStack(alignment: .leading, spacing: 8) {
+                        group(L("Pair devices")) {
+                            SettingsLink(title: L("Pair a mobile device"), icon: "qrcode") {
+                                model.panel = .pairingCode
+                            }.accessibilityIdentifier("settings.pairMobile")
+                            Divider()
+                            SettingsLink(title: L("Show a pairing code"), icon: "number.square") {
+                                model.panel = .controlCode
+                            }.accessibilityIdentifier("settings.showCode")
+                        }.disabled(model.storageError || model.needsQuitConfirmation || model.incoming != nil)
+                        Text(L("A QR code saves this Mac. A six-digit code allows one control session."))
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     SettingsHeading(title: L("Remote access"))
                     RolePicker(model: model)
-                }
+                }.id("settings.remoteAccess")
+                if model.library.roles.host { permissions }
                 sharing
                 if !model.demo && model.library.roles.host {
                     VStack(alignment: .leading, spacing: 8) {
@@ -334,16 +391,29 @@ struct MacSettings: View {
                                 SettingLabel(title: L("Receive clipboard text"), icon: "doc.on.clipboard")
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }.toggleStyle(.switch).settingsRow().accessibilityIdentifier("settings.clipboard")
+                            Divider()
+                            Toggle(isOn: $model.host.sharesClipboard) {
+                                SettingLabel(title: L("Allow clipboard reads for the next session"), icon: "doc.on.doc")
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .toggleStyle(.switch).settingsRow().accessibilityIdentifier("settings.clipboardRead")
+                            .disabled(!model.host.sharesClipboard && (!model.host.guests.isEmpty || model.incoming != nil))
                         }
                         Text(L("Controllers can replace this Mac’s clipboard with plain text during a control session. Reconnect after enabling. Turning this off stops new writes immediately."))
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 4)
+                        Text(L("Enable before connecting. A controller can request plain text up to 4 KB, including passwords or codes. Turn off anytime to block new requests."))
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 4)
                     }
                     group(L("Fommi Relay")) { BridgeSettings(model: model) }
                 }
-                if model.library.roles.host { permissions }
                 VStack(alignment: .leading, spacing: 7) {
                     group(L("Tools")) {
+                        if !model.demo {
+                            DesktopUpdates()
+                            Divider()
+                        }
                         SettingsLink(title: L("Run setup"), icon: "list.bullet.clipboard") {
                             model.library.finishedSetup = false
                             model.setup = .welcome

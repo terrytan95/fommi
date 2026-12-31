@@ -1,13 +1,15 @@
 import Foundation
 
 // One length-prefixed JSON header, then exactly the declared number of encoded bytes.
-// Only a controller waiting for a picture may read a binary body.
+// Only a controller may read a picture or negotiated PCM body.
 struct Packet: Codable, Sendable {
     enum Kind: String, Codable {
         case lane, burst, cursor, probe, hello, offer, grant, pull, frame, input, unsupported, end, denied, captureFailed, busy
         case pair, paired, cableOffer, availability, availabilityReply
         case codeStart, codeReply, codeProof
-        case requestReveal, clipboard, clipboardResult
+        case requestReveal, clipboard, clipboardResult, clipboardRead, clipboardReply
+        case audioRequest, audioStop, audio
+        case filesReady, file
         case relayOpen, relayDeliver, relayReady
     }
     static let port: UInt16 = 49271
@@ -22,6 +24,12 @@ struct Packet: Codable, Sendable {
     var profile: String?
     var supports480p: Bool?
     var acceptsClipboard: Bool?
+    var sharesClipboard: Bool?
+    var clipboardID: UUID?
+    var systemAudio: Bool?
+    var audioID: UUID?
+    var acceptsFiles: Bool?
+    var file: FileMessage?
     var clipboardText: Data?
     enum ClipboardResult: String, Codable { case copied, disabled, retry }
     var clipboardResult: ClipboardResult?
@@ -97,7 +105,7 @@ struct Packet: Codable, Sendable {
     func encode(body: Data? = nil) throws -> Data {
         guard size == body?.count, validSize else { throw Problem.incompatible }
         let encoder = JSONEncoder()
-        if type == .clipboard { encoder.outputFormatting = .withoutEscapingSlashes }
+        if clipboardText != nil || type == .file { encoder.outputFormatting = .withoutEscapingSlashes }
         let json = try encoder.encode(self)
         guard json.count <= Self.maxHeader else { throw Problem.incompatible }
         var count = UInt32(json.count).bigEndian
@@ -108,9 +116,27 @@ struct Packet: Codable, Sendable {
     }
 
     private var validSize: Bool {
+        if let systemAudio, !systemAudio || type != .offer { return false }
+        if (audioID != nil) != (type == .audioRequest || type == .audioStop || type == .audio) { return false }
+        if audioID != nil, input != nil || control != nil || ticket != nil || picture != nil || choices != nil ||
+            profile != nil || cable != nil || desktopOptions != nil || editingText != nil { return false }
         if let supports480p, !supports480p || type != .offer || profile != "jpeg-2" { return false }
         if let acceptsClipboard, !acceptsClipboard || type != .offer { return false }
-        if (type == .clipboard) != (clipboardText != nil) || (type == .clipboardResult) != (clipboardResult != nil) {
+        if let acceptsFiles, !acceptsFiles || type != .offer { return false }
+        if (type == .file) != (file != nil) { return false }
+        if type == .file || type == .filesReady {
+            guard size == nil, input == nil, picture == nil, choices == nil, control == nil,
+                  profile == nil, ticket == nil, cable == nil, desktopOptions == nil, editingText == nil else { return false }
+            if case .chunk(_, let bytes) = file?.action, bytes.count > FileMessage.chunkSize { return false }
+        }
+        if let sharesClipboard, !sharesClipboard || type != .offer { return false }
+        if (type == .clipboardResult) != (clipboardResult != nil) { return false }
+        if type == .clipboardRead || type == .clipboardReply {
+            // A reply without text reports failure without revealing what is on the board.
+            guard clipboardID != nil, type == .clipboardReply || clipboardText == nil,
+                  input == nil, control == nil, picture == nil, choices == nil, ticket == nil,
+                  profile == nil, cable == nil, desktopOptions == nil, editingText == nil else { return false }
+        } else if clipboardID != nil || (type == .clipboard) != (clipboardText != nil) {
             return false
         }
         if let clipboardText, Self.plainText(clipboardText) == nil { return false }
@@ -167,6 +193,10 @@ struct Packet: Codable, Sendable {
             return (type == .availabilityReply) == (control != nil) && size == nil && input == nil
                 && picture == nil && choices == nil && profile == nil && ticket == nil && cable == nil
                 && desktopOptions == nil && editingText == nil
+        }
+        if type == .audio {
+            guard let size else { return false }
+            return (2...SystemAudioBuffer.maxBytes).contains(size) && size.isMultiple(of: 2)
         }
         return type == .frame ? (1...Self.maxImage).contains(size ?? 0) : size == nil
     }

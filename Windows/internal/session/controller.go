@@ -5,9 +5,12 @@ import (
 	"crypto/tls"
 	"errors"
 	"image"
+	"io"
 	"net"
+	"os"
 	"slices"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/terrytan95/fommi/paircode"
@@ -117,25 +120,47 @@ func (c *Controller) connect(ctx context.Context, addresses []string, port strin
 	if err != nil {
 		return err
 	}
-	failure := ErrNetwork
-	for _, address := range addresses {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		dial := tls.Dialer{NetDialer: &net.Dialer{Timeout: 6 * time.Second}, Config: cfg}
-		raw, err := dial.DialContext(ctx, "tcp", net.JoinHostPort(address, port))
-		if err != nil {
-			if errors.Is(err, ErrChanged) {
-				failure = ErrChanged
-			} else if errors.Is(err, ErrIdentity) && failure != ErrChanged {
-				failure = ErrIdentity
-			}
-			continue
-		}
-		defer raw.Close()
-		return c.exchange(ctx, raw.(*tls.Conn), address, id, pin, code)
+	conn, address, err := dialCandidates(ctx, addresses, port, cfg)
+	if err != nil {
+		return err
 	}
-	return failure
+	defer conn.Close()
+	return c.exchange(ctx, conn, address, id, pin, code)
+}
+
+// Share the dial budget across stale addresses. The final route keeps the normal TLS timeout.
+func dialCandidates(ctx context.Context, addresses []string, port string, cfg *tls.Config) (*tls.Conn, string, error) {
+	deadline := time.Now().Add(12 * time.Second)
+	for i, address := range addresses {
+		if ctx.Err() != nil {
+			return nil, "", ctx.Err()
+		}
+		left := len(addresses) - i
+		timeout := min(6*time.Second, time.Until(deadline)/time.Duration(left))
+		if left > 1 {
+			timeout = min(timeout, 3*time.Second)
+		}
+		if timeout <= 0 {
+			break
+		}
+		dial := tls.Dialer{NetDialer: &net.Dialer{Timeout: timeout}, Config: cfg}
+		raw, err := dial.DialContext(ctx, "tcp", net.JoinHostPort(address, port))
+		if err == nil {
+			return raw.(*tls.Conn), address, nil
+		}
+		if ctx.Err() != nil {
+			return nil, "", ctx.Err()
+		}
+		// TLS alerts, verification failures and local policy denials are terminal.
+		var op *net.OpError
+		transport := errors.As(err, &op) && op.Net == "tcp" ||
+			errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
+		// Winsock WSAEACCES is not covered by os.ErrPermission.
+		if !transport || errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.Errno(10013)) {
+			return nil, "", err
+		}
+	}
+	return nil, "", ErrNetwork
 }
 
 func (c *Controller) exchange(parent context.Context, conn *tls.Conn, address string, id Identity, pin *Fingerprint, code string) error {

@@ -18,6 +18,6 @@
 - The mock desktops and nominal rates are illustrations. Numeric Demo resolutions change the actual dimensions of the in-memory image. A rate is a target or negotiated cap. Without telemetry there is no measured rate.
 - Apple settings persist language and appearance separately from the device library. Switching changes the labels, menu and in-app artwork without remounting an active session. Demo changes stay in memory.
 - The app uses system fonts and symbols, semantic backgrounds, mint accents and native glass on controls. Under reduced transparency, controls use solid surfaces. Under reduced motion, nonessential transitions stop. Long names truncate visually and retain accessible names and help text.
-- Setup completion never enables listening. The user can start the host after screen preflight and approve each incoming request. Incoming identity and Stop control remain visible while browsing, viewing a session or opening the panel.
+- Setup completion never enables listening. The user can start the host after screen preflight and approve each incoming request. Incoming identity and End session remain visible while browsing, viewing a session or opening the panel.
 
 The reference dates, wallpaper, system chrome, permissions and computer statuses are not used as data. The normal canvas requires verified peer identity, a local grant and a decoded frame. Route claims require independent evidence.

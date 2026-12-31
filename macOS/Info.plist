@@ -15,6 +15,7 @@
     <key>NSHighResolutionCapable</key><true/>
     <key>NSBonjourServices</key><array><string>_fommi-code._tcp</string></array>
     <key>NSLocalNetworkUsageDescription</key><string>Connect to a computer you choose or accept a request after you enable sharing.</string>
+    <key>NSAudioCaptureUsageDescription</key><string>Share this Mac’s system audio only when you approve a request for this session.</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>
 </plist>

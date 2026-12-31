@@ -79,12 +79,73 @@ func testScreenPixels(width: Int = 640, height: Int = 360) throws -> CVPixelBuff
     #expect(meter.continuous)
 }
 
+@Test func autoHoldsResolutionAcrossSmallViewportFluctuations() {
+    var target = MobilePictureTarget()
+    func request(_ width: CGFloat) -> Fommi.Picture.Resolution {
+        target.request(Picture(), choices: .jpeg, viewport: CGSize(width: width, height: width * 9 / 16),
+                       aspect: 16.0 / 9).resolution
+    }
+    #expect(request(1920) == .fullHD)
+    #expect(request(2100) == .qhd)
+    for width: CGFloat in [2047, 2049, 2046] {
+        #expect(request(width) == .qhd)
+    }
+    #expect(request(1920) == .fullHD)
+}
+
+@Test func autoIgnoresAspectRoundingBetweenCaptureSizes() {
+    var target = MobilePictureTarget()
+    func request(_ aspect: CGFloat) -> Fommi.Picture.Resolution {
+        target.request(Picture(), choices: .jpeg, viewport: CGSize(width: 1920, height: 1920 / aspect),
+                       aspect: aspect).resolution
+    }
+    // The same 2454 × 1444 desktop fitted into two different even-sized video frames.
+    #expect(request(1834.0 / 1080) == .r1920x1200)
+    #expect(request(1920.0 / 1128) == .r1920x1200)
+    #expect(request(16.0 / 9) == .fullHD)
+    #expect(request(4.0 / 3) == .r2048x1536)
+}
+
+@Test func fineDetailTracksZoomWithinRatePeerAndMotionLimits() {
+    var target = MobilePictureTarget()
+    let qhd = Picture(resolution: .qhd, rate: .thirty)
+    let uhd = Picture(resolution: .r3840x2160, rate: .thirty)
+    func request(_ width: CGFloat, choices: PictureCapabilities = .jpeg,
+                 cap: Int = MobilePictureTarget.topTier) -> Fommi.Picture {
+        target.request(Picture(rate: .thirty), choices: choices,
+                       viewport: CGSize(width: width, height: width * 9 / 16),
+                       aspect: 16.0 / 9, quality: .detail, maxTier: cap)
+    }
+    #expect(request(1920) == qhd)
+    #expect(request(2330) == uhd)
+    #expect(request(2320) == uhd)
+    #expect(request(2200) == qhd)
+    #expect(request(3840, cap: MobilePictureTarget.topTier - 1) == qhd)
+    #expect(request(3840, choices: .init(pairs: [qhd, Picture(resolution: .r3840x2160, rate: .sixty)])) == qhd)
+    for _ in 0..<2 { target.observe(fps: 15, applied: uhd, continuous: true) }
+    #expect(request(3840) == qhd)
+    for _ in 0..<8 { target.observe(fps: 30, applied: qhd, continuous: true) }
+    #expect(request(3840) == uhd)
+}
+
+@Test func fineDetailFitsTallTextAndReleasesItsTierOnPresetChange() {
+    var target = MobilePictureTarget()
+    let viewport = CGSize(width: 2200, height: 1650)
+    #expect(target.request(Picture(), choices: .jpeg, viewport: viewport, aspect: 4.0 / 3,
+                           quality: .detail).resolution == .r3840x2160)
+    let desktop = CGSize(width: 2048, height: 1152)
+    #expect(target.request(Picture(), choices: .jpeg, viewport: desktop, aspect: 16.0 / 9,
+                           quality: .detail).resolution == .qhd)
+    #expect(target.request(Picture(), choices: .jpeg, viewport: desktop, aspect: 16.0 / 9,
+                           quality: .balanced).resolution == .fullHD)
+}
+
 @Test func autoKeepsRetinaDetailDuringSparseScreenChanges() {
     var target = MobilePictureTarget()
     let viewport = CGSize(width: 2266, height: 1275)
     func request(_ preset: StreamQuality) -> Fommi.Picture.Resolution {
         target.request(Picture(), choices: .jpeg, viewport: viewport, aspect: 16.0 / 9,
-                       maxTier: preset.maxAutoTier).resolution
+                       quality: preset).resolution
     }
     #expect(request(.balanced) == .qhd)
     #expect(request(.detail) == .qhd)
@@ -108,7 +169,7 @@ func testScreenPixels(width: Int = 640, height: Int = 360) throws -> CVPixelBuff
     let qhd = Picture(resolution: .qhd, rate: .sixty)
     func request(_ quality: StreamQuality, choices: PictureCapabilities = .jpeg) -> Fommi.Picture {
         target.request(Picture(), choices: choices, viewport: screen, aspect: 16.0 / 9,
-                       maxTier: quality.maxAutoTier)
+                       quality: quality)
     }
     #expect(request(.balanced) == uhd && request(.detail) == uhd)
     #expect(uhd.resolution.title == "4K · 3840 × 2160")

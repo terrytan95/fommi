@@ -90,6 +90,12 @@ struct LibraryWelcome: View {
                 #if os(macOS)
                 Text(L("Use a pairing code, host name, or IP address."))
                     .foregroundStyle(.secondary)
+                #else
+                if !model.demo {
+                    Text(L("Scan the Fommi QR code on your own Mac or PC. This saves the computer without granting control."))
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("empty.guidance")
+                }
                 #endif
             }
             .multilineTextAlignment(.center)
@@ -128,6 +134,9 @@ struct LibraryWelcome: View {
             }
             .buttonStyle(.glassProminent).controlSize(.large).tint(theme.strong)
             .accessibilityIdentifier("empty.add")
+            if !model.demo {
+                MobilePairingButton(model: model)
+            }
             #endif
             if !model.demo {
                 Button(action: toggleDemo) {

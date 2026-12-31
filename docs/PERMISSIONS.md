@@ -12,8 +12,8 @@ If you already granted control and the page still shows **Input inactive**, sele
 
 | Capability | What the application verifies |
 | --- | --- |
-| Screen | CGPreflightScreenCaptureAccess gates listening. Sharing requires a local grant for the main display and successful ScreenCaptureKit capture. |
-| Input | CGPreflightPostEventAccess gates the control choice. AXIsProcessTrusted only identifies Accessibility trust when event posting is inactive. That state still allows view-only access when capture is authorized. Input Monitoring is separate and is never requested. |
+| Screen | CGPreflightScreenCaptureAccess gates listening. Sharing requires a grant for the locally selected display and successful ScreenCaptureKit capture. |
+| Input | CGPreflightPostEventAccess gates the control choice. Accessibility trust alone cannot authorize event posting. With multiple displays, typing also requires a focused window whose center is on the shared display. Keyboard shortcuts and clipboard access can still affect the whole Mac. Input Monitoring is separate and is never requested. |
 | Network | A connection or listener is started only on a user action. The local network usage description is localized. Network.framework can report local network denial, DNS failure, refused port or missing route. A timeout gives no specific policy verdict. |
 | Other | No microphone, camera, Full Disk Access, global input tap or automatic system approval. |
 
@@ -21,7 +21,9 @@ Use **System Settings → Privacy & Security**. The input guide distinguishes Ac
 
 **Show Fommi in Finder** checks the running bundle identifier, executable and file URL. Confirm the correct app before granting access. Direct dragging stays disabled until a specific OS and permission pane are shown to accept a real application file. The illustration is a guide. Use the system list, picker or Add button where available.
 
-**Allow new connections** starts a listener on TCP 49271. When enabled, this listener can receive requests on multiple interfaces. Use it only on authorized networks. Check the request number with the person connecting. Names can repeat. If a peer uses the older verification screen, compare both fingerprint rows. Disabling new requests leaves an approved guest visible in the main window and popover. **Stop control** ends that guest. Session loss, display change, screen sleep and failed access checks cause teardown. Test revocation and lock behavior on each supported OS.
+**Allow new connections** starts a listener on TCP 49271. When enabled, this listener can receive requests on multiple interfaces. Use it only on authorized networks. Check the request number with the person connecting. Names can repeat. If a peer uses the older verification screen, compare both fingerprint rows. Disabling new requests leaves an approved guest visible in the main window and popover. **End session** stops the guest without removing saved trust. In **Trusted devices**, check the controller fingerprint to distinguish devices with the same name. **Revoke** ends that device’s access and removes its automatic approval. Outgoing connections are independent. Session loss, display change, screen sleep and failed access checks cause teardown. Test revocation and lock behavior on each supported OS.
+
+**Keep this Mac awake** starts off each time you allow new connections. It asks macOS to prevent idle display and system sleep, even while waiting for a guest. The display stays visible and automatic locking may be delayed. Turn it off at any time or stop accepting requests to release it. Fommi checks screen and input access while waiting. Display sleep, system sleep, locking or switching users ends sharing. After you return to your unlocked desktop, enable **Allow new connections** again to start a new listener.
 
 ## Tailscale directory
 

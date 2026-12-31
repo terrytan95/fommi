@@ -22,8 +22,9 @@ import Testing
         let add = ComputerEditor(model: model, computer: nil)
         let enter = CodeEntry(model: model, initial: "studio-mac.local", back: {}).frame(width: 610)
         let show = ShowControlCode(model: model).frame(width: 418)
+        let pairing = PairingInviteView(model: model).frame(width: 418)
         let approval = PairingCard(model: model, incoming: true).frame(width: 418)
-        for sheet in [AnyView(add), AnyView(enter), AnyView(show), AnyView(approval)] {
+        for sheet in [AnyView(add), AnyView(enter), AnyView(show), AnyView(pairing), AnyView(approval)] {
             let root = NSHostingView(rootView: sheet.padding(26).background(Mist())
                 .modifier(FommiColors(model: model)).environment(\.colorScheme, scheme))
             window.contentView = root
@@ -146,7 +147,7 @@ import Testing
             LanguagePicker(selection: .constant(.system)).labelsHidden().controlSize(.large)
         }),
         AnyView(SettingsLink(title: L("Default picture settings"), icon: "slider.horizontal.3") {}),
-        AnyView(SettingsLink(title: L("Pair a mobile device"), icon: "iphone.and.arrow.forward") {}.disabled(true)),
+        AnyView(SettingsLink(title: L("Pair a mobile device"), icon: "qrcode") {}.disabled(true)),
         AnyView(SnapshotSetting(snapshots: model.snapshots))
     ]
     let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: true)

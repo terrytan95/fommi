@@ -12,7 +12,7 @@ The Swift client and host use Network.framework and Security. Swift Certificates
 
 Each self-signed leaf must pass time, algorithm, curve and self-signature checks. TLS proves possession of the leaf key. An unknown leaf can enter manual comparison, be checked against an invitation, or take part in the explicit six-digit flow below. With a legacy or Windows peer, the two people compare the first 128 bits of each certificate's SHA-256 fingerprint in the same order over an independent trusted channel. A mismatch must be declined. For manual setup the controller pins all 256 bits to the chosen record after a valid first frame. Future mismatches block that candidate. A second record cannot silently acquire the same pin. Removing a pin requires explicit confirmation while disconnected.
 
-The host issues a fresh grant for the main display on each connection. Requests without a matching device authorization need local approval. A host can instead authorize one control session by explicitly displaying a rotating code. Input needs both the local OS capability and the current control grant. The host independently enforces this, even when the client ignores its UI restrictions. Changing the main display invalidates the Mac grant. Closing the listener rejects pending requests and leaves an approved guest intact. Stopping the guest ends that scope. A previous guest must establish a new authenticated connection.
+The host issues a fresh grant for one display on each connection. A Mac with multiple displays requires a local selection before listening. Device trust applies only to the main display. Requests without a matching device authorization need local approval. A host can instead authorize one control session by explicitly displaying a rotating code. Input needs both the local OS capability and the current control grant. The host independently enforces this, even when the client ignores its UI restrictions. A change to the display list, identity, bounds, rotation or mode invalidates the Mac selection, listener and grant. Closing the listener rejects pending requests and leaves an approved guest intact. Stopping the guest ends that scope. A previous guest must establish a new authenticated connection.
 
 In 0.0.36 Apple controllers send a validated display name in `requestName` on the inner TLS `hello` for a session, never on availability probes or outer relay packets. This discloses the controller name to the selected host before approval. The controller commits to a fresh 32-byte nonce bound to the TLS exporter and name. A compatible Mac returns an independent random challenge on an attended offer. The controller reveals its nonce. The Mac checks the commitment before presenting a prompt. Each end derives the same eight digits from the binding and both contributions. No number is sent in a packet or used as a credential. Compare it over an independent trusted channel. A missing exporter aborts the negotiated flow. A peer without the extension uses the legacy comparison.
 
@@ -54,7 +54,7 @@ Apple device identity and controller bindings use separate Keychain records. App
 
 ## Wire protocol
 
-TCP port 49271 carries one ordered TLS stream. Headers are UTF-8 JSON preceded by a four-byte unsigned big-endian byte length in 1…8192. Only a frame may have a body. Its declared byte length is in 1…4194304. Decoders check JPEG, H.264 and HEVC dimensions against the approved setting before allocating the decoded image.
+TCP port 49271 carries one ordered TLS stream. Headers are UTF-8 JSON preceded by a four-byte unsigned big-endian byte length in 1…8192. A frame body contains 1…4194304 bytes. An audio body contains an even number of bytes in 2…3840. Decoders check JPEG, H.264 and HEVC dimensions against the approved setting before allocating the decoded image.
 
 | Direction | Message | Effect |
 | --- | --- | --- |
@@ -72,6 +72,13 @@ TCP port 49271 carries one ordered TLS stream. Headers are UTF-8 JSON preceded b
 | Controller → host | input | Sends a bounded pointer, wheel, USB keyboard usage, Unicode commit or release. |
 | Controller → host | clipboard | Sends up to 4096 bytes of UTF-8 plain text on the approved control link after the first frame. |
 | Host → controller | clipboardResult | Reports whether the host wrote the text locally. |
+| Controller → host | clipboardRead | Requests plain text once with a fresh clipboardID after an offer with sharesClipboard and the first controlled frame. |
+| Host → controller | clipboardReply | Echoes clipboardID with up to 4096 bytes of UTF-8 text. Missing text means the request failed. |
+| Controller → host | audioRequest | Requests system sound after the first frame, only if the offer included `systemAudio: true`. |
+| Host → controller | audio | Sends 48 kHz mono signed 16-bit little-endian PCM with the approved request’s audioID. |
+| Controller → host | filesReady | Opts into file transfer after the first controlled frame and an offer with acceptsFiles. |
+| Either | file | Exchanges one file offer, receiver credits, chunks or a terminal status for the selected transfer ID. |
+| Either | audioStop | Declines, cancels or stops one audioID. Video continues. |
 | Either | end | Ends the attempt without automatically reconnecting. |
 | Host → controller | denied or captureFailed | Ends the scope and clears media. |
 
@@ -89,9 +96,15 @@ Direct input uses the inverse of the local image transform. Trackpad gestures ac
 
 ## Media and input
 
-One ScreenCaptureKit stream belongs to one approved main-display scope and picture configuration. Its single-slot buffer drops superseded images. On quiet desktops the Mac requests a fresh still after 450 ms without a new frame. Blank, suspended or stopped capture invalidates the buffer. Permission, geometry and generation checks also run around capture and before sending. Windows uses GDI on the current interactive desktop and JPEG on the wire. HDR, virtual displays, multiple source displays, audio and file transfer have no advertised support.
+One ScreenCaptureKit video stream belongs to one approved display and picture configuration. Its single-slot buffer drops superseded images. On quiet desktops the Mac requests a fresh still after 450 ms without a new frame. Blank, suspended or stopped capture invalidates the buffer. Permission, geometry and generation checks also run around capture and before sending. Windows uses GDI on the current interactive desktop and JPEG on the wire. The Mac can consider an existing virtual screen only if AppKit lists it, Core Graphics reports an active, unmirrored display with a valid mode and ScreenCaptureKit supplies the same ID and bounds. Fommi creates no virtual screens. HDR and simultaneous source displays have no advertised support.
 
-Mac hosts opt into receiving clipboard text per device. The offer advertises acceptsClipboard only when enabled. The host checks control permission again on every write and confines the pasteboard change to this Mac. There is no remote pasteboard read or automatic paste. The iOS sender can opt into foreground copy notifications. A brief app switch keeps only a change counter bound to the computer and its pin for up to 60 seconds. Backgrounding ends control as usual. On return to an authorized session with the same Mac, a changed counter can send the latest text. The manual Paste button is independent of automatic sending. Windows peers omit this feature.
+File transfer requires control and opt-in from both peers. The sender selects one regular file up to 8 MiB. The receiver explicitly chooses a folder before requesting data in chunks of up to 4096 bytes. Saving rechecks permission and uses an exclusive rename to avoid overwriting an existing file. Cancellation, disconnection and 60 seconds without progress release the pending transfer.
+
+System audio starts off. In Picture, a Mac, iPhone or iPad viewer can request audio even in view-only mode. The Mac pauses remote input while it waits for local approval in the guest banner. Each approval starts a separate ScreenCaptureKit stream for system sound, excluding Fommi and the microphone. Capture and pending writes each hold up to three packets. Playback holds up to 100 ms. Audio never renews the picture lease. Muting and disconnecting discard buffered samples. Trust and reconnects do not restore audio.
+
+Mac hosts opt into receiving clipboard text per device. The offer advertises acceptsClipboard only when enabled. The host checks control permission again on every write and confines the pasteboard change to this Mac. The iOS sender can opt into foreground copy notifications. A brief app switch keeps only a change counter bound to the computer and its pin for up to 60 seconds. Backgrounding ends control as usual. On return to an authorized session with the same Mac, a changed counter can send the latest text. The manual Paste button is independent of automatic sending. Windows peers omit this feature.
+
+Reading the Mac clipboard requires separate consent for the next session. The host rechecks consent and control scope on each request. Only an explicit action in the session keyboard requests a read. A matching reply can replace the controller’s unchanged local clipboard once while the keyboard is active. Fommi keeps no text history, never pastes automatically and suppresses automatic forwarding of the returned copy.
 
 The Apple preview reuses the decoded CGImage. While visible it publishes at most once per 200 ms and expires after three seconds without current media. It owns no socket or capture source. Cancellations and new stream scopes discard old callbacks. A lost active session permits one fresh connection attempt with new consent. Queued input never crosses that boundary.
 

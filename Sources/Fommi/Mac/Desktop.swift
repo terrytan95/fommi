@@ -3,23 +3,15 @@ import CoreGraphics
 import IOKit.hidsystem
 import ScreenCaptureKit
 
-/// Each grant is tied to the main display and its original geometry. A new
-/// display, sleep or a permission change requires new local consent.
+/// The listener and every grant it issues share one immutable display snapshot.
 @MainActor
 final class MacDesktop: HostDesktop {
-    private struct Scope: Equatable {
-        let id = CGMainDisplayID()
-        let bounds: CGRect
-        let pixels: CGSize
-        init() {
-            bounds = CGDisplayBounds(id)
-            let mode = CGDisplayCopyDisplayMode(id)
-            pixels = CGSize(width: mode?.pixelWidth ?? CGDisplayPixelsWide(id),
-                            height: mode?.pixelHeight ?? CGDisplayPixelsHigh(id))
-        }
-    }
+    private let display: HostDisplay
+    init(display: HostDisplay) { self.display = display }
 
-    private var scope: Scope?
+    // Existing device grants cover only the main display.
+    var supportsTrust: Bool { display.isMain }
+    private var scope: HostDisplay?
     private var filter: SCContentFilter?
     private struct Capture {
         let settings: Picture
@@ -31,6 +23,32 @@ final class MacDesktop: HostDesktop {
         let refinement = ScreenRefinement()
     }
     private var current: Capture?
+    private var audio: (stream: SCStream, feed: SystemAudioFeed)?
+
+    func startAudio() throws -> AsyncStream<Data> {
+        guard audio == nil, scope != nil, let filter, screenAllowed else { throw Problem.capture }
+        let feed = SystemAudioFeed()
+        let stream = SCStream(filter: filter, configuration: SystemAudioFeed.configuration(), delegate: feed)
+        try stream.addStreamOutput(feed, type: .audio, sampleHandlerQueue:
+            DispatchQueue(label: "dev.terrytan.Fommi.audio", qos: .userInitiated))
+        audio = (stream, feed)
+        Task { [weak self] in
+            guard self?.audio?.feed === feed else { return }
+            do {
+                try await stream.startCapture()
+                // Revocation can race the asynchronous start.
+                if self?.audio?.feed !== feed { try? await stream.stopCapture() }
+            } catch { feed.packets.continuation.finish() }
+        }
+        return feed.packets.stream
+    }
+
+    func stopAudio() {
+        audio?.feed.packets.continuation.finish()
+        audio?.stream.stopCapture { _ in }
+        audio = nil
+    }
+
     func restartVideo() {
         // Keep the active capture so a lost datagram does not change display scope.
         resetEncoder = true
@@ -44,39 +62,39 @@ final class MacDesktop: HostDesktop {
         budget = percent.map { quality?.budget($0) ?? $0 }
     }
     var cursorPosition: CursorPosition? {
-        guard let bounds = scope?.bounds, let point = CGEvent(source: nil)?.location,
-              bounds.contains(point) else { return nil }
-        return CursorPosition(x: (point.x - bounds.minX) / bounds.width, y: (point.y - bounds.minY) / bounds.height)
+        guard let scope, let point = CGEvent(source: nil)?.location else { return nil }
+        return scope.cursor(at: point)
     }
     private var pointer = MacInput()
     private var controls = WindowControls()
     private var generation = UUID()
 
     var screenAllowed: Bool {
-        current?.feed.active != false && CGPreflightScreenCaptureAccess() && (scope == nil || scope == Scope())
+        current?.feed.active != false && CGPreflightScreenCaptureAccess() && display.isCurrent
     }
     var inputAllowed: Bool { CGPreflightPostEventAccess() }
     var choices: PictureCapabilities { .jpeg }
 
     func begin() {
-        scope = Scope()
+        scope = display
         generation = UUID()
     }
 
     func updateControls(_ options: DesktopOptions) -> Bool? {
         guard let scope, screenAllowed, inputAllowed else { return nil }
-        return controls.apply(options, bounds: scope.bounds)
+        return controls.apply(options, display: scope)
     }
 
     func capture(_ settings: Picture, video: Packet.Video?) async throws -> EncodedFrame {
         // The live OS stream supplies new pixels. Never start another capture
         // without preflight. HostService also checks the grant before publication.
-        guard let scope, scope == Scope(), current?.feed.active != false, !Task.isCancelled else { throw Problem.capture }
+        guard let scope, scope.isCurrent, current?.feed.active != false, !Task.isCancelled else { throw Problem.capture }
         let token = generation
         if filter == nil {
             guard screenAllowed else { throw Problem.capture }
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            guard token == generation, let display = content.displays.first(where: { $0.displayID == scope.id }),
+            guard token == generation,
+                  let display = content.displays.first(where: { scope.matches(id: $0.displayID, frame: $0.frame) }),
                   screenAllowed, !Task.isCancelled else { throw Problem.capture }
             filter = SCContentFilter(display: display, excludingWindows: [])
         }
@@ -90,7 +108,7 @@ final class MacDesktop: HostDesktop {
             }
             guard token == generation, screenAllowed, !Task.isCancelled else { throw Problem.capture }
             hasBase = false
-            let output = settings.resolution.fitted(scope.pixels)
+            let output = settings.resolution.fitted(scope.captureSize)
             let config = SCStreamConfiguration()
             // 4:2:0 chroma subsampling needs even pixel dimensions.
             let width = Int(output.width), height = Int(output.height)
@@ -141,7 +159,7 @@ final class MacDesktop: HostDesktop {
                 }
             }
         }
-        guard token == generation, scope == Scope(), current.feed.active, !Task.isCancelled,
+        guard token == generation, scope.isCurrent, current.feed.active, !Task.isCancelled,
               CVPixelBufferGetWidth(frame.pixels) == current.config.width,
               CVPixelBufferGetHeight(frame.pixels) == current.config.height else { throw Problem.capture }
         let forceKey = resetEncoder
@@ -171,14 +189,35 @@ final class MacDesktop: HostDesktop {
         return board.setString(text, forType: .string)
     }
 
-    func inject(_ event: RemoteInput) {
-        guard let scope, inputAllowed, screenAllowed else { release(); return }
-        pointer.post(event, bounds: scope.bounds)
+    func readClipboard() -> Data? {
+        guard scope != nil, inputAllowed, screenAllowed else { return nil }
+        let board = NSPasteboard.general
+        let count = board.changeCount
+        guard let items = board.pasteboardItems, let bytes = Self.clipboardText(items),
+              count == board.changeCount else { return nil }
+        return bytes
     }
 
-    func release() { if let scope { pointer.release(in: scope.bounds) } }
+    static func clipboardText(_ items: [NSPasteboardItem]) -> Data? {
+        guard items.count == 1, let item = items.first, item.types.contains(.string),
+              !item.types.contains(.fileURL),
+              !item.types.contains(.init("org.nspasteboard.ConcealedType")),
+              !item.types.contains(.init("org.nspasteboard.TransientType")) else { return nil }
+        return item.data(forType: .string)
+    }
+
+    func inject(_ event: RemoteInput) {
+        guard let scope, inputAllowed, screenAllowed else { release(); return }
+        if (event.kind == .keyDown || event.kind == .text), NSScreen.screens.count > 1 {
+            guard controls.focusedWindow(in: scope.bounds) != nil, scope.isCurrent else { return }
+        }
+        pointer.post(event, display: scope)
+    }
+
+    func release() { if let scope { pointer.release(in: scope) } }
 
     func finish() {
+        stopAudio()
         release()
         generation = UUID()
         current?.feed.close()
@@ -239,22 +278,26 @@ private struct MacInput {
     private var held = HeldInput()
     private let source = CGEventSource(stateID: .privateState)
 
-    mutating func release(in bounds: CGRect) {
-        for event in held.releases() { emit(event, in: bounds) }
+    mutating func release(in display: HostDisplay) {
+        for event in held.releases() { emit(event, in: display) }
     }
 
-    mutating func post(_ event: RemoteInput, bounds: CGRect) {
+    mutating func post(_ event: RemoteInput, display: HostDisplay) {
         guard held.accept(event) else { return }
-        emit(event, in: bounds)
+        emit(event, in: display)
     }
 
-    private func emit(_ input: RemoteInput, in bounds: CGRect) {
+    private func emit(_ input: RemoteInput, in display: HostDisplay) {
         let event: CGEvent?
         switch input.kind {
         case .down, .up, .move:
             guard let x = input.x, let y = input.y else { return }
-            let location = CGPoint(x: bounds.minX + x * max(0, bounds.width - 1),
-                                   y: bounds.minY + y * max(0, bounds.height - 1))
+            // A disconnected display's old coordinates may now belong to a different screen.
+            let location: CGPoint
+            if input.kind == .up && !display.isCurrent {
+                guard let point = CGEvent(source: nil)?.location else { return }
+                location = point
+            } else { location = display.point(x: x, y: y) }
             let right = input.code == 1 || (input.kind == .move && held.buttons.contains(1))
             let type: CGEventType
             if input.kind == .down { type = right ? .rightMouseDown : .leftMouseDown }
@@ -264,8 +307,10 @@ private struct MacInput {
             event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: location,
                             mouseButton: right ? .right : .left)
         case .wheel:
+            guard let point = CGEvent(source: nil)?.location, display.bounds.contains(point) else { return }
             event = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1,
                             wheel1: Int32(input.code ?? 0), wheel2: 0, wheel3: 0)
+            event?.location = point
         case .keyDown, .keyUp:
             guard let usage = input.code, let key = MacKey.virtual(usage) else { return }
             event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: input.kind == .keyDown)

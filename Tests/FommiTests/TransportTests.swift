@@ -84,6 +84,9 @@ func waitFor(_ condition: () -> Bool, seconds: Int = 5) async throws {
     #expect(Link.classify(.posix(.ECONNREFUSED)) == .portClosed)
     #expect(Link.classify(.posix(.ENETUNREACH)) == .noRoute)
     #expect(Link.classify(.posix(.ETIMEDOUT)) == .unreachable)
+    #expect(!Link.classify(.posix(.EACCES)).permitsRelayFallback)
+    #expect(!Link.classify(.posix(.EPERM)).permitsRelayFallback)
+    #expect(!Link.classify(.posix(.ECANCELED)).permitsRelayFallback)
     #expect(Link.classify(.tls(-9807)) == .identity)
 }
 

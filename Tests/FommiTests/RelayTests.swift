@@ -184,6 +184,10 @@ func relayRequiresThreeIdentitiesAndFinalApproval(media: RelayMediaCase) async t
     target.reply(try #require(host.incoming).id, allowControl: false)
     client.viewer?.confirm(try #require(client.pairing).id)
     try await waitFor { client.canvas }
+    let differentHost = TrustedDevice(host: hostPin, controller: clientPin)
+    bridgeTrust.devices.append(differentHost)
+    bridge.revokeTrust(differentHost)
+    #expect(bridgeTrust.devices == [trusted] && bridge.relayActivity != nil)
     bridge.revokeTrust(trusted)
     try await waitFor { client.session.target == nil && host.host.guests.isEmpty }
     #expect(bridge.relayActivity == nil && host.relayActivity == nil)

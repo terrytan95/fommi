@@ -7,6 +7,15 @@ struct StreamKey: Equatable {
     let scope = UUID()
 }
 
+// In-memory only. Neither a grant nor a route survives an interruption.
+struct SessionRecovery {
+    let target: UUID
+    let host: Fingerprint
+    let controller: Fingerprint
+    let port: UInt16
+    var transform: PictureTransform
+}
+
 struct Viewport: Equatable {
     let bounds: CGRect
     let pixels: CGSize
@@ -35,10 +44,10 @@ struct Viewport: Equatable {
     }
 
     // The input surface excludes bars. PictureTransform maps any crop back to the desktop.
-    static func normalized(_ point: CGPoint, in bounds: CGRect) -> CGPoint? {
-        guard !bounds.isEmpty, bounds.contains(point) else { return nil }
-        return CGPoint(x: min(1, (point.x - bounds.minX) / max(1, bounds.width - 1)),
-                       y: min(1, (point.y - bounds.minY) / max(1, bounds.height - 1)))
+    static func normalized(_ point: CGPoint, in bounds: CGRect, dragging: Bool = false) -> CGPoint? {
+        guard !bounds.isEmpty, point.x.isFinite, point.y.isFinite, dragging || bounds.contains(point) else { return nil }
+        return CGPoint(x: max(0, min(1, (point.x - bounds.minX) / max(1, bounds.width - 1))),
+                       y: max(0, min(1, (point.y - bounds.minY) / max(1, bounds.height - 1))))
     }
 
     func pixel(at point: CGPoint) -> CGPoint? {
@@ -107,10 +116,13 @@ final class Session {
     private(set) var media: MediaBuffer
     private(set) var canControl = false
     private(set) var problem: Problem?
+    var recovery: SessionRecovery?
+    private(set) var problemTarget: UUID?
     private(set) var picture = PictureState(target: Picture(), capabilities: .unknown)
     private(set) var previewVisible = false
     private(set) var held = Set<Int>()
     private(set) var focused = false
+    private(set) var focusOwner: ObjectIdentifier?
     var transform = PictureTransform()
     private(set) var receivedSize: CGSize?
     private(set) var receivedVideo: Packet.Video?
@@ -131,7 +143,31 @@ final class Session {
         }
     }
     var supportsQuality = false
+    enum AudioState: Equatable {
+        case unavailable, off, waiting(UUID), receiving(UUID), stopped
+        var id: UUID? {
+            switch self {
+            case .waiting(let id), .receiving(let id): id
+            default: nil
+            }
+        }
+    }
+    var audio = AudioState.unavailable {
+        didSet { if oldValue.id != audio.id { audioPlayer.stop() } }
+    }
+    @ObservationIgnored var audioPlayer = SystemAudioPlayer()
     var acceptsClipboard = false
+    var sharesClipboard = false
+    enum ClipboardRead {
+        case idle, waiting(UUID, ContinuousClock.Instant, @MainActor (String) -> Bool), copied, unavailable
+
+        var id: UUID? {
+            if case .waiting(let id, _, _) = self { return id }
+            return nil
+        }
+    }
+    var clipboardRead = ClipboardRead.idle
+    var files: FileTransfer?
     enum ClipboardState { case idle, sending, sent, disabled, retry, invalid }
     var clipboardState = ClipboardState.idle
     @ObservationIgnored var nextClipboardWrite: ContinuousClock.Instant?
@@ -142,6 +178,17 @@ final class Session {
         if editingText != (active && canControl) { editingText = active && canControl }
     }
 
+    func stopTransfers() {
+        audio = .unavailable
+        acceptsClipboard = false
+        sharesClipboard = false
+        clipboardRead = .idle
+        files?.stop()
+        files = nil
+        clipboardState = .idle
+        nextClipboardWrite = nil
+    }
+
     private func clearInteraction() {
         transform = PictureTransform()
         receivedSize = nil
@@ -149,9 +196,7 @@ final class Session {
         remoteCursor = nil
         measurements = nil
         supportsQuality = false
-        acceptsClipboard = false
-        clipboardState = .idle
-        nextClipboardWrite = nil
+        stopTransfers()
         viewportPixels = nil
         frameAspect = 16.0 / 9
         pointer = RemotePointer()
@@ -178,9 +223,11 @@ final class Session {
 
     func begin(_ id: UUID, preferences: Picture) -> StreamKey? {
         guard target == nil else { return nil }
+        recovery = nil
         target = id
         phase = .connecting
         problem = nil
+        problemTarget = nil
         key = StreamKey(attempt: UUID())
         picture = PictureState(target: preferences, capabilities: media.demo ? .demo : .unknown)
         return key
@@ -284,8 +331,14 @@ final class Session {
         if visible { blur() }
     }
 
-    func focus() {
-        focused = phase == .connected && canControl && !previewVisible && media.currentDisplay(at: .now) != nil
+    func focus(owner: ObjectIdentifier? = nil) {
+        guard phase == .connected, canControl, !previewVisible, media.currentDisplay(at: .now) != nil else {
+            blur()
+            return
+        }
+        if focused && focusOwner != owner { blur() }
+        focusOwner = owner
+        focused = true
     }
 
     func press(_ code: Int) {
@@ -294,19 +347,24 @@ final class Session {
     }
 
     func release(_ code: Int) { held.remove(code) }
-    func blur() {
+    func blur(ifOwnedBy owner: ObjectIdentifier? = nil) {
+        if let owner, owner != focusOwner { return }
+        if clipboardRead.id != nil { clipboardRead = .idle }
         if focused || !held.isEmpty { onBlur?() }
+        focusOwner = nil
         focused = false
         held.removeAll()
     }
 
     func finish(_ token: StreamKey?, reason: Problem? = nil) {
         guard token == key else { return }
+        recovery = nil
         phase = .disconnecting
         blur()
         canControl = false
         key = nil
         established = false
+        problemTarget = reason == nil ? nil : target
         target = nil
         thumbnail = nil
         lastPreview = nil

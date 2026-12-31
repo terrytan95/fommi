@@ -17,13 +17,22 @@ struct PairingCard: View {
         if let request {
             let name = request.approvalName
             let canApprove = name != nil || matchedID == request.id
-            let offerTrust = incoming && request.requestNumber != nil
+            #if os(macOS)
+            let offerTrust = incoming && request.requestNumber != nil && model.sharedDisplay?.isMain == true
+            #else
+            let offerTrust = false
+            #endif
             VStack(alignment: .leading, spacing: 15) {
                 HStack(spacing: 12) {
                     Mascot(size: 42)
-                    Text(request.requestingTrust ? L("Trust this device?") : incoming ? L("Share the main display?") : L("Confirm connection"))
+                    Text(request.requestingTrust ? L("Trust this device?") : incoming ? L("Share this display?") : L("Confirm connection"))
                         .font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 }
+                #if os(macOS)
+                if incoming, let display = model.sharedDisplay {
+                    Label(display.title, systemImage: "display").lineLimit(2)
+                }
+                #endif
                 if let name {
                     HStack(spacing: 12) {
                         Image(systemName: "laptopcomputer.and.iphone")
@@ -66,7 +75,7 @@ struct PairingCard: View {
                     if incoming {
                         Text(offerTrust
                              ? L("Control includes the main display, keyboard, pointer, text field focus and window sizing. Trusted devices can reconnect while sharing is on. Revoke access in Trusted devices.")
-                             : L("For this session only. Viewing shares the main display. Control also allows typing, pointer input, text field focus detection and fitting windows."))
+                             : L("For this session only. Viewing shares the selected display. Control also allows typing, pointer input, text field focus detection and fitting windows."))
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     } else if let address = model.endpoint {
                         Label(address, systemImage: "network").font(.callout).lineLimit(2)
@@ -147,14 +156,21 @@ struct PairingCard: View {
 
 struct RemoteKeyboard: View {
     let model: Workspace
+    #if os(iOS)
+    @Environment(\.scenePhase) private var phase
+    #else
     @State private var text = ""
     @FocusState private var typing: Bool
+    #endif
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if model.demo { DemoTag() }
             if model.canvas && model.session.canControl {
                 Label(L("Send text"), systemImage: "keyboard").font(.title2.bold())
+                #if os(iOS)
+                MobileKeyboardInput(model: model)
+                #else
                 TextField(L("Type here, then send"), text: $text)
                     .textFieldStyle(.roundedBorder)
                     .autocorrectionDisabled()
@@ -176,6 +192,7 @@ struct RemoteKeyboard: View {
                     Button("Ctrl C") { sendKey(6, modifier: 224) }
                     Button("Ctrl V") { sendKey(25, modifier: 224) }
                 }
+                #endif
                 if !model.demo, model.session.acceptsClipboard, let viewer = model.viewer {
                     Divider()
                     HStack {
@@ -199,27 +216,77 @@ struct RemoteKeyboard: View {
                         }
                     }.font(.callout).foregroundStyle(.secondary)
                 }
+                if !model.demo, model.session.sharesClipboard, let viewer = model.viewer {
+                    Divider()
+                    VStack(alignment: .leading, spacing: 6) {
+                        Button {
+                            copyFromMac(viewer)
+                        } label: {
+                            Label(L("Copy from Mac clipboard"), systemImage: "doc.on.doc")
+                        }
+                        .disabled(model.session.clipboardRead.id != nil)
+                        .accessibilityIdentifier("session.clipboardRead")
+                        Group {
+                            switch model.session.clipboardRead {
+                            case .idle: Text(L("Replaces the clipboard on this device with up to 4 KB of plain text."))
+                            case .waiting: ProgressView()
+                            case .copied: Text(L("Copied to this device"))
+                            case .unavailable: Text(L("Couldn’t copy. Check the Mac’s clipboard and sharing setting."))
+                            }
+                        }.font(.callout).foregroundStyle(.secondary)
+                    }
+                    .task(id: model.session.clipboardRead.id) {
+                        guard case let .waiting(id, deadline, _) = model.session.clipboardRead else { return }
+                        do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+                        if model.session.clipboardRead.id == id { model.session.clipboardRead = .unavailable }
+                    }
+                }
             } else {
                 Label(L("View only"), systemImage: "keyboard").font(.title2.bold())
                 Text(L("Keyboard and pointer input stay on this device. Remote input is unavailable."))
             }
             Button(L("Done")) { model.panel = nil }
         }
-        .onAppear {
-            model.session.blur()
-            #if os(iOS)
-            typing = true
+        .onAppear { model.session.blur() }
+        .onDisappear {
+            #if os(macOS)
+            text = ""
             #endif
+            model.session.clipboardRead = .idle
+            model.session.blur()
         }
-        #if os(iOS)
-        .onChange(of: model.session.editingText) { _, active in
-            if !active && model.automaticKeyboard && text.isEmpty { model.panel = nil }
-        }
-        #endif
-        .onDisappear { text = ""; model.session.blur() }
     }
 
+    private func copyFromMac(_ viewer: Viewer) {
+        guard model.viewer === viewer else { return }
+        #if os(iOS)
+        guard phase == .active, UIApplication.shared.applicationState == .active else { return }
+        let board = UIPasteboard.general
+        #else
+        guard model.windowPresented, NSApp?.isActive == true else { return }
+        let board = NSPasteboard.general
+        #endif
+        let count = board.changeCount
+        let sent = viewer.requestClipboard { [weak model] text in
+            guard let model, board.changeCount == count else { return false }
+            #if os(iOS)
+            guard UIApplication.shared.applicationState == .active else { return false }
+            board.setItems([["public.utf8-plain-text": text]], options: [.localOnly: true])
+            // Consume our own change before the automatic sender handles the notification.
+            _ = model.newCopy(board.changeCount, starting: true)
+            return true
+            #else
+            guard model.windowPresented, NSApp?.isActive == true else { return false }
+            board.prepareForNewContents(with: .currentHostOnly)
+            return board.setString(text, forType: .string)
+            #endif
+        }
+        if !sent { model.session.clipboardRead = .unavailable }
+    }
+
+    #if os(macOS)
     private func sendKey(_ code: Int, modifier: Int? = nil) {
         model.sendControlKeys(RemoteInput.chord(code, modifiers: modifier.map { [$0] } ?? []))
     }
+    #endif
 }

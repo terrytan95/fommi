@@ -108,8 +108,9 @@ func TestApplePeer(t *testing.T) {
 		}
 		t.Fatal("missing Unicode text")
 	case "client", "codeClient":
-		got, control, err := Availability(ctx, netip.MustParseAddr("127.0.0.1"), os.Getenv("FOMMI_TEST_PORT"), &expected)
-		if err != nil || !control || got != expected {
+		addresses := []netip.Addr{netip.IPv6Loopback(), netip.MustParseAddr("127.0.0.1")}
+		got, control, address, err := Availability(ctx, addresses, os.Getenv("FOMMI_TEST_PORT"), &expected)
+		if err != nil || !control || got != expected || address != "127.0.0.1" {
 			t.Fatal("availability from Swift host", err)
 		}
 		frames := 0

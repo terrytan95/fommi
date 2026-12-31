@@ -177,7 +177,11 @@ struct QuickPanel: View {
                     app.showWindow()
                 }
                 tool(L("Switch computer"), "desktopcomputer") {
-                    model.navigate(.all)
+                    if model.library.computers.count > 1 {
+                        model.openSession()
+                        model.session.blur()
+                        model.drawerOpen = true
+                    } else { model.navigate(.all) }
                     app.showWindow()
                 }
                 tool(L("Open Fommi"), "house") { openHome() }

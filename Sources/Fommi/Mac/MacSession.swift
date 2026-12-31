@@ -32,19 +32,12 @@ struct MacSession: View {
                 .padding(.leading, 86).padding(.trailing, 16).frame(maxHeight: .infinity)
             }.frame(height: 62)
             HStack(spacing: 0) {
-                if model.drawerOpen {
+                if model.drawerOpen, let current = model.library.computer(model.session.target) {
                     ScrollView {
-                        VStack(spacing: 6) {
-                            ForEach(model.library.computers) { computer in
-                                Button { model.connect(computer.id) } label: {
-                                    Label(computer.displayName, systemImage: computer.kind.symbol)
-                                        .lineLimit(1).help(computer.displayName)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                }
-                                .buttonStyle(.glass(.regular.tint(model.session.target == computer.id ? theme.soft.opacity(0.3) : nil)))
-                                .controlSize(.large)
-                            }
-                        }.padding(9)
+                        VStack(alignment: .leading, spacing: 6) {
+                            ComputerSwitcher(model: model, current: current)
+                        }
+                        .buttonStyle(.glass).controlSize(.large).padding(9)
                     }.frame(width: 176)
                     Divider()
                 }
@@ -71,7 +64,7 @@ struct MacSession: View {
             }
             .buttonStyle(.glass(.regular.tint(model.drawerOpen ? theme.soft.opacity(0.3) : nil)))
             .buttonBorderShape(.circle)
-            .accessibilityLabel(L("Toggle computer list")).help(L("Toggle computer list"))
+            .accessibilityLabel(L("Switch computer")).help(L("Switch computer"))
             .accessibilityAddTraits(model.drawerOpen ? .isSelected : [])
             Button {
                 model.pictureOpen.toggle()
@@ -82,6 +75,9 @@ struct MacSession: View {
             .buttonStyle(.glass(.regular.tint(model.pictureOpen ? theme.soft.opacity(0.3) : nil)))
             .help(L("Picture"))
             .accessibilityAddTraits(model.pictureOpen ? .isSelected : [])
+            if let files = model.session.files {
+                FileButton(model: model, files: files).labelStyle(.iconOnly)
+            }
             Button { model.panel = .keyboard } label: {
                 Label(L("Keyboard"), systemImage: "keyboard")
             }.help(L("Keyboard"))

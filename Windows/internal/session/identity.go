@@ -23,6 +23,7 @@ var (
 	ErrIdentity = errors.New("device identity could not be verified")
 	ErrChanged  = errors.New("host certificate changed")
 	ErrDenied   = errors.New("sharing declined")
+	ErrBusy     = errors.New("host busy")
 	ErrProtocol = errors.New("incompatible Fommi session")
 	ErrNetwork  = errors.New("check address, route, network policy and host")
 	ErrCapture  = errors.New("main display or input unavailable")
