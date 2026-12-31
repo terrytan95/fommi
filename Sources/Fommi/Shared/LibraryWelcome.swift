@@ -13,7 +13,7 @@ struct LibraryNavigation: View {
                 Button { model.navigate(section) } label: {
                     LibrarySectionLabel(section: section, selected: selected)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressFeedback())
                 .anchorPreference(key: SelectionBounds.self, value: .bounds) { selected ? $0 : nil }
                 .accessibilityIdentifier("sidebar." + section.rawValue)
                 .accessibilityAddTraits(selected ? .isSelected : [])
@@ -28,7 +28,7 @@ struct LibraryNavigation: View {
                         .glassEffect(solid ? .identity : .regular.tint(theme.soft.opacity(0.23)), in: .capsule)
                         .frame(width: bounds.width, height: bounds.height)
                         .position(x: bounds.midX, y: bounds.midY)
-                        .animation(noMotion ? nil : .snappy(duration: 0.34), value: model.section)
+                        .animation(noMotion ? nil : FommiMotion.slide, value: model.section)
                 }
                 .accessibilityHidden(true).allowsHitTesting(false)
             }
@@ -205,7 +205,7 @@ struct LibraryWelcome: View {
             }
             .multilineTextAlignment(.leading)
             .padding(.horizontal, 17).padding(.vertical, 15).contentShape(.rect)
-        }.buttonStyle(.plain)
+        }.buttonStyle(PressFeedback())
     }
     #endif
 }

@@ -76,6 +76,7 @@ struct TailnetPage: View {
             .frame(maxWidth: 760, alignment: .leading).padding(20)
             .frame(maxWidth: .infinity, alignment: .top)
         }
+        .pageArrival([directory.signingIn, directory.binding != nil, directory.snapshot != nil])
         #if os(iOS)
         .background(Mist())
         #endif
@@ -123,7 +124,7 @@ struct TailnetPage: View {
                         .glassMenuIcon(32, enabled: !directory.busy)
                         #endif
                 }
-                .buttonStyle(.plain).foregroundStyle(accent)
+                .buttonStyle(PressFeedback()).foregroundStyle(accent)
                 .disabled(directory.busy).accessibilityIdentifier("tailnet.refresh")
                 Menu {
                     if let snapshot = directory.snapshot {
@@ -494,7 +495,7 @@ struct TailnetPage: View {
         #if os(macOS)
         .buttonStyle(.glass).buttonBorderShape(.capsule).tint(nil)
         #else
-        .buttonStyle(.plain)
+        .buttonStyle(PressFeedback())
         .opacity(directory.busy || !model.canUseDirectory ? 0.55 : 1)
         #endif
         .disabled(directory.busy || !model.canUseDirectory)

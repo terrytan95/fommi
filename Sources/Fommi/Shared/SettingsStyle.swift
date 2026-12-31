@@ -8,16 +8,17 @@ struct FullRowDisclosure: DisclosureGroupStyle {
                 HStack(spacing: 9) {
                     configuration.label
                     Spacer(minLength: 6)
-                    Image(systemName: configuration.isExpanded ? "chevron.down" : "chevron.right")
+                    Image(systemName: "chevron.right")
+                        .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
                         .font(.caption.bold()).foregroundStyle(.secondary).accessibilityHidden(true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .settingsRow().contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressFeedback())
             .accessibilityValue(configuration.isExpanded ? L("Expanded") : L("Collapsed"))
             if configuration.isExpanded { configuration.content }
-        }
+        }.animateLayout(configuration.isExpanded)
     }
 }
 
@@ -231,6 +232,6 @@ struct SettingsLink: View {
             }
             .settingsRow()
             .foregroundStyle(enabled ? Color.primary : Color.secondary)
-        }.buttonStyle(.plain).accessibilityLabel(title)
+        }.buttonStyle(PressFeedback()).accessibilityLabel(title)
     }
 }

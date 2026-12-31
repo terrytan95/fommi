@@ -3,7 +3,6 @@ import SwiftUI
 struct MacRoot: View {
     @Bindable var model: Workspace
     let app: FommiApp
-    @Environment(\.accessibilityReduceMotion) private var noMotion
     @Environment(\.fommiFrost) private var frost
 
     var body: some View {
@@ -33,9 +32,13 @@ struct MacRoot: View {
                 HStack(spacing: 0) {
                     Sidebar(model: model, app: app)
                     Divider()
-                    if model.section == .settings { MacSettings(model: model, app: app) }
-                    else if model.section == .tailscale { TailnetPage(model: model) }
-                    else { LibraryPage(model: model, app: app) }
+                    if model.section == .settings {
+                        MacSettings(model: model, app: app).pageArrival(model.section)
+                    } else if model.section == .tailscale {
+                        TailnetPage(model: model)
+                    } else {
+                        LibraryPage(model: model, app: app)
+                    }
                 }
             }
         }
@@ -80,7 +83,6 @@ struct MacRoot: View {
         .onChange(of: model.appearance, initial: true) { _, mode in app.applyAppearance(mode) }
         .onChange(of: frost, initial: true) { _, enabled in app.applyFrost(enabled) }
         .onChange(of: model.section) { _, _ in model.session.blur() }
-        .animation(noMotion ? nil : .easeInOut(duration: 0.18), value: model.setup)
     }
 }
 
@@ -261,7 +263,7 @@ struct Sidebar: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(10).contentShape(.rect)
                 .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 16))
-            }.buttonStyle(.plain)
+            }.buttonStyle(PressFeedback())
         }
         .padding(.horizontal, 12).padding(.bottom, 9).frame(width: 201)
         .background(solid ? AnyShapeStyle(.background) : AnyShapeStyle(.ultraThinMaterial))

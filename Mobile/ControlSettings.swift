@@ -196,7 +196,8 @@ struct ControlSettings: View {
                     selected ? accent.opacity(0.60) : .clear, lineWidth: 1.5).allowsHitTesting(false))
                 .contentShape(.rect)
         }
-        .buttonStyle(.plain).accessibilityLabel(item.title)
+        .buttonStyle(PressFeedback()).accessibilityLabel(item.title)
+        .animateLayout(selected)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("controls." + item.rawValue)
     }

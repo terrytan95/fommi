@@ -4,7 +4,6 @@ struct MacSession: View {
     @Environment(\.fommiTheme) private var theme
     let model: Workspace
     let app: FommiApp
-    @Environment(\.accessibilityReduceMotion) private var noMotion
 
     var body: some View {
         VStack(spacing: 0) {
@@ -30,7 +29,7 @@ struct MacSession: View {
                     if model.demo { DemoTools(model: model, app: app) }
                 }
                 .padding(.leading, 86).padding(.trailing, 16).frame(maxHeight: .infinity)
-            }.frame(height: 62)
+            }.frame(height: 62).pageArrival(model.session.target)
             HStack(spacing: 0) {
                 if model.drawerOpen, let current = model.library.computer(model.session.target) {
                     ScrollView {
@@ -39,16 +38,19 @@ struct MacSession: View {
                         }
                         .buttonStyle(.glass).controlSize(.large).padding(9)
                     }.frame(width: 176)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
                     Divider()
                 }
                 SessionCanvas(model: model)
                 if model.pictureOpen {
                     Divider()
                     ScrollView { SessionPicture(model: model).padding(.horizontal, 18).padding(.vertical, 12) }.frame(width: 334)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
-        }.animation(noMotion ? nil : .easeInOut(duration: 0.18), value: model.pictureOpen)
-            .animation(noMotion ? nil : .easeInOut(duration: 0.18), value: model.drawerOpen)
+            .animateLayout(model.pictureOpen)
+            .animateLayout(model.drawerOpen)
+        }
     }
 
     private var controls: some View {

@@ -38,6 +38,7 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1060, height: 730),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
+        updateWindowMotion()
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
@@ -59,6 +60,8 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
             button.setAccessibilityLabel("Fommi")
         }
         let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(self, selector: #selector(updateWindowMotion(_:)),
+                           name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
         center.addObserver(self, selector: #selector(dismissPopover(_:)),
                            name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         for event in [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
@@ -89,6 +92,12 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
         }
         NSApp.terminate(nil)
         return true
+    }
+
+    @objc private func updateWindowMotion(_ notification: Notification? = nil) {
+        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        window.animationBehavior = reduced ? .none : .documentWindow
+        popover?.animates = !reduced
     }
 
     func applyFrost(_ enabled: Bool) {

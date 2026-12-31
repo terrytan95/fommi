@@ -89,7 +89,6 @@ private struct PictureOverview: View {
 struct MobileSession: View {
     @Environment(\.fommiTheme) private var theme
     let model: Workspace
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
     @State private var hardwareKeyboard = GCKeyboard.coalesced != nil
     @State private var pendingCopy: Int?
@@ -169,7 +168,6 @@ struct MobileSession: View {
             model.panel = .keyboard
             model.automaticKeyboard = true
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: model.pictureOpen)
     }
 
     @State private var fullScreen = false
@@ -220,6 +218,7 @@ struct MobileSession: View {
                     }
                 }
                 .padding(inset)
+                .animateLayout(toolbarBelow)
             }
             .frame(width: turn ? height : width, height: turn ? width : height)
             .rotationEffect(.degrees(turn ? 90 : 0))
@@ -300,9 +299,11 @@ struct MobileSession: View {
         }
         .font(.system(size: 17, weight: .semibold))
         .labelStyle(.iconOnly)
-        .buttonStyle(.plain)
+        .buttonStyle(PressFeedback())
         .foregroundStyle(.white)
         .tint(.white)
+        .animateLayout(collapsed)
+        .pageArrival(model.session.target)
     }
 
     private func keyboardButton(floating: Bool) -> some View {
@@ -354,11 +355,13 @@ struct MobileSession: View {
                             Divider()
                             ScrollView { SessionPicture(model: model).padding(16) }
                                 .frame(width: min(340, proxy.size.width * 0.46))
+                                .transition(.move(edge: .trailing).combined(with: .opacity))
                         }
                     }.frame(maxHeight: .infinity)
                 }
             }
         }
+        .animateLayout(model.pictureOpen)
         .background(Mist())
     }
 
@@ -428,7 +431,8 @@ struct MobileSession: View {
                       spacing: 8) { actions(titled: false) }
                 .labelStyle(.iconOnly).frame(width: 206)
         }
-        .font(.system(size: 17, weight: .medium)).buttonStyle(.plain)
+        .font(.system(size: 17, weight: .medium)).buttonStyle(PressFeedback())
+        .pageArrival(model.session.target)
     }
 
     @ViewBuilder private func actions(titled: Bool) -> some View {

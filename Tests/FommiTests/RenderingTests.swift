@@ -370,6 +370,29 @@ import Testing
     window.contentView = nil
 }
 
+@MainActor @Test func switchingLibraryPagesKeepsTheLiveSessionAndLayout() throws {
+    let model = Workspace(demoAt: .now)
+    model.connect(try #require(model.library.favorites.first))
+    let key = try #require(model.session.key)
+    let app = FommiApp()
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 600),
+                          styleMask: .borderless, backing: .buffered, defer: true)
+    defer { window.contentView = nil }
+    let view = NSHostingView(rootView: HStack(spacing: 0) {
+        LibraryNavigation(model: model).frame(width: 200)
+        LibraryPage(model: model, app: app)
+    })
+    window.contentView = view
+    for section in [SectionID.recent, .favorites, .all, .recent] {
+        model.navigate(section)
+        view.layoutSubtreeIfNeeded()
+        #expect(model.section == section && !model.canvas && model.session.key == key)
+        #expect(view.frame.size == CGSize(width: 820, height: 600))
+    }
+    model.openSession()
+    #expect(model.canvas && model.session.key == key && !window.isVisible)
+}
+
 @MainActor @Test func sessionButtonsFitMinimumWindowWithoutChangingSession() throws {
     let model = Workspace(demoAt: .now)
     model.connect(try #require(model.library.favorites.first))

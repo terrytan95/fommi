@@ -41,6 +41,7 @@ struct QuickPanel: View {
                 ScrollView { content }
             }
             .frame(maxHeight: 496)
+            .pageArrival(model.session.established)
         }
         .font(.system(size: 14))
         .padding(18).frame(width: 348).fixedSize(horizontal: false, vertical: true)
@@ -105,7 +106,7 @@ struct QuickPanel: View {
                     .glassEffect(.regular.tint(model.selection == computer.id ? theme.soft.opacity(0.24) : nil)
                         .interactive(), in: .rect(cornerRadius: 16))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressFeedback())
                 .help(computer.displayName)
             }
             VStack(alignment: .leading, spacing: 9) {
@@ -200,7 +201,7 @@ struct QuickPanel: View {
             .contentShape(.rect(cornerRadius: 16))
             .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 16))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressFeedback())
         .accessibilityLabel(title)
     }
 

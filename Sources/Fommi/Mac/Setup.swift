@@ -113,6 +113,7 @@ struct SetupCard: View {
                     }
                     .frame(maxWidth: .infinity).padding(.horizontal, 26).padding(.vertical, 20)
                     .frame(minHeight: available.size.height)
+                    .pageArrival(step)
                 }
             }
             Divider()
@@ -127,7 +128,7 @@ struct SetupCard: View {
                     Button(L("Skip this step")) { model.advanceSetup() }
                 }
                 if step != .ready || missing == .screen {
-                    Button(L("Set up later")) { model.endSetup() }.buttonStyle(.plain).foregroundStyle(.secondary)
+                    Button(L("Set up later")) { model.endSetup() }.buttonStyle(PressFeedback()).foregroundStyle(.secondary)
                 }
             }
             .buttonStyle(.glass).controlSize(.large).padding(.horizontal, 23).frame(height: 65)
@@ -137,7 +138,8 @@ struct SetupCard: View {
                         Circle().fill(offset == index ? theme.soft : Color.secondary.opacity(0.29))
                             .frame(width: offset == index ? 12 : 9, height: offset == index ? 12 : 9)
                     }
-                }.accessibilityElement().accessibilityLabel(String(format: L("Step %d of %d"), index + 1, model.steps.count))
+                }.animateLayout(index)
+                .accessibilityElement().accessibilityLabel(String(format: L("Step %d of %d"), index + 1, model.steps.count))
             }
         }.task(id: step) { if step == .check { model.recheck() } }
     }
@@ -478,7 +480,7 @@ struct MacSettings: View {
             Button { model.recheck() } label: {
                 SettingLabel(title: L("Check again"), icon: "arrow.clockwise")
                     .settingsRow().foregroundStyle(.tint).opacity(model.demo ? 0.45 : 1)
-            }.buttonStyle(.plain).disabled(model.demo)
+            }.buttonStyle(PressFeedback()).disabled(model.demo)
         }
     }
 }
