@@ -37,6 +37,7 @@ func (a *application) refresh() {
 	active := a.outgoing != nil
 	a.code.Hwnd().EnableWindow(!active && a.inbound == nil && a.pairing == nil)
 	a.directory.Hwnd().EnableWindow(!active && a.inbound == nil && a.pairing == nil)
+	a.updates.Hwnd().EnableWindow(!active && a.inbound == nil && a.pairing == nil)
 	a.pair.Hwnd().EnableWindow(!active && a.sessionWatch && a.inbound == nil)
 	a.connect.Hwnd().EnableWindow(a.pairing == nil)
 	a.share.Hwnd().EnableWindow(a.sessionWatch && a.pairing == nil)

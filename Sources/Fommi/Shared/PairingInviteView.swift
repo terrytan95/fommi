@@ -61,15 +61,19 @@ struct PairingInviteView: View {
 
     private var options: some View {
         VStack(spacing: 12) {
+            #if os(macOS)
+            Button { method = .qr } label: {
+                Label(L("Show QR code"), systemImage: "qrcode")
+                    .font(.headline).frame(maxWidth: .infinity, minHeight: 30)
+            }
+            .buttonStyle(PrimaryButton(wide: true)).accessibilityIdentifier("pairing.qr")
+            .accessibilityHint(L("In Fommi on iPhone or iPad, tap Scan QR code."))
+            #endif
             option(.account, "icloud", L("Apple Account"),
                    L("Pair automatically with a two-minute invitation in iCloud Keychain. It includes the Mac’s name, addresses and fingerprint."), "pairing.account")
             option(.usb, "cable.connector", L("USB cable"),
                    L("Plug in one iPhone or iPad. Check the Mac’s fingerprint and confirm on the mobile device."), "pairing.usb")
-            #if os(macOS)
-            option(.qr, "qrcode", L("QR code"),
-                   L("In Fommi on iPhone or iPad, tap Scan QR code."), "pairing.qr")
-            #endif
-            Text(L("Pairing saves the computer. Only trusted devices can reconnect without approval."))
+            Text(L("Pairing saves the computer. It grants no screen or input access. Only trusted devices can reconnect without approval."))
                 .font(.callout).foregroundStyle(.primary.opacity(0.76)).padding(.top, 4)
         }
     }
@@ -114,6 +118,19 @@ struct PairingInviteView: View {
         if invite.redeemed {
             Label(choice == .qr ? L("Code used. Check the mobile device.") :
                     L("Request accepted. Check All devices on the mobile device."), systemImage: "checkmark.circle")
+            Text(L("Pairing saves the computer. It grants no screen or input access. Only trusted devices can reconnect without approval."))
+            if !model.host.accepting && !model.startingHost {
+                Text(L("To receive requests, turn on Allow this Mac to be controlled, check screen access, then turn on Allow new connections."))
+                    .font(.callout).foregroundStyle(.secondary)
+                Button(L("Set up sharing")) {
+                    if model.setup != nil {
+                        model.panel = nil
+                        model.setup = .roles
+                    } else {
+                        model.openSharingSettings()
+                    }
+                }.buttonStyle(PrimaryButton()).accessibilityIdentifier("pairing.sharing")
+            }
         } else if choice == .qr {
             if let code = invite.code {
                 if let image = try? PairingInvite.image(code) {

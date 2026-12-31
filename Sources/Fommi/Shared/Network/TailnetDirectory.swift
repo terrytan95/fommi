@@ -324,6 +324,7 @@ final class TailnetDirectory {
                     if let check {
                         result = try await check(address, expected)
                     } else if let path = route(address) {
+                        guard ContinuousClock.now < budget.deadline else { throw Problem.unreachable }
                         let tunnel = try await relay(for: path)
                         guard generation == page, !Task.isCancelled, model.canUseDirectory else { return }
                         let timeout = try budget.timeout(remaining: remaining)

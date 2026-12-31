@@ -60,6 +60,11 @@ import Vision
     }
     let other = try DeviceIdentity().credentials().fingerprint
     let wrong = try PairingCode(name: "Other", kind: .pc, addresses: code.addresses + ["100.64.0.9"], host: other)
+    await #expect(throws: Problem.portClosed) {
+        try await client.pair(wrong.text()) { address, _ in
+            throw address == code.addresses.first ? Problem.portClosed : Problem.unreachable
+        }
+    }
     var attempts = [String]()
     await #expect(throws: Problem.changedPeer) {
         try await client.pair(wrong.text()) { address, identity in
@@ -73,7 +78,10 @@ import Vision
     #expect(invite.redeemed && invite.code == nil && invite.port == nil)
     var pc = try #require(client.library.computers.first)
     #expect(client.pins[pc.id]?.bytes == code.fingerprint && client.library.recent.isEmpty)
+    #expect(client.section == .all && client.selection == pc.id && !client.session.canControl)
     #expect(!client.canvas && client.session.target == nil && client.paths.isEmpty)
+    #expect(host.setup == .welcome && !host.library.roles.host && host.host.permissions.isEmpty)
+    #expect(host.trustedDevices.isEmpty && host.controlCode == nil)
     #expect(!host.host.accepting && host.host.guests.isEmpty && host.service == nil)
     pc.nickname = "工作室"
     pc.picture = Picture(resolution: .r1920x1200, rate: .oneFortyFour)

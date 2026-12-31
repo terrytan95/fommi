@@ -17,6 +17,7 @@ actor TemporaryVault: PairingStore {
 
 @MainActor
 final class TestDesktop: HostDesktop {
+    var supportsTrust = true
     var cursorPosition: CursorPosition?
     var screenAllowed = true
     var inputAllowed = true
@@ -423,10 +424,18 @@ private final class LocalPair {
         Issue.record("Check should have been cancelled before opening a socket")
         throw Problem.noRoute
     }
+    let other = Computer(name: "Other", addresses: ["127.0.0.2"], kind: .mini)
+    client.saveComputer(other)
     let pending = try #require(client.probe?.task)
+    client.connect(other.id)
+    #expect(pending.isCancelled && client.paths[id] == nil)
+    client.disconnect()
+    await pending.value
+    client.checkDevice(id, address: "127.0.0.1") { _, _ in throw Problem.noRoute }
+    let same = try #require(client.probe?.task)
     client.connect(id)
     client.disconnect(.nameResolution)
-    await pending.value
+    await same.value
     #expect(client.recentPath(id)?.outcome == .failed(.nameResolution))
     client.checkDevice(id, address: "127.0.0.1") { _, _ in throw Problem.cancelled }
     try await waitFor { client.paths[id] == nil }
@@ -492,6 +501,28 @@ private final class LocalPair {
     } catch { #expect(pair.host.incoming?.id == approval) }
     try await pair.grant(control: false)
     #expect(pair.screen.approvals == 1 && !pair.client.session.canControl)
+}
+
+@MainActor @Test func developerInputKeepsShortcutsAndPromptsSeparate() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    pair.host.clipboardEnabled = true
+    try await pair.start()
+    try await pair.grant(control: true)
+    pair.client.controls.voice = .developer
+    #expect(pair.screen.events.isEmpty)
+    let prompt = try #require(DeveloperPrompt("Look at\nthis"))
+    let shortcut = TerminalShortcut.previous.events
+    #expect(pair.client.sendControlKeys(shortcut))
+    try await waitFor { pair.screen.events.count >= shortcut.count }
+    #expect(pair.screen.events == shortcut)
+    #expect(pair.client.sendControlKeys(prompt.events))
+    let expected = shortcut + prompt.events
+    try await waitFor { pair.screen.events.count >= expected.count }
+    #expect(pair.screen.events == expected)
+    #expect(pair.screen.held.keys.isEmpty && pair.screen.clipboard.isEmpty)
+    pair.client.navigate(.all)
+    #expect(!pair.client.sendControlKeys(prompt.events))
 }
 
 @MainActor @Test func controlOptionsRequireConsentAndAnOpenCanvas() async throws {
@@ -757,10 +788,15 @@ func backgroundRecoveryRejectsChangedIdentityBeforeDialing(replaceController: Bo
     #expect(pair.client.library.recent.isEmpty && pair.client.pins.isEmpty)
 }
 
-@MainActor @Test func twoDirectionsCanRunAndStopIndependently() async throws {
+@MainActor @Test(arguments: [false, true])
+func twoDirectionsCanRunAndStopIndependently(revoke: Bool) async throws {
     let pair = try LocalPair()
     defer { pair.finish() }
     try await pair.start()
+    let request = try #require(pair.host.incoming)
+    let device = TrustedDevice(host: request.host, controller: request.controller)
+    let store = try #require(pair.host.trustStore as? TestTrust)
+    store.devices = [device]
     try await pair.grant(control: true)
     pair.client.library.roles.host = true
     let otherScreen = TestDesktop()
@@ -780,8 +816,16 @@ func backgroundRecoveryRejectsChangedIdentityBeforeDialing(replaceController: Bo
     pair.host.viewer?.confirm(outbound.id)
     try await waitFor { pair.host.canvas }
     #expect(pair.client.canvas && pair.client.host.guests.count == 1 && pair.host.host.guests.count == 1)
-    pair.client.disconnect()
-    try await waitFor { pair.host.host.guests.isEmpty }
+    let firstKey = pair.client.session.key
+    if revoke {
+        pair.client.session.focus()
+        #expect(pair.client.viewer?.send(.init(kind: .keyDown, code: 4)) == true)
+        pair.host.revokeTrust(device)
+    } else { pair.client.disconnect() }
+    try await waitFor { pair.host.host.guests.isEmpty && pair.client.session.key != firstKey }
+    #expect(pair.client.session.target == nil && pair.client.session.problem == .ended)
+    #expect(pair.screen.events.isEmpty)
+    #expect(store.devices.isEmpty == revoke && pair.host.pins[record.id] == device.controller)
     #expect(pair.host.canvas && pair.client.host.guests.count == 1)
     other.shutdown()
     try await waitFor { pair.host.session.target == nil }
@@ -890,6 +934,183 @@ func addressFallbackSkipsSilentSocketButStopsAtWrongPeer(silent: Bool) async thr
     try await waitFor { client.session.target == nil && host.host.guests.isEmpty }
     try await pair.start()
     #expect(host.incoming != nil && client.pairing != nil && !client.canvas)
+}
+
+@MainActor @Test func revocationIsScopedToBothIdentitiesAndDisconnectKeepsTrust() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    let host = pair.host, client = pair.client
+    let store = try #require(host.trustStore as? TestTrust)
+    try await pair.start()
+    let request = try #require(host.incoming)
+    let device = TrustedDevice(host: request.host, controller: request.controller, name: request.deviceName)
+    let other = try DeviceIdentity().credentials().fingerprint
+    let oldHost = TrustedDevice(host: other, controller: request.controller, name: device.name)
+    let namesake = TrustedDevice(host: request.host, controller: other, name: device.name)
+    store.devices = [oldHost, namesake]
+    try await pair.grant(control: false)
+    let guest = try #require(host.host.guests.first)
+    #expect(host.guest(for: oldHost) == nil && host.guest(for: namesake) == nil)
+    host.revokeTrust(oldHost)
+    #expect(store.devices == [namesake])
+    try #require(host.host.guests.first?.id == guest.id)
+
+    store.devices = [device, namesake]
+    host.revokeTrust(namesake)
+    #expect(host.guest(for: device)?.canControl == false)
+    host.stopGuest(guest.id)
+    #expect(host.host.guests.isEmpty && host.host.accepting && store.devices == [device])
+    try await waitFor { client.session.target == nil }
+
+    let token = try #require(client.session.begin(pair.record.id, preferences: Picture()))
+    client.startViewer(pair.record, token: token, port: try #require(pair.service.port))
+    try await waitFor { client.canvas || host.incoming != nil || client.session.problem != nil }
+    host.stopGuest(guest.id)
+    #expect(client.session.canControl && host.guest(for: device)?.canControl == true)
+    client.session.focus()
+    client.viewer?.send(.init(kind: .keyDown, code: 4))
+    try await waitFor { pair.screen.held.keys.contains(4) }
+    host.revokeTrust(device)
+    #expect(host.host.guests.isEmpty && pair.screen.held.keys.isEmpty && store.devices.isEmpty)
+    try await waitFor { client.session.target == nil }
+    #expect(client.session.media.frame == nil && client.pins[pair.record.id] == device.host)
+}
+
+@MainActor @Test(arguments: [false, true])
+func failedRevocationStopsAdmissionsButKeepsUnrelatedViewing(readFailure: Bool) async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    try await pair.start()
+    let host = pair.host
+    let store = try #require(host.trustStore as? TestTrust)
+    let request = try #require(host.incoming)
+    let other = TrustedDevice(host: request.host, controller: try DeviceIdentity().credentials().fingerprint)
+    store.devices = [other]
+    try await pair.grant(control: false)
+    let guest = try #require(host.host.guests.first)
+    store.failReads = readFailure
+    store.failWrites = !readFailure
+    #expect(!host.revokeTrust(other))
+    #expect(host.hostIssue == .secureStore && !host.host.accepting)
+    #expect(host.trustReadFailed == readFailure && store.devices == [other])
+    if !readFailure { #expect(host.trustedDevices == [other]) }
+    #expect(host.host.guests.first?.id == guest.id)
+    store.failReads = false
+    store.failWrites = false
+    #expect(host.revokeTrust(nil))
+    #expect(host.hostIssue == nil && store.devices.isEmpty && host.host.guests.first?.id == guest.id)
+}
+
+private let primary = HostDisplay(id: 1, name: "Main", isMain: true,
+                                  bounds: CGRect(x: 0, y: 0, width: 1440, height: 900),
+                                  pixels: CGSize(width: 2880, height: 1800), rotation: 0, modeID: 1, serial: 10)
+private let secondary = HostDisplay(id: 2, name: "Left", isMain: false,
+                                    bounds: CGRect(x: -900, y: -300, width: 900, height: 1440),
+                                    pixels: CGSize(width: 2880, height: 1800), rotation: 90, modeID: 2, serial: 20)
+
+@MainActor @Test func hostDisplayCoordinatesMatchOnlyTheApprovedCapture() {
+    let display = secondary
+    #expect(!MacDesktop(display: display).supportsTrust && MacDesktop(display: primary).supportsTrust)
+    #expect(primary.captureSize == primary.pixels)
+    #expect(display.captureSize == CGSize(width: 1800, height: 2880))
+    #expect(Fommi.Picture.Resolution.hd.fitted(display.captureSize) == CGSize(width: 450, height: 720))
+    #expect(display.matches(id: 2, frame: display.bounds))
+    #expect(!display.matches(id: 1, frame: display.bounds))
+    #expect(!display.matches(id: 2, frame: display.bounds.offsetBy(dx: 0, dy: 1)))
+    #expect(display.point(x: 0, y: 0) == CGPoint(x: -900, y: -300))
+    #expect(display.point(x: 1, y: 1) == CGPoint(x: -1, y: 1139))
+    for x in [0.0, 0.5, 1] {
+        let point = display.point(x: x, y: 1 - x)
+        #expect(display.cursor(at: point) == CursorPosition(x: x, y: 1 - x))
+    }
+    #expect(display.cursor(at: .zero) == nil)
+    let frame = CGRect(x: -900, y: -240, width: 900, height: 1440)
+    let visible = CGRect(x: -850, y: -240, width: 850, height: 1416)
+    #expect(display.visibleArea(frame: frame, visible: visible) == CGRect(x: -850, y: -276, width: 850, height: 1416))
+    #expect(display.visibleArea(frame: frame, visible: primary.bounds) == nil)
+}
+
+@MainActor @Test func hostDisplaySelectionNeverFallsBackAfterReconfiguration() throws {
+    let suite = "Fommi.test.display." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let host = Workspace(storage: defaults)
+    host.updateDisplays([primary], singleScreen: true)
+    #expect(host.sharedDisplay == primary)
+    host.updateDisplays([primary, secondary])
+    #expect(host.sharedDisplay == nil)
+    host.selectDisplay(secondary)
+    host.startingHost = true
+    host.selectDisplay(primary)
+    host.startingHost = false
+    host.updateDisplays([primary, secondary])
+    #expect(host.sharedDisplay == secondary)
+    let moved = HostDisplay(id: secondary.id, name: secondary.name, isMain: false,
+                            bounds: secondary.bounds.offsetBy(dx: 0, dy: 200), pixels: secondary.pixels,
+                            rotation: secondary.rotation, modeID: secondary.modeID, serial: secondary.serial)
+    host.updateDisplays([primary, moved])
+    host.selectDisplay(secondary)
+    #expect(host.sharedDisplay == nil)
+    host.selectDisplay(moved)
+    host.updateDisplays([])
+    host.updateDisplays([primary], singleScreen: true)
+    #expect(host.sharedDisplay == nil)
+    let demo = Workspace(demoAt: .now)
+    demo.updateDisplays([primary])
+    #expect(demo.hostDisplays.isEmpty && demo.sharedDisplay == nil)
+}
+
+@MainActor @Test func hostDisplayRemovalRevokesPendingAndActiveSessions() async throws {
+    for active in [false, true] {
+        let pair = try LocalPair()
+        defer { pair.finish() }
+        let host = pair.host
+        host.updateDisplays([primary, secondary])
+        host.selectDisplay(secondary)
+        host.service = pair.service
+        try await pair.start()
+        let request = try #require(host.incoming)
+        if active {
+            try await pair.grant(control: true)
+            pair.screen.inject(.init(kind: .keyDown, code: 4))
+            host.allowConnections(false)
+        }
+        host.selectDisplay(primary)
+        #expect(host.sharedDisplay == secondary)
+        host.updateDisplays([primary])
+        pair.service.reply(request.id, allowControl: true)
+        #expect(!host.host.accepting && host.incoming == nil && host.host.guests.isEmpty)
+        #expect(host.sharedDisplay == nil && host.service == nil && pair.service.port == nil)
+        #expect(pair.screen.held.keys.isEmpty && pair.screen.approvals == (active ? 1 : 0))
+        try await waitFor { pair.client.session.target == nil }
+    }
+}
+
+@MainActor @Test func secondaryDisplayRequiresApprovalEvenForTrustedDevices() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    let store = try #require(pair.host.trustStore as? TestTrust)
+    try await pair.start()
+    let request = try #require(pair.host.incoming)
+    pair.host.panel = .incoming
+    pair.service.reply(request.id, allowControl: true, trust: true)
+    pair.client.viewer?.confirm(try #require(pair.client.pairing).id)
+    try await waitFor { pair.client.canvas }
+    pair.client.disconnect()
+    try await waitFor { pair.host.host.guests.isEmpty }
+    pair.service.stopListening()
+    pair.screen.supportsTrust = false
+    pair.service.start()
+    try await waitFor { pair.service.port != nil }
+    let token = try #require(pair.client.session.begin(pair.record.id, preferences: Picture()))
+    pair.client.startViewer(pair.record, token: token, port: try #require(pair.service.port))
+    try await waitFor { pair.client.canvas || pair.host.incoming != nil || pair.client.session.problem != nil }
+    #expect(!pair.client.canvas && pair.screen.approvals == 1)
+    let next = try #require(pair.host.incoming)
+    pair.host.panel = .incoming
+    pair.service.reply(next.id, allowControl: true, trust: true)
+    #expect(pair.host.host.guests.isEmpty && pair.screen.approvals == 1)
+    #expect(store.devices.count == 1)
 }
 
 @MainActor @Test func attendedTrustRejectsStaleOrUnsavedGrants() async throws {
@@ -1004,6 +1225,44 @@ func addressFallbackSkipsSilentSocketButStopsAtWrongPeer(silent: Bool) async thr
                  #"{"type":"clipboardRead"}"#, #"{"type":"clipboardReply","clipboardText":"YQ=="}"#] {
         #expect(throws: Problem.incompatible) { try Packet.parse(Data(json.utf8)) }
     }
+}
+
+@MainActor @Test func switchingReleasesHeldInputAndRetiresTheOnlyWriter() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    let client = pair.client
+    let next = Computer(name: "Second", addresses: ["127.0.0.1"], kind: .mini)
+    client.library.computers.append(next)
+    pair.host.clipboardEnabled = true
+    client.clipboardEnabled = true
+    try await pair.start()
+    try await pair.grant(control: true)
+    let writer = try #require(client.viewer)
+    let key = try #require(client.session.key)
+    #expect(!client.newCopy(1, starting: true))
+    client.session.focus()
+    client.session.press(227)
+    #expect(writer.send(.init(kind: .keyDown, code: 227)))
+    #expect(writer.send(.init(kind: .down, x: 0.5, y: 0.5, code: 0)))
+    try await waitFor { pair.screen.events.count == 2 }
+    client.connect(next.id)
+    let request = try #require(client.pendingSwitch)
+    #expect(!client.session.focused && client.session.held.isEmpty)
+    try await waitFor { pair.screen.held.keys.isEmpty && pair.screen.held.buttons.isEmpty }
+    #expect(client.automaticClipboardSession == nil && !writer.sendClipboard("pending"))
+    #expect(!client.sendControlKeys(RemoteInput.chord(41)))
+    client.cancelSwitch(request)
+    #expect(client.viewer === writer && client.automaticClipboardSession == key)
+    #expect(client.sendControlKeys(RemoteInput.chord(41)))
+    client.connect(next.id)
+    client.confirmSwitch(try #require(client.pendingSwitch))
+    #expect(client.viewer !== writer && client.session.pending == next.id && client.session.key != key)
+    #expect(client.clipboardMarker == nil && client.session.media.frame == nil)
+    #expect(!writer.sendClipboard("stale") && !writer.send(.init(kind: .text, text: "stale")))
+    #expect(!client.sendControlKeys(RemoteInput.chord(41)))
+    client.disconnect(.cancelled)
+    try await waitFor { pair.host.host.guests.isEmpty }
+    #expect(pair.screen.clipboard.isEmpty && pair.screen.events.count == 6)
 }
 
 @MainActor @Test func clipboardIsOffByDefault() async throws {

@@ -1,10 +1,12 @@
 # Physical device acceptance
 
-Test only computers you are authorized to share. Use a separate account, hide notifications and close private work before allowing a guest. Sharing covers the entire main display. A test page cannot prevent another app or notification from appearing.
+Test only computers you are authorized to share. Use a separate account, hide notifications and close private work before allowing a guest. Sharing covers the entire selected display. A test page cannot prevent another app or notification from appearing.
 
 ## Safe test target
 
 On the host open [host-check.html](validation/host-check.html) locally in a browser. Full screen is optional and user-directed. This page has no network dependencies, persistent storage or input history. It shows a moving marker and page refresh counter, four corner targets, current modifier and button state, right-click and wheel counts and a disposable text field. Enter only synthetic text. The page's counter measures page updates. Fommi's **Picture** panel measures received pictures.
+
+On a Mac with two displays, place the secondary display above or left of the main display and use different scale factors. Choose the secondary display and verify all four targets, scrolling and window fitting. Confirm a trusted device needs approval there. Change the layout or disconnect that screen while a request is pending and again during a drag. Verify sharing stops, held input releases and the main display never appears.
 
 ## Route evidence
 
@@ -74,9 +76,9 @@ Use a dedicated desktop and test data. Keep real codes, device names and address
 
 ## Mobile control preferences
 
-Use a disposable document on the approved main display. Try Direct, Trackpad, two-finger tap and scroll, drag handoff, natural direction, both speeds and both pinch modes. At 5× zoom check all four corners and the reset button. Hot-plug a mouse and a keyboard. Compare the on-screen and physical Esc paths. Check an editable field, secure field and read-only label. Verify that no keyboard opens from an unapproved or view-only peer. Check cancellation during a drag and on backgrounding.
+Use a disposable document on the approved display. Try Direct, Trackpad, two-finger tap and scroll, drag handoff, natural direction, both speeds and both pinch modes. At 5× zoom check all four corners and the reset button. Hot-plug a mouse and a keyboard. Compare the on-screen and physical Esc paths. Check an editable field, secure field and read-only label. Verify that no keyboard opens from an unapproved or view-only peer. Check cancellation during a drag and on backgrounding.
 
-Opt into window fitting and switch among two standard windows, a dialog and a second display. Verify that only eligible main-display windows resize and that manual resizing is preserved. Confirm external screen attachment, loss and privacy on backgrounding with HDMI and AirPlay. Check the single input owner with iPad multitasking. Test microphone denial, offline recognition, stopping dictation before sending, wrong shortcuts and app-specific zoom support. Do not use private documents or include live desktop frames in test reports.
+Opt into window fitting and switch among two standard windows, a dialog and a second display. Verify that only eligible windows on the shared display resize and that manual resizing is preserved. Confirm external screen attachment, loss and privacy on backgrounding with HDMI and AirPlay. Check the single input owner with iPad multitasking. Test microphone denial, offline recognition, stopping dictation before sending, wrong shortcuts and app-specific zoom support. Do not use private documents or include live desktop frames in test reports.
 
 ## Mobile full screen and motion
 

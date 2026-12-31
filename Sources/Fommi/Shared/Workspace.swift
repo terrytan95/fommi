@@ -154,9 +154,30 @@ final class Workspace {
     var sharingInterruption: SharingInterruption?
     var guestFiles: FileTransfer?
     var reviewingFiles: Bool { panel == .guestFiles || panel == .files }
+    private var displayList: [HostDisplay]?
+    var hostDisplays: [HostDisplay] { displayList ?? [] }
+    private(set) var sharedDisplay: HostDisplay?
+    var displayLocked: Bool { startingHost || host.accepting || !host.guests.isEmpty }
+
+    func updateDisplays(_ displays: [HostDisplay], singleScreen: Bool = false) {
+        guard !demo, displays != displayList else { return }
+        let initial = displayList == nil
+        stopSharing()
+        service = nil
+        displayList = displays
+        sharedDisplay = initial && singleScreen && displays.count == 1 && displays[0].isMain ? displays[0] : nil
+    }
+
+    func selectDisplay(_ display: HostDisplay) {
+        guard !demo, !displayLocked, hostDisplays.contains(display), sharedDisplay != display else { return }
+        service?.shutdown()
+        service = nil
+        sharedDisplay = display
+    }
     @ObservationIgnored let invitation = PairingInvite()
     @ObservationIgnored var trustStore: any HostTrustStore = KeychainTrustStore()
     var trustedDevices: [TrustedDevice] = []
+    var trustReadFailed = false
     // Relay authority lasts only for this sharing period, never across launches.
     var relayEnabled = false {
         didSet {
@@ -174,6 +195,7 @@ final class Workspace {
     var controlCode: ControlCode?
     var hostIssue: Problem?
     var startingHost = false
+    var revealSharing = false
     var windowPresented = true
     #endif
     var section = SectionID.recent
@@ -185,6 +207,7 @@ final class Workspace {
     var panel: Panel? {
         didSet {
             if oldValue == .keyboard && panel != .keyboard { session.clipboardRead = .idle }
+            if reviewingIdentity { pendingSwitch = nil }
             #if os(iOS)
             if panel != .keyboard { automaticKeyboard = false }
             #endif
@@ -213,7 +236,13 @@ final class Workspace {
     var showCanvas = false
     var pictureOpen = false
     var drawerOpen = false
-    var switchTarget: UUID?
+    struct SwitchRequest {
+        let id = UUID()
+        let stream: StreamKey
+        let target: Computer
+        let pin: Fingerprint?
+    }
+    private(set) var pendingSwitch: SwitchRequest?
     var waitInDemo = false
 
 
@@ -239,7 +268,9 @@ final class Workspace {
             library = Library()
             storageError = storage.object(forKey: Self.storageKey) != nil
         }
+        #if os(macOS)
         setup = library.finishedSetup ? nil : .welcome
+        #endif
         if let data = storage.data(forKey: Self.controlsKey),
            let settings = try? JSONDecoder().decode(ControlPreferences.self, from: data), settings.valid {
             controls = settings
@@ -301,7 +332,7 @@ final class Workspace {
     }
     var canvas: Bool { showCanvas && session.established }
     var automaticClipboardSession: StreamKey? {
-        guard clipboardEnabled, !demo, canvas, panel == nil || panel == .keyboard,
+        guard clipboardEnabled, !demo, canvas, pendingSwitch == nil, panel == nil || panel == .keyboard,
               session.phase == .connected, session.canControl, session.acceptsClipboard,
               session.clipboardState != .disabled else { return nil }
         return session.key
@@ -347,9 +378,12 @@ final class Workspace {
     }
     #endif
 
-    func endSetup() {
+    func endSetup(openSharing: Bool = false) {
         library.finishedSetup = true
         setup = nil
+        #if os(macOS)
+        if openSharing { openSharingSettings(); return }
+        #endif
         navigate(.recent)
     }
 
@@ -406,25 +440,35 @@ final class Workspace {
         }
     }
 
+    func connectionProblem(_ id: UUID) -> Problem? {
+        guard library.roles.controller else { return .chooseController }
+        guard demo else { return storageError ? .secureStore : nil }
+        guard let path = paths[id] else { return .pairFirst }
+        guard case .available = path else { return .unreachable }
+        return nil
+    }
+
     func connect(_ id: UUID) {
-        guard !pairingByCode, !reviewingIdentity, let computer = library.computer(id) else { return }
-        selection = id
+        guard pendingSwitch == nil, !pairingByCode, !reviewingIdentity,
+              let computer = library.computer(id) else { return }
         session.blur()
         if let current = session.target {
-            if current == id { openSession() } else { switchTarget = id }
+            if current == id {
+                selection = id
+                openSession()
+            } else if let stream = session.key {
+                pendingSwitch = SwitchRequest(stream: stream, target: computer, pin: pins[id])
+            }
             return
         }
-        guard library.roles.controller else { session.finish(nil, reason: .chooseController); return }
-        guard demo else {
-            guard !storageError else { session.finish(nil, reason: .secureStore); return }
-            let recovery = session.recovery?.target == id ? session.recovery : nil
-            guard let token = session.begin(id, preferences: computer.picture ?? library.defaults) else { return }
-            startViewer(computer, token: token, port: recovery?.port ?? Packet.port, recovering: recovery)
-            return
-        }
-        guard let path = paths[id] else { session.finish(nil, reason: .pairFirst); return }
-        guard case .available = path else { session.finish(nil, reason: .unreachable); return }
+        selection = id
+        if let problem = connectionProblem(id) { session.finish(nil, reason: problem); return }
+        let recovery = session.recovery?.target == id ? session.recovery : nil
         guard let key = session.begin(id, preferences: computer.picture ?? library.defaults) else { return }
+        if !demo {
+            startViewer(computer, token: key, port: recovery?.port ?? Packet.port, recovering: recovery)
+            return
+        }
         if waitInDemo { session.waitForApproval(key) } else { deliverDemoFrame() }
     }
 
@@ -463,14 +507,22 @@ final class Workspace {
         session.resolvePicture(request, for: key, result: choices.select(choices.controllerRequest(value)))
     }
 
-    func confirmSwitch(to id: UUID) {
-        switchTarget = nil
-        guard library.computer(id) != nil else { return }
+    func cancelSwitch(_ request: SwitchRequest) {
+        if pendingSwitch?.id == request.id { pendingSwitch = nil }
+    }
+
+    func confirmSwitch(_ request: SwitchRequest) {
+        guard pendingSwitch?.id == request.id else { return }
+        pendingSwitch = nil
+        let id = request.target.id
+        guard session.key == request.stream, session.target != id, !pairingByCode, !reviewingIdentity,
+              library.computer(id) == request.target, pins[id] == request.pin, connectionProblem(id) == nil else { return }
         disconnect()
         connect(id)
     }
 
     func stopViewer() {
+        pendingSwitch = nil
         clipboardMarker = nil
         viewer?.stop()
         viewer = nil
@@ -499,7 +551,6 @@ final class Workspace {
         session.recovery = recovery
         showCanvas = false
         drawerOpen = false
-        switchTarget = nil
     }
 
     func shutdown() {

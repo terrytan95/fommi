@@ -38,6 +38,107 @@ private func frame() throws -> CGImage {
 }
 
 @MainActor
+@Test func externalDisplayResignsWithTheControllerWithoutEndingTheStream() throws {
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let workspace = Workspace(storage: defaults)
+    let store = ControllerStore(model: workspace)
+    let owner = UUID(), other = UUID()
+    store.update(owner, phase: .active)
+    let session = workspace.session
+    let key = try #require(session.begin(UUID(), preferences: Picture()))
+    let now = ContinuousClock.now
+    _ = session.receive(try frame(), token: key, identityVerified: true, inputAllowed: true, at: now)
+    workspace.openSession()
+    #expect(store.externalSource == nil)
+    workspace.controls.externalDisplay = true
+    let source = try #require(store.externalSource)
+    #expect(source.owner == owner && source.stream == key)
+    #expect(store.ownsPicture(nil, owner: owner, stream: key))
+    let display = UUID()
+    session.viewportPixels = CGSize(width: 1024, height: 768)
+    store.setExternalPicture(true, id: display, source: source, at: now + .seconds(3))
+    #expect(store.presentedID == nil && session.viewportPixels != nil)
+    store.setExternalPicture(true, id: display, source: source, at: now)
+    #expect(store.presentedID == display && session.viewportPixels == nil)
+    #expect(store.ownsPicture(display, owner: owner, stream: key))
+    #expect(!store.ownsPicture(display, owner: other, stream: key))
+    #expect(!store.ownsPicture(nil, owner: owner, stream: key))
+    session.viewportPixels = CGSize(width: 3840, height: 2160)
+    session.focus()
+    session.press(225)
+    var releases = 0
+    session.onBlur = { releases += 1 }
+    store.update(other, phase: .inactive)
+    #expect(session.focused && releases == 0)
+    store.update(owner, phase: .inactive)
+    #expect(!session.focused && session.held.isEmpty && releases == 1)
+    #expect(store.externalSource == nil && store.presentedID == nil)
+    #expect(!store.ownsPicture(display, owner: owner, stream: key))
+    #expect(store.inputOwner == owner && session.key == key && session.canControl)
+    store.setExternalPicture(false, id: display, source: source)
+    #expect(session.viewportPixels == nil)
+    store.setExternalPicture(true, id: display, source: source, at: now)
+    #expect(store.presentedID == nil)
+    store.update(owner, phase: .active)
+    #expect(store.externalSource == source)
+    #expect(store.ownsPicture(nil, owner: owner, stream: key))
+    session.invalidate(key, reason: .reconnecting)
+    #expect(store.externalSource == nil)
+    let next = try #require(session.key)
+    _ = session.receive(try frame(), token: next, identityVerified: true, inputAllowed: false)
+    store.setExternalPicture(true, id: display, source: source)
+    #expect(store.presentedID == nil && store.externalSource?.stream == next)
+    #expect(!store.ownsPicture(nil, owner: owner, stream: key))
+}
+
+@MainActor
+@Test func externalDisplayHandoffReleasesOnlyThePreviousInputSurface() throws {
+    let session = Session(demo: false)
+    let key = try #require(session.begin(UUID(), preferences: Picture()))
+    _ = session.receive(try frame(), token: key, identityVerified: true, inputAllowed: true)
+    let canvas = NSObject(), pad = NSObject()
+    var releases = 0
+    session.onBlur = { releases += 1 }
+    session.focus(owner: ObjectIdentifier(canvas))
+    session.press(225)
+    session.focus(owner: ObjectIdentifier(pad))
+    #expect(session.held.isEmpty && releases == 1)
+    session.press(227)
+    session.focus(owner: ObjectIdentifier(pad))
+    session.blur(ifOwnedBy: ObjectIdentifier(canvas))
+    #expect(session.focused && session.held == [227] && releases == 1)
+    session.blur(ifOwnedBy: ObjectIdentifier(pad))
+    #expect(!session.focused && session.held.isEmpty && releases == 2)
+}
+
+@MainActor
+@Test func externalDisplayReplacementAndUnplugKeepDemoViewOnly() throws {
+    let workspace = Workspace(demoAt: .now)
+    let store = ControllerStore(model: workspace)
+    store.update(UUID(), phase: .active)
+    workspace.controls.externalDisplay = true
+    workspace.connect(workspace.library.pinned[0].id)
+    let source = try #require(store.externalSource)
+    let first = UUID(), second = UUID()
+    store.setExternalPicture(true, id: first, source: source)
+    let session = workspace.session
+    session.focus()
+    #expect(!session.canControl && !session.focused)
+    store.setExternalPicture(false, id: first, source: source)
+    store.setExternalPicture(true, id: second, source: source)
+    store.setExternalPicture(false, id: first, source: source)
+    store.setExternalPicture(true, id: first, source: source)
+    #expect(store.presentedID == second)
+    #expect(!store.ownsPicture(first, owner: source.owner, stream: source.stream))
+    store.setExternalPicture(false, id: second, source: source)
+    #expect(store.presentedID == nil && workspace.canvas && session.key == source.stream)
+    workspace.navigate(.all)
+    #expect(store.externalSource == nil)
+}
+
+@MainActor
 @Test func healthyStillFrameVisibilityAndInputRelease() throws {
     let session = Session(demo: false)
     let key = try #require(session.begin(UUID(), preferences: Picture()))
@@ -67,6 +168,74 @@ private func frame() throws -> CGImage {
 }
 
 @MainActor
+@Test func cancelledSwitchCannotEndTheCurrentSession() throws {
+    let model = Workspace(demoAt: .now)
+    let first = model.library.favorites[0], second = model.library.favorites[1]
+    model.connect(first)
+    let key = try #require(model.session.key)
+    model.connect(second)
+    #expect(model.selection == first)
+    let cancelled = try #require(model.pendingSwitch)
+    model.connect(model.library.computers[2].id)
+    #expect(model.pendingSwitch?.id == cancelled.id)
+    model.cancelSwitch(cancelled)
+    model.connect(second)
+    let next = try #require(model.pendingSwitch)
+    model.confirmSwitch(cancelled)
+    #expect(model.pendingSwitch?.id == next.id && model.session.key == key && model.canvas)
+    model.session.invalidate(key, reason: .reconnecting)
+    model.confirmSwitch(next)
+    #expect(model.session.target == first && model.session.phase == .reconnecting)
+    #expect(model.pendingSwitch == nil)
+}
+
+@MainActor
+@Test func switchPreservesSessionWhenDestinationIsUnavailableOrChanges() throws {
+    let model = Workspace(demoAt: .now)
+    let first = model.library.favorites[0], second = model.library.favorites[1]
+    model.connect(first)
+    let key = try #require(model.session.key)
+    let image = try #require(model.session.media.frame)
+    model.connect(model.library.computers[2].id)
+    model.confirmSwitch(try #require(model.pendingSwitch))
+    #expect(model.canvas && model.session.key == key && model.session.media.frame === image)
+    model.connect(second)
+    let changed = try #require(model.pendingSwitch)
+    model.library.update(second) { $0.addresses = ["changed.invalid"] }
+    model.confirmSwitch(changed)
+    #expect(model.session.key == key && model.session.media.frame === image)
+    model.connect(second)
+    model.pins[second] = try DeviceIdentity().credentials().fingerprint
+    model.confirmSwitch(try #require(model.pendingSwitch))
+    #expect(model.session.key == key && model.session.media.frame === image)
+    model.connect(second)
+    let interrupted = try #require(model.pendingSwitch)
+    model.panel = .incoming
+    #expect(model.pendingSwitch == nil)
+    model.panel = nil
+    model.confirmSwitch(interrupted)
+    #expect(model.session.key == key)
+    model.connect(second)
+    model.library.roles.controller = false
+    model.confirmSwitch(try #require(model.pendingSwitch))
+    #expect(model.session.key == key && model.session.media.frame === image)
+}
+
+@Test func switchChoicesPreserveFavoriteAndRecentOrderWithoutRepeats() {
+    var library = Library()
+    let items = (0..<6).map { Computer(name: "PC", addresses: ["pc\($0).local"], kind: .pc) }
+    library.computers = items
+    for i in [0, 1, 2, 3] {
+        library.update(items[i].id) { $0.lastUsed = Date(timeIntervalSince1970: Double(i)) }
+    }
+    library.favorites = [items[4].id, items[0].id, items[2].id]
+    let choices = library.switchChoices(excluding: items[0].id)
+    #expect(choices.favorites.map(\.id) == [items[4].id, items[2].id])
+    #expect(choices.recent.map(\.id) == [items[3].id, items[1].id])
+    #expect(choices.others == [items[5]])
+}
+
+@MainActor
 @Test func menuAndCanvasRouteWithoutReconnecting() throws {
     let workspace = Workspace(demoAt: .now)
     let first = workspace.library.pinned[0].id
@@ -86,13 +255,25 @@ private func frame() throws -> CGImage {
     workspace.navigate(.all)
     #expect(!workspace.canvas && workspace.session.established)
     workspace.connect(second)
-    #expect(workspace.switchTarget == second && workspace.session.key == key)
-    workspace.switchTarget = nil
+    let request = try #require(workspace.pendingSwitch)
+    #expect(request.target.id == second && workspace.session.key == key)
+    workspace.cancelSwitch(request)
     workspace.openSession(picture: true)
     #expect(workspace.canvas && workspace.pictureOpen && workspace.session.key == key)
     workspace.host.guests = [.init(name: "Test phone", canControl: true)]
-    workspace.confirmSwitch(to: second)
+    let previousUse = workspace.library.computer(second)?.lastUsed
+    workspace.connect(second)
+    let confirmed = try #require(workspace.pendingSwitch)
+    workspace.confirmSwitch(confirmed)
+    let newKey = try #require(workspace.session.key)
+    workspace.confirmSwitch(confirmed)
+    #expect(workspace.session.key == newKey && workspace.session.pending == second)
+    #expect(!workspace.canvas && workspace.session.media.frame == nil && !workspace.session.canControl)
     #expect(workspace.session.key != key && workspace.session.preview == nil && workspace.host.guests.count == 1)
+    #expect(workspace.library.computer(second)?.lastUsed == previousUse)
+    workspace.deliverDemoFrame()
+    #expect(workspace.canvas && workspace.session.target == second && workspace.selection == second)
+    #expect(workspace.library.recent.first?.id == second && !workspace.session.canControl)
     workspace.disconnect(.cancelled)
     let last = workspace.library.computer(other)?.lastUsed
     workspace.connect(other)

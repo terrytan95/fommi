@@ -27,6 +27,7 @@ struct FileButton: View {
 struct FilePanel: View {
     let files: FileTransfer
     let peer: String
+    var pausesInput = false
     @Environment(\.dismiss) private var dismiss
     @State private var pickerReady = false
     @State private var picking = false
@@ -73,8 +74,10 @@ struct FilePanel: View {
             }
             Text(status).fixedSize(horizontal: false, vertical: true)
             #if os(macOS)
-            Text(L("Remote input on this Mac pauses while this panel is open."))
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if pausesInput {
+                Text(L("Remote input on this Mac pauses while this panel is open."))
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             #endif
             if files.phase == .incoming || !files.busy {
                 Button {
@@ -86,8 +89,10 @@ struct FilePanel: View {
                           systemImage: files.busy ? "folder" : "arrow.up.doc")
                 }.buttonStyle(PrimaryButton(wide: true))
                 #if os(macOS)
-                .disabled(!pickerReady)
-                .task {
+                .disabled(pausesInput && !pickerReady)
+                .task(id: pausesInput) {
+                    pickerReady = false
+                    guard pausesInput else { return }
                     do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
                     pickerReady = true
                 }
@@ -103,7 +108,7 @@ struct FilePanel: View {
                       allowsMultipleSelection: false) { result in
             files.pick(try? result.get().first, selection: selection)
         } onCancellation: {
-            if folder && selection == files.selection { files.cancel() }
+            // Keep an incoming offer available until explicit refusal or timeout.
         }
     }
 }

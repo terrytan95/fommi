@@ -156,7 +156,7 @@ struct MobileSession: View {
             if value == .active { hardwareKeyboard = GCKeyboard.coalesced != nil }
         }
         .onChange(of: model.session.editingText) { _, editing in
-            guard editing, phase == .active, !hardwareKeyboard, model.controls.keyboardForText,
+            guard editing, model.pendingSwitch == nil, phase == .active, !hardwareKeyboard, model.controls.keyboardForText,
                   model.session.canControl, model.panel == nil, !(fullScreen && model.pictureOpen) else { return }
             model.panel = .keyboard
             model.automaticKeyboard = true
@@ -168,7 +168,8 @@ struct MobileSession: View {
     @State private var fill = true
     @State private var collapsed = false
     @State private var toolbarBelow = false
-    private var external: Bool { ExternalDisplay.shared.presenting && model.controls.externalDisplay }
+    private var externalID: UUID? { ControllerStore.shared.presentedID }
+    private var external: Bool { externalID != nil }
 
     private func setFullScreen(_ value: Bool) {
         guard value != fullScreen else { return }
@@ -264,6 +265,13 @@ struct MobileSession: View {
                               systemImage: toolbarBelow ? "arrow.up" : "arrow.down")
                     }
                     Divider()
+                    if model.library.computers.count > 1, let current = model.library.computer(model.session.target) {
+                        Menu {
+                            ComputerSwitcher(model: model, current: current)
+                        } label: {
+                            Label(L("Switch computer"), systemImage: "arrow.left.arrow.right")
+                        }
+                    }
                     Button { model.navigate(.all) } label: {
                         Label(L("Computers"), systemImage: "desktopcomputer")
                     }
@@ -310,8 +318,8 @@ struct MobileSession: View {
                     actionRow(compact: false)
                         .padding(.horizontal, 8).padding(.bottom, 14)
                 }
-                if external {
-                    externalPad
+                if let externalID {
+                    externalPad(externalID)
                     if model.pictureOpen { ScrollView { SessionPicture(model: model).padding(14) } }
                 } else if portrait {
                     ScrollView {
@@ -346,7 +354,7 @@ struct MobileSession: View {
         .background(Mist())
     }
 
-    private var externalPad: some View {
+    private func externalPad(_ displayID: UUID) -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: 25).fill(theme.soft.opacity(0.09))
             VStack(spacing: 10) {
@@ -355,14 +363,32 @@ struct MobileSession: View {
                 Text(model.session.canControl ? L("Slide to move the pointer. Tap to click at the pointer. Use two fingers to scroll.") :
                         L("The host allowed viewing only.")).foregroundStyle(.secondary)
             }.padding().multilineTextAlignment(.center).allowsHitTesting(false)
-            if model.session.canControl { RemoteSurface(model: model, externalTrackpad: true) }
-        }.padding(12).accessibilityIdentifier("session.externalPad")
+            if model.session.canControl { RemoteSurface(model: model, displayID: displayID) }
+        }
+        .overlay(alignment: .bottomTrailing) { ResetZoom(session: model.session) }
+        .padding(12).accessibilityIdentifier("session.externalPad")
     }
 
     private func identity(portrait: Bool) -> some View {
         HStack(spacing: 9) {
             if let target = model.library.computer(model.session.target) {
-                DeviceArt(kind: target.kind, width: 42)
+                if model.library.computers.count > 1 {
+                    Menu {
+                        ComputerSwitcher(model: model, current: target)
+                    } label: {
+                        DeviceArt(kind: target.kind, width: 42)
+                            .frame(width: 44, height: 44)
+                            .overlay(alignment: .bottomTrailing) {
+                                Image(systemName: "chevron.down.circle.fill")
+                                    .symbolRenderingMode(.palette).foregroundStyle(.white, Color.accentColor)
+                            }
+                    }
+                    .accessibilityLabel(L("Switch computer"))
+                    .accessibilityValue(target.displayName)
+                    .accessibilityIdentifier("session.switch")
+                } else {
+                    DeviceArt(kind: target.kind, width: 42)
+                }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(target.displayName).font(.headline).lineLimit(1)
                         .accessibilityIdentifier(portrait ? "session.portrait" : "session.landscape")

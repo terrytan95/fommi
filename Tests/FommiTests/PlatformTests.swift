@@ -251,6 +251,34 @@ import Testing
     #expect(calls == 0)
 }
 
+@MainActor @Test func setupRechecksScreenAndAllowsViewOnlyWithoutGrantingInput() throws {
+    let name = "Fommi.setup." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let model = Workspace(storage: defaults)
+    model.setup = .roles
+    model.advanceSetup { _ in Issue.record("Controller should skip permission checks"); return .unknown }
+    #expect(model.setup == .check && model.host.permissions.isEmpty)
+    model.library.roles.host = true
+    model.setup = .roles
+    let viewOnly: (Capability) -> Access = { $0 == .screen ? .available : .limited }
+    model.advanceSetup(using: viewOnly)
+    #expect(model.setup == .permission(.input))
+    model.advanceSetup(using: viewOnly)
+    #expect(model.setup == .check)
+    model.advanceSetup(using: viewOnly)
+    #expect(model.setup == .ready && model.host.missing == [.input])
+    model.advanceSetup { _ in .unknown }
+    #expect(model.setup == .permission(.screen) && !model.library.finishedSetup)
+    model.setup = .check
+    model.advanceSetup(using: viewOnly)
+    model.advanceSetup(using: viewOnly)
+    #expect(model.setup == nil && model.library.finishedSetup && model.section == .settings)
+    #expect(model.revealSharing)
+    #expect(model.host.permissions[.input] == .limited && !model.host.accepting)
+    #expect(model.service == nil && model.library.computers.isEmpty && model.session.target == nil)
+}
+
 @MainActor @Test func setupResumesAtFirstMissingPermissionAfterRepeatedRelaunches() throws {
     let name = "Fommi.setup." + UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: name))

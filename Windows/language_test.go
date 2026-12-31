@@ -34,7 +34,7 @@ func TestLanguagePreferences(t *testing.T) {
 	if err != nil || len(files) == 0 {
 		t.Fatal("missing Windows sources", err)
 	}
-	for _, file := range files {
+	for _, file := range append(files, "updates.go") {
 		src, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
 		if err != nil {
 			t.Fatal(err)

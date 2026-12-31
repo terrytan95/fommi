@@ -4,6 +4,7 @@ import VisionKit
 
 struct PairingScanner: View {
     let model: Workspace
+    var addManually: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var authorized = false
@@ -14,25 +15,40 @@ struct PairingScanner: View {
         NavigationStack {
             VStack(spacing: 18) {
                 if let issue {
-                    Image(systemName: "qrcode.viewfinder").font(.largeTitle)
-                    Text(issue).multilineTextAlignment(.center)
-                    Button(L("Done")) { dismiss() }.buttonStyle(PrimaryButton())
+                    ScrollView {
+                        VStack(spacing: 18) {
+                            Image(systemName: "qrcode.viewfinder").font(.largeTitle).accessibilityHidden(true)
+                            Text(issue)
+                            if scanned != nil {
+                                Button(L("Scan again")) {
+                                    scanned = nil
+                                    self.issue = nil
+                                }.buttonStyle(PrimaryButton()).accessibilityIdentifier("scan.retry")
+                            } else if AVCaptureDevice.authorizationStatus(for: .video) == .denied,
+                                      let settings = URL(string: UIApplication.openSettingsURLString) {
+                                Button(L("Settings")) { UIApplication.shared.open(settings) }.buttonStyle(PrimaryButton())
+                            }
+                            Button(addManually == nil ? L("Back") : L("Add manually")) {
+                                addManually?()
+                                dismiss()
+                            }.buttonStyle(.glass).controlSize(.large).accessibilityIdentifier("scan.alternative")
+                        }.frame(maxWidth: .infinity)
+                    }.defaultScrollAnchor(.center, for: .alignment)
                 } else if scanned != nil {
                     ProgressView(L("Verifying computer…"))
                 } else if authorized {
-                    Text(L("Scan the code shown by Fommi on your own Mac or Windows PC."))
-                        .multilineTextAlignment(.center)
+                    Text(L("Scan the Fommi QR code on your own Mac or PC. This saves the computer without granting control."))
                     CameraReader { value in
-                        guard scanned == nil else { return }
+                        guard scanned == nil, issue == nil else { return }
                         if let value { scanned = value }
-                        else { issue = L("Camera unavailable. Allow camera access in Settings or add an address manually.") }
+                        else { issue = L("QR scanning is unavailable. Use a pairing code or enter an address.") }
                     }
                     .clipShape(.rect(cornerRadius: 24))
-                    Text(L("Pairing saves the computer. Only trusted devices can reconnect without approval."))
+                    Text(L("On Mac, choose Settings → Pair a mobile device → Show QR code. On Windows, choose Pair mobile."))
                         .font(.callout).foregroundStyle(.secondary)
                 } else { ProgressView() }
             }
-            .padding(22).frame(maxWidth: .infinity, maxHeight: .infinity)
+            .multilineTextAlignment(.center).padding(22).frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Mist())
             .navigationTitle(L("Scan QR code")).navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -42,10 +58,14 @@ struct PairingScanner: View {
             }
         }
         .task {
-            guard !model.demo, DataScannerViewController.isSupported,
+            guard !model.demo, model.session.target == nil else { issue = Problem.busy.message; return }
+            guard !model.storageError else { issue = Problem.secureStore.message; return }
+            guard DataScannerViewController.isSupported,
                   await AVCaptureDevice.requestAccess(for: .video),
                   DataScannerViewController.isAvailable else {
-                issue = L("Camera unavailable. Allow camera access in Settings or add an address manually.")
+                issue = AVCaptureDevice.authorizationStatus(for: .video) == .denied
+                    ? L("Camera unavailable. Allow camera access in Settings or add an address manually.")
+                    : L("QR scanning is unavailable. Use a pairing code or enter an address.")
                 return
             }
             authorized = true

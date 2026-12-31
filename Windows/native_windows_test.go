@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"image"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/rodrigocfd/windigo/co"
 	"github.com/rodrigocfd/windigo/ui"
+	"github.com/rodrigocfd/windigo/win"
 	"github.com/terrytan95/fommi/windows/internal/session"
 	"github.com/terrytan95/fommi/windows/internal/tailnet"
 	"golang.org/x/sys/windows"
@@ -104,6 +106,60 @@ func TestWindowsKeyboardAndCandidates(t *testing.T) {
 		if _, err := endpoints(raw); err == nil {
 			t.Fatal("invalid endpoint", raw)
 		}
+	}
+}
+
+// Use a memory DC only, without opening the screen or injecting input.
+func TestCaptureBitmap(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	dc, err := win.HDC(0).CreateCompatibleDC()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dc.DeleteDC()
+	var d localDesktop
+	defer d.Close()
+	prepare := func(w, h int) win.HBITMAP {
+		t.Helper()
+		if err := d.dib.prepare(dc, w, h); err != nil {
+			t.Fatal(err)
+		}
+		bmp, err := d.dib.handle.GetObject()
+		if err != nil || int(bmp.Width) != w || int(bmp.Height) != h ||
+			bmp.Bits != &d.dib.pixels[0] || len(d.dib.pixels) != w*h*4 {
+			t.Fatalf("invalid %dx%d bitmap: %v", w, h, err)
+		}
+		return d.dib.handle
+	}
+	first := prepare(32, 16)
+	if prepare(32, 16) != first {
+		t.Fatal("recreated a matching DIB")
+	}
+	last := prepare(16, 32)
+	if _, err := first.GetObject(); err == nil {
+		t.Fatal("kept the old DIB on resize")
+	}
+	d.Close()
+	if _, err := last.GetObject(); err == nil || d.dib.handle != 0 || d.dib.pixels != nil {
+		t.Fatal("kept the DIB after close")
+	}
+}
+
+func TestMonochromeCursorMetrics(t *testing.T) {
+	mask, err := win.CreateBitmap(win.SIZE{Cx: 48, Cy: 96}, 1, 1, make([]byte, 96*6))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mask.DeleteObject()
+	icon, err := win.CreateIconIndirect(&win.ICONINFO{HbmMask: mask, XHotspot: 7, YHotspot: 12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer icon.DestroyIcon()
+	hotspot, size := cursorMetrics(icon)
+	if hotspot != image.Pt(7, 12) || size != image.Pt(48, 48) {
+		t.Fatalf("unexpected hotspot %v or cursor size %v", hotspot, size)
 	}
 }
 

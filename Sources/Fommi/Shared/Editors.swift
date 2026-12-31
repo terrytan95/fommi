@@ -159,9 +159,10 @@ struct ComputerEditor: View {
     }
 
     private var identityNote: some View {
-        Label(L("Verify identity when connecting."), systemImage: "checkmark.shield")
+        Label(L("Saving an address does not pair the device. Connecting shares this device’s name with the computer."), systemImage: "checkmark.shield")
             .font(.callout).foregroundStyle(.secondary)
-            .accessibilityHint(L("Saving an address does not pair the device. Connecting shares this device’s name with the computer."))
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityHint(L("Verify identity when connecting."))
     }
 
     private var moreOptions: some View {

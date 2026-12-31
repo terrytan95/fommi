@@ -7,6 +7,9 @@ struct VoicePanel: View {
     @State private var choice: ControlPreferences.Voice?
     @State private var speech = LocalDictation()
     @State private var sentShortcut = false
+    @State private var selection: TextSelection?
+    @State private var confirmMultiline = false
+    @FocusState private var editing: Bool
     @State private var startTask: Task<Void, Never>?
     @Environment(\.scenePhase) private var phase
 
@@ -42,7 +45,8 @@ struct VoicePanel: View {
                                 Text(L("The shortcut runs on the Mac. Its microphone and permissions stay under your control."))
                             }
                         }
-                        if selected == .here || (selected == .skydive && model.controls.skydiveInput == .here) {
+                        if selected == .here || selected == .developer ||
+                            (selected == .skydive && model.controls.skydiveInput == .here) {
                             composer
                         }
                     }
@@ -58,7 +62,9 @@ struct VoicePanel: View {
                 }
             }
         }
+        .onChange(of: selected) { _, _ in selection = nil; confirmMultiline = false }
         .onChange(of: phase) { _, value in
+            if value != .active { confirmMultiline = false }
             if value == .background || value != .active && speech.listening { speech.stop() }
         }
         .onChange(of: model.session.key) { _, _ in speech.stop(); model.panel = nil }
@@ -72,10 +78,23 @@ struct VoicePanel: View {
 
     private var composer: some View {
         @Bindable var draft = speech
-        let input = RemoteInput(kind: .text, text: speech.text)
         return Section {
-            TextField(L("Type here, then send"), text: $draft.text, axis: .vertical)
-                .lineLimit(2...5).autocorrectionDisabled().privacySensitive().disabled(speech.busy)
+            if selected == .developer {
+                TextField(L("Prompt or command"), text: $draft.text, selection: $selection, axis: .vertical)
+                    .lineLimit(3...9).font(.body.monospaced()).textInputAutocapitalization(.never)
+                    .autocorrectionDisabled().privacySensitive().disabled(speech.busy).focused($editing)
+                    .accessibilityIdentifier("developer.draft")
+                HStack {
+                    Button { edit(.newline) } label: { Label(L("New line"), systemImage: "return") }
+                    Spacer()
+                    Button { edit(.codeBlock) } label: {
+                        Label(L("Code block"), systemImage: "chevron.left.forwardslash.chevron.right")
+                    }
+                }.buttonStyle(.borderless).disabled(speech.busy)
+            } else {
+                TextField(L("Type here, then send"), text: $draft.text, axis: .vertical)
+                    .lineLimit(2...5).autocorrectionDisabled().privacySensitive().disabled(speech.busy)
+            }
             if speech.listening {
                 Button(L("Stop dictation"), role: .destructive) { speech.stop() }
             } else {
@@ -83,29 +102,107 @@ struct VoicePanel: View {
                     startTask?.cancel()
                     startTask = Task {
                         guard !Task.isCancelled, usable, model.panel == .voice, phase == .active else { return }
+                        selection = nil
                         model.viewer?.setAudio(false)
                         await speech.start()
                     }
                 }.disabled(speech.busy)
             }
             if let message = speech.issue { Text(message).foregroundStyle(.secondary) }
-            if !input.valid && !speech.text.isEmpty {
-                Text(L("Send up to 512 UTF-8 bytes at a time, without line breaks.")).font(.footnote)
+            if selected == .developer {
+                developerActions
+            } else {
+                let input = RemoteInput(kind: .text, text: speech.text)
+                if !input.valid && !speech.text.isEmpty {
+                    Text(L("Send up to 512 UTF-8 bytes at a time, without line breaks.")).font(.footnote)
+                }
+                sendButtons(input.valid ? [input] : [])
             }
-            HStack {
-                Button(L("Send")) { send(input, enter: false) }
-                Spacer()
-                Button(L("Send and press Return")) { send(input, enter: true) }
-            }.buttonStyle(.borderless)
-                .disabled(!input.valid || speech.busy || (selected == .skydive && !sentShortcut))
         } footer: {
             Text(L("Dictation runs on this device. Check the words and the destination on your computer before sending."))
         }
     }
 
-    private func send(_ input: RemoteInput, enter: Bool) {
-        guard usable, input.valid, !speech.busy else { return }
-        if model.sendControlKeys([input] + (enter ? RemoteInput.chord(40) : [])) { speech.text = "" }
+    private func edit(_ action: DraftEdit) {
+        guard !speech.busy else { return }
+        var range: Range<String.Index>?
+        if case .selection(let selected) = selection?.indices { range = selected }
+        let caret = action.apply(to: &speech.text, selection: range)
+        selection = TextSelection(insertionPoint: caret)
+        editing = true
+    }
+
+    @ViewBuilder private var developerActions: some View {
+        let prompt = DeveloperPrompt(speech.text)
+        if let prompt, prompt.multiline {
+            Button(L("Send with Shift + Return…")) { confirmMultiline = true }
+                .disabled(!canSend)
+                .confirmationDialog(L("Send multiple lines?"), isPresented: $confirmMultiline, titleVisibility: .visible) {
+                    Button(L("Send with Shift + Return")) { send(prompt.events) }
+                    Button(L("Cancel"), role: .cancel) {}
+                } message: {
+                    Text(L("Check the destination first. Some apps and terminals may run commands on each Shift + Return."))
+                }
+        } else {
+            if prompt == nil && !speech.text.isEmpty {
+                Text(L("Enter up to 16 lines and 4 KB of text. Use spaces instead of tabs and omit control characters.")).font(.footnote)
+            }
+            sendButtons(prompt?.events ?? [])
+        }
+        Menu {
+            Section(L("Send shortcut")) {
+                ForEach(TerminalShortcut.allCases, id: \.self) { shortcut in
+                    Button(shortcut.title) {
+                        guard canSend else { return }
+                        model.sendControlKeys(shortcut.events)
+                    }
+                }
+            }
+            Button(L("Press Return on computer")) {
+                guard canSend else { return }
+                model.sendControlKeys(RemoteInput.chord(40))
+            }
+        } label: {
+            Label(L("Terminal shortcuts"), systemImage: "terminal")
+        }
+        .disabled(!canSend)
+        .accessibilityIdentifier("developer.terminal")
+        .accessibilityHint(L("Select a shortcut to send it without sending the draft."))
+    }
+
+    private func sendButtons(_ events: [RemoteInput]) -> some View {
+        HStack {
+            Button(L("Send")) { send(events) }
+            Spacer()
+            Button(L("Send and press Return")) { send(events, enter: true) }
+        }.buttonStyle(.borderless).disabled(!canSend || events.isEmpty)
+    }
+
+    private var canSend: Bool {
+        usable && model.panel == .voice && phase == .active && !speech.busy && (selected != .skydive || sentShortcut)
+    }
+
+    private func send(_ events: [RemoteInput], enter: Bool = false) {
+        guard canSend, !events.isEmpty,
+              model.sendControlKeys(events + (enter ? RemoteInput.chord(40) : [])) else { return }
+        selection = nil
+        speech.text = ""
+    }
+}
+
+private extension TerminalShortcut {
+    var title: String {
+        switch self {
+        case .previous: L("Previous command") + " ↑"
+        case .next: L("Next command") + " ↓"
+        case .complete: L("Tab key")
+        case .escape: L("Escape key")
+        case .start: L("Start of line") + " · Ctrl+A"
+        case .end: L("End of line") + " · Ctrl+E"
+        case .search: L("Search history") + " · Ctrl+R"
+        case .clear: L("Clear screen") + " · Ctrl+L"
+        case .interrupt: L("Interrupt") + " · Ctrl+C"
+        }
     }
 }
 

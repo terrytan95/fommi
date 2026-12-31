@@ -329,6 +329,8 @@ func (a *application) showTailnet() {
 						state += " · " + tr("View only")
 						connect.SetText(tr("Request view"))
 					}
+				} else if errors.Is(probeErr, session.ErrBusy) {
+					state = tr("Computer busy · Try again later")
 				} else if errors.Is(probeErr, session.ErrChanged) {
 					state = problem(session.ErrChanged)
 				}

@@ -41,6 +41,11 @@ final class FileTransfer {
         self.send = send
     }
 
+    isolated deinit {
+        work?.cancel()
+        timer?.cancel()
+    }
+
     func pick(_ url: URL?, selection: UUID) {
         guard self.selection == selection, !busy || phase == .incoming else { return }
         guard let url, allowed() else { finish(.failed, notify: .failed); return }

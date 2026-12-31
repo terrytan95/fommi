@@ -10,18 +10,60 @@ final class ControllerStore {
                                        ? Workspace(demoAt: .now) : Workspace())
     var model: Workspace
     private(set) var inputOwner: UUID?
+    private var activeOwner: UUID?
+
+    struct ExternalSource: Equatable {
+        let owner: UUID
+        let stream: StreamKey
+    }
+
+    var externalSource: ExternalSource? {
+        guard let activeOwner, model.canvas, model.controls.externalDisplay,
+              model.session.phase == .connected, let key = model.session.key else { return nil }
+        return ExternalSource(owner: activeOwner, stream: key)
+    }
+
+    private var presentation: (id: UUID, source: ExternalSource)?
+    var presentedID: UUID? {
+        guard let presentation, presentation.source == externalSource else { return nil }
+        return presentation.id
+    }
+
+    func ownsPicture(_ displayID: UUID?, owner: UUID?, stream: StreamKey?) -> Bool {
+        guard let owner, activeOwner == owner, model.canvas, model.session.phase == .connected,
+              model.session.key == stream else { return false }
+        guard let presentation else { return displayID == nil }
+        return presentation.id == displayID && presentation.source == externalSource
+    }
+
+    func setExternalPicture(_ visible: Bool, id: UUID, source: ExternalSource,
+                            at now: ContinuousClock.Instant = .now) {
+        if visible {
+            guard presentation == nil, externalSource == source,
+                  model.session.media.currentDisplay(at: now) != nil else { return }
+        } else {
+            guard presentation?.id == id else { return }
+        }
+        if model.session.key == source.stream {
+            model.session.blur()
+            model.session.viewportPixels = nil
+        }
+        presentation = visible ? (id, source) : nil
+    }
 
     init(model: Workspace) { self.model = model }
 
     func update(_ id: UUID, phase: ScenePhase, disappearing: Bool = false) {
         if phase == .active, !disappearing, inputOwner == nil { inputOwner = id }
-        if inputOwner == id, phase != .active, let key = model.automaticClipboardSession,
+        guard inputOwner == id else { return }
+        activeOwner = phase == .active && !disappearing ? id : nil
+        if activeOwner == nil { model.session.blur() }
+        if phase != .active, let key = model.automaticClipboardSession,
            model.clipboardMarker?.key == key, model.clipboardMarker?.expires == nil {
             model.clipboardMarker?.expires = ContinuousClock.now + .seconds(60)
         }
         // A scanner can cover an active scene. An inactive scene can close before backgrounding.
-        guard inputOwner == id, phase == .background || (disappearing && phase != .active) else { return }
-        model.session.blur()
+        guard phase == .background || (disappearing && phase != .active) else { return }
         if !model.demo, model.session.target != nil {
             let marker = model.clipboardMarker
             let resume = !disappearing && marker?.expires != nil && model.automaticClipboardSession == marker?.key
@@ -38,7 +80,7 @@ final class ControllerStore {
 struct ControlPreferences: Codable, Equatable, Sendable {
     enum Touch: String, Codable { case direct, trackpad }
     enum Pinch: String, Codable { case picture, application }
-    enum Voice: String, CaseIterable, Codable { case ask, here, mac, skydive }
+    enum Voice: String, CaseIterable, Codable { case ask, here, mac, skydive, developer }
     enum Skydive: String, Codable { case mac, here }
     enum Shortcut: String, CaseIterable, Codable {
         case unset, controlSpace, optionSpace, commandShiftSpace, doubleControl, doubleRightCommand

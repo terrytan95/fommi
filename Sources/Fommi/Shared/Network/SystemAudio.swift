@@ -55,7 +55,9 @@ final class SystemAudioPlayer {
             #endif
             self.engine = engine
             let source = AVAudioSourceNode(format: format) { @Sendable [buffer] _, _, frames, list in
-                guard let data = list.pointee.mBuffers.mData else { return noErr }
+                guard list.pointee.mNumberBuffers == 1,
+                      Int(list.pointee.mBuffers.mDataByteSize) >= Int(frames) * MemoryLayout<Float>.stride,
+                      let data = list.pointee.mBuffers.mData else { return kAudio_ParamError }
                 let output = UnsafeMutableBufferPointer(start: data.assumingMemoryBound(to: Float.self), count: Int(frames))
                 output.initialize(repeating: 0)
                 // The render thread never waits on a network write.
@@ -64,7 +66,7 @@ final class SystemAudioPlayer {
             }
             engine.attach(source)
             engine.connect(source, to: engine.mainMixerNode, format: format)
-            try engine.start()
+            do { try engine.start() } catch { stop(); throw error }
         }
         guard engine?.isRunning == true else { throw Problem.rendering }
         buffer.withLock { $0.append(bytes) }

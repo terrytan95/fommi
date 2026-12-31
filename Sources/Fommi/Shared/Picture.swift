@@ -182,7 +182,7 @@ struct MobilePictureTarget {
             return result
         }
         // Even-pixel rounding can put the same desktop on alternate sides of an aspect boundary.
-        let stableAspect = abs(aspect - previous.aspect) < 0.01 ? previous.aspect : aspect
+        let stableAspect = previous.aspect > 0 && abs(aspect - previous.aspect) < 0.01 ? previous.aspect : aspect
         let sizes = Self.sizes[stableAspect >= 1.7 ? 0 : stableAspect >= 1.5 ? 1 : 2]
         let longEdge = max(viewport.width, viewport.height)
         // The viewport already includes zoom. Leave room for small glyphs on both axes.

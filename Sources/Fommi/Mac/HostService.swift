@@ -4,6 +4,7 @@ import Network
 @MainActor
 protocol HostDesktop: AnyObject {
     var screenAllowed: Bool { get }
+    var supportsTrust: Bool { get }
     var inputAllowed: Bool { get }
     var choices: PictureCapabilities { get }
     func tune(_ percent: Int?, quality: StreamQuality?)
@@ -39,7 +40,9 @@ extension Workspace {
             hostIssue = .capture
             return
         }
-        if service == nil { service = HostService(model: self, desktop: MacDesktop()) }
+        refreshDisplays()
+        guard let sharedDisplay, sharedDisplay.isCurrent else { return }
+        if service == nil { service = HostService(model: self, desktop: MacDesktop(display: sharedDisplay)) }
         service?.start()
     }
 
@@ -48,9 +51,12 @@ extension Workspace {
         guard !demo else { return false }
         do {
             trustedDevices = try trustStore.readTrust()
+            if trustReadFailed && hostIssue == .secureStore { hostIssue = nil }
+            trustReadFailed = false
             return true
         } catch {
             trustedDevices = []
+            trustReadFailed = true
             hostIssue = .secureStore
             return false
         }
@@ -60,19 +66,10 @@ extension Workspace {
         trustedDevices.first { $0.host == host && $0.controller == controller }
     }
 
-    fileprivate func setTrust(_ device: TrustedDevice?, allowed: Bool) -> Bool {
+    fileprivate func grantTrust(_ device: TrustedDevice) -> Bool {
         guard refreshTrust() else { return false }
-        var next = trustedDevices.filter { device?.matches($0) != true }
-        if allowed {
-            guard let device else { return false }
-            next.removeAll { $0.controller == device.controller }
-            next.append(device)
-        } else {
-            for saved in trustedDevices where device == nil || device?.matches(saved) == true {
-                service?.disconnectTrusted(saved.controller)
-            }
-            if device == nil { next.removeAll() }
-        }
+        var next = trustedDevices.filter { $0.controller != device.controller }
+        next.append(device)
         return saveTrust(next)
     }
 
@@ -90,6 +87,7 @@ extension Workspace {
         do {
             try trustStore.writeTrust(next)
             trustedDevices = next
+            if hostIssue == .secureStore { hostIssue = nil }
             return true
         } catch {
             hostIssue = .secureStore
@@ -97,10 +95,31 @@ extension Workspace {
         }
     }
 
-    func revokeTrust(_ device: TrustedDevice?) {
-        guard !demo else { return }
+    @discardableResult
+    func revokeTrust(_ device: TrustedDevice?) -> Bool {
+        guard !demo else { return false }
         service?.cancelPendingTrust(device)
-        if !setTrust(device, allowed: false) { service?.shutdown() }
+        if let device { service?.disconnectTrusted(device) }
+        guard refreshTrust() else {
+            if device == nil { service?.shutdown() }
+            else { service?.stopListening() }
+            return false
+        }
+        let remaining: [TrustedDevice]
+        if let device {
+            remaining = trustedDevices.filter { !device.matches($0) }
+        } else {
+            for saved in trustedDevices { service?.disconnectTrusted(saved) }
+            remaining = []
+        }
+        // The affected session is already closed. Block new admissions if the grant is still on disk.
+        guard saveTrust(remaining) else { service?.stopListening(); return false }
+        return true
+    }
+
+    func guest(for device: TrustedDevice) -> Host.Guest? {
+        guard let guest = host.guests.first, service?.currentController?.matches(device) == true else { return nil }
+        return guest
     }
 
     func stopGuest(_ id: UUID) {
@@ -127,12 +146,12 @@ final class HostService {
     private var candidates: [ObjectIdentifier: Link] = [:]
     private var forwarding: Link?
     private var receiving: Link?
-    private var relayPeer: Fingerprint?
+    private var relayPeer: TrustedDevice?
     private var pendingDestination: Link?
     private let relayTestPort: UInt16?
     private var stream: Link?
     private var guest: Host.Guest?
-    private var currentController: Fingerprint?
+    fileprivate private(set) var currentController: TrustedDevice?
     private var pendingTrust: TrustedDevice?
     private var work: Task<Void, Never>?
     private var capture: Task<Void, Never>?
@@ -282,7 +301,8 @@ final class HostService {
                 let byCode = first.type == .codeStart
                 if byCode {
                     do {
-                        guard canShowCode, let lease = model.controlCode?.reserve(at: .now) else { throw Problem.invalidCode }
+                        guard canShowCode, first.trust != true || desktop.supportsTrust,
+                              let lease = model.controlCode?.reserve(at: .now) else { throw Problem.invalidCode }
                         defer {
                             model.controlCode?.release(lease)
                             refreshCode(at: .now)
@@ -325,7 +345,7 @@ final class HostService {
         guard forwarding == nil, receiving == nil, model.controlCode == nil,
               !model.storageError, !model.demo, let requested = request.ticket,
               requested != peer.bytes, requested != local.bytes,
-              model.refreshTrust(), model.trusted(host: local, controller: peer) != nil
+              model.refreshTrust(), let relayGrant = model.trusted(host: local, controller: peer)
         else { throw Problem.refused }
         let id = ObjectIdentifier(channel)
         let delivery = request.type == .relayDeliver
@@ -338,7 +358,7 @@ final class HostService {
             else { throw Problem.refused }
             forwarding = channel
         }
-        relayPeer = peer
+        relayPeer = relayGrant
         channel.onClose = { [weak self] _ in
             guard let self else { return }
             candidates[id] = nil
@@ -419,7 +439,7 @@ final class HostService {
     private func beginRequest(_ channel: Link, local: Fingerprint, peer: Fingerprint, model: Workspace,
                               byCode: Bool, trust: Bool, deviceName: String?, commitment: Data?) {
         stream = channel
-        currentController = peer
+        currentController = TrustedDevice(host: local, controller: peer)
         channel.onClose = { [weak self, weak channel] _ in
             guard let self, self.stream === channel else { return }
             self.end(nil)
@@ -428,7 +448,7 @@ final class HostService {
             guard let self else { return }
             do {
                 guard stream === channel, model.host.accepting else { return }
-                let returning = !byCode && trust && !model.storageError && desktop.inputAllowed &&
+                let returning = !byCode && trust && desktop.supportsTrust && !model.storageError && desktop.inputAllowed &&
                     model.refreshTrust() && model.trusted(host: local, controller: peer) != nil
                 let immediate = returning || (byCode && !trust)
                 var offer = Packet.offer(desktop.choices)
@@ -578,13 +598,13 @@ final class HostService {
         guard let model, let request = model.incoming, request.id == id,
               let stream, stream.closed == nil else { return }
         if request.requestingTrust || trust {
-            guard trust, allowControl == true, model.windowPresented, model.panel == .incoming,
+            guard trust, desktop.supportsTrust, allowControl == true, model.windowPresented, model.panel == .incoming,
                   model.host.accepting, model.library.roles.host, !model.storageError,
                   desktop.screenAllowed, desktop.inputAllowed, request.requestingTrust || request.requestNumber != nil
             else { end(.denied); return }
             let pair = TrustedDevice(host: request.host, controller: request.controller, name: request.deviceName)
             if request.requestingTrust {
-                guard model.setTrust(pair, allowed: true) else { end(.denied); return }
+                guard model.grantTrust(pair) else { end(.denied); return }
             } else {
                 // An attended controller can still decline the number check after the host agrees.
                 pendingTrust = pair
@@ -597,9 +617,9 @@ final class HostService {
         if let pendingTrust, device == nil || device?.matches(pendingTrust) == true { end(.denied) }
     }
 
-    func disconnectTrusted(_ peer: Fingerprint) {
-        if relayPeer == peer { stopRelay() }
-        guard peer == currentController else { return }
+    func disconnectTrusted(_ device: TrustedDevice) {
+        if relayPeer?.matches(device) == true { stopRelay() }
+        guard currentController?.matches(device) == true else { return }
         end(.end)
     }
 
@@ -730,7 +750,7 @@ final class HostService {
                 guard stream === channel, validScope(), !Task.isCancelled else { throw Problem.capture }
                 if let pendingTrust {
                     guard let model, model.host.accepting, !model.storageError, channel.closed == nil,
-                          model.setTrust(pendingTrust, allowed: true) else { end(.denied); return }
+                          model.grantTrust(pendingTrust) else { end(.denied); return }
                     self.pendingTrust = nil
                 }
                 capture = nil

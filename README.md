@@ -57,14 +57,16 @@ If Fommi is already running, end live sessions and stop listening first. Choose 
 
 ## Connect
 
-The **host** shares its main display. The **controller** is the device you use to view or control it. Keep the host unlocked, with Fommi open and reachable on your private network.
+The **host** shares one display. The **controller** is the device you use to view or control it. Keep the host unlocked, with Fommi open and reachable on your private network.
 
-1. **Enable sharing on the host.** On Mac, select the host role in Settings, check screen access and turn on **Allow new connections**. On Windows, choose **Allow requests**. Enable input only if you want to grant control.
+1. **Enable sharing on the host.** On Mac, select the host role in Settings, check screen access and choose **Display to share** if you have multiple displays. Turn on **Allow new connections**. On Windows, choose **Allow requests**. Enable input only if you want to grant control.
 2. **Add the computer.** On the controller, choose **Add computer**. Enter a host name or IP address without a URL scheme or port. Use **More options** for a nickname, device type or additional addresses, up to eight total. Saving an address grants no access.
 3. **Request a session.** Choose **Connect**. On Apple devices running 0.0.36 or later, confirm the same request number on both devices over a trusted channel. Older peers and Windows still require checking both fingerprint rows. Decline any mismatch.
-4. **Choose access on the host.** For a numbered request on Mac 0.0.39 or later, choose **Trust and allow control** to let this controller reconnect automatically while sharing is on. **Control once** and **View only** last for one session. For a previously saved computer without a host grant, confirm once to establish trust.
+4. **Choose access on the host.** For a numbered request on the main display of a Mac running 0.0.39 or later, choose **Trust and allow control** to let this controller reconnect automatically while sharing is on. **Control once** and **View only** last for one session. For a previously saved computer without a host grant, confirm once to establish trust.
 
-**To end a session**, choose **Disconnect** on the controller. On the host, choose **Stop control** or **Stop guest**. Closing the Mac window or disabling new requests leaves active sessions running. Quitting Fommi ends them.
+On a secondary Mac display, approve each request or use a code with **This session only**. To switch displays, turn off new connections and stop the guest. A display configuration change stops sharing and clears the selection.
+
+**To end a session**, choose **Disconnect** on the controller. On the host, choose **End session**. This stops viewing and control immediately and keeps any saved trust. Closing the Mac window or disabling new requests leaves active sessions running. Quitting Fommi ends them.
 
 <details>
 <summary><strong>Use a six-digit code or grant long-term trust</strong></summary>
@@ -77,7 +79,7 @@ The **host** shares its main display. The **controller** is the device you use t
 
 For repeat access, choose **Long-term trust** below the digits before connecting. Both devices need 0.0.15 or later. With 0.0.16 or later on both devices, the host sees the requesting device’s name. Names can repeat. Approve only a request you initiated. If either device runs 0.0.15, compare the fingerprints on both screens. Declining ends the request.
 
-A trusted controller can reconnect without asking while the host is unlocked, Fommi is running, sharing is on and screen and input permissions are available. To [revoke access](docs/ARCHITECTURE.md#long-term-trust), open **Settings → Trusted devices** on Mac or **Trusted devices** on Windows. Revoke one controller or all of them. Deleting the saved computer on the controller leaves the host’s grant in place.
+On Windows or when sharing the main display on Mac, a trusted controller can reconnect without asking while the host is unlocked, Fommi is running, sharing is on and screen and input permissions are available. To [revoke access](docs/ARCHITECTURE.md#long-term-trust), open **Settings → Trusted devices** on Mac or **Trusted devices** on Windows. Revoke one controller or all of them. Deleting the saved computer on the controller leaves the host’s grant in place.
 
 </details>
 
@@ -129,6 +131,8 @@ A missing response can mean Fommi is closed, outdated, busy or unable to share. 
 - **Input** starts when you click or tap inside the picture after approval. Press Esc on Mac or Windows to release focus. Use **Keyboard** or **Send text** for committed text, including Chinese.
 - **Clipboard** is optional. Enable **Receive clipboard text** on the host Mac, then reconnect. In the session keyboard, use **Paste** to send plain text up to 4 KB, then ⌘ V to paste it. On iPhone and iPad, **Send new copies to Mac** also forwards new text while Fommi is in front during control.
 - To copy the other way, enable **Allow clipboard reads for the next session** on the Mac before connecting. During control, choose **Copy from Mac clipboard** in the session keyboard to replace this device’s clipboard with up to 4 KB of plain text. The Mac can revoke access at any time. All clipboard options start off. Avoid copying passwords and codes while sharing.
+- **Play system audio** in Picture requests approval on the Mac for this session. This can include notification sounds. The microphone stays off.
+- **File transfer** on Apple devices requires a control session. Send one file up to 8 MiB. The recipient chooses the folder before transmission. Existing files stay untouched.
 - **Appearance** on Apple devices supports Follow System, Light and Dark. Choose Mint or nine muted palettes in **Settings → Color theme**. The Mac Dock icon follows Fommi. On iPhone and iPad, choose **Settings → App icon** for nine alternatives or restore Default. Windows follows system appearance.
 - **Language** supports English, 简体中文 and 繁體中文 or the system language. Look in Settings on Apple devices or beside the Windows pairing button. The OS controls permission prompt language.
 - **Startup** is optional. Choose **Open Fommi at login** on Mac or **Open at sign-in** on Windows. Unlock the computer through the OS before requesting access.

@@ -98,7 +98,7 @@ extension Workspace {
                     Task { @MainActor in channel.close(.cancelled) }
                 }
             } catch let problem as Problem where !sent && problem.permitsRelayFallback {
-                failure = problem
+                if problem != .unreachable { failure = problem }
                 continue
             }
             try Task.checkCancellation()

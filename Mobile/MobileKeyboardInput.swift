@@ -27,6 +27,7 @@ struct MobileKeyboardInput: View {
                     Button {
                         guard let field = editor.field else { return }
                         if key.0 == 42 && !field.draft.isEmpty {
+                            if !field.isFirstResponder { field.becomeFirstResponder() }
                             field.deleteBackward()
                         } else {
                             field.send(RemoteInput.chord(key.0))

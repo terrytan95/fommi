@@ -4,12 +4,14 @@ import UIKit
 
 extension EnvironmentValues {
     @Entry var fullScreenPicture = false
+    @Entry var controllerID: UUID?
 }
 
 struct RemoteSurface: UIViewRepresentable {
     @Environment(\.fullScreenPicture) private var fullScreenPicture
+    @Environment(\.controllerID) private var controllerID
     let model: Workspace
-    var externalTrackpad = false
+    var displayID: UUID?
     var coverage = CGSize(width: 1, height: 1)
 
     func makeUIView(context: Context) -> TouchSurface {
@@ -21,7 +23,7 @@ struct RemoteSurface: UIViewRepresentable {
 
     func updateUIView(_ view: TouchSurface, context: Context) {
         view.localPinch = fullScreenPicture
-        view.bind(model, external: externalTrackpad, coverage: coverage)
+        view.bind(model, owner: controllerID, displayID: displayID, coverage: coverage)
     }
 
     static func dismantleUIView(_ view: TouchSurface, coordinator: ()) { view.cancelInput() }
@@ -29,8 +31,9 @@ struct RemoteSurface: UIViewRepresentable {
 
 final class TouchSurface: UIView, UIGestureRecognizerDelegate {
     private weak var model: Workspace?
+    private var owner: UUID?
     var localPinch = false
-    private var external = false
+    private var displayID: UUID?
     private var coverage = CGSize(width: 1, height: 1)
     private var stream: StreamKey?
     private var touchesByID: [Int: CGPoint] = [:]
@@ -42,14 +45,31 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
     private var lastSize = CGSize.zero
     override var canBecomeFirstResponder: Bool { true }
 
-    func bind(_ model: Workspace, external: Bool, coverage: CGSize) {
-        let focused = model.session.focused
-        if (acquiredFocus && !focused) || self.model !== model || self.external != external || stream != model.session.key ||
+    override func willMove(toWindow newWindow: UIWindow?) {
+        super.willMove(toWindow: newWindow)
+        let center = NotificationCenter.default
+        if let window {
+            center.removeObserver(self, name: UIWindow.didResignKeyNotification, object: window)
+            cancelInput()
+        }
+        if let newWindow {
+            center.addObserver(self, selector: #selector(lostKeyWindow(_:)),
+                               name: UIWindow.didResignKeyNotification, object: newWindow)
+        }
+    }
+
+    @objc private func lostKeyWindow(_ notification: Notification) { cancelInput() }
+
+    func bind(_ model: Workspace, owner: UUID?, displayID: UUID?, coverage: CGSize) {
+        let focused = model.session.focusOwner == ObjectIdentifier(self)
+        if (acquiredFocus && !focused) || self.owner != owner || self.model !== model ||
+            self.displayID != displayID || stream != model.session.key ||
             self.coverage != coverage || model.panel != nil || model.session.phase != .connected {
             cancelInput()
         }
         self.model = model
-        self.external = external
+        self.owner = owner
+        self.displayID = displayID
         self.coverage = coverage
         stream = model.session.key
     }
@@ -79,18 +99,24 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
     }
 
     private var active: Workspace? {
-        guard window?.windowScene?.activationState == .foregroundActive,
-              let model, model.panel == nil, model.canvas, model.session.key == stream,
-              model.session.phase == .connected, model.session.media.currentDisplay(at: .now) != nil else { return nil }
+        let store = ControllerStore.shared
+        guard let window, window.isKeyWindow, window.windowScene?.activationState == .foregroundActive,
+              let model, store.model === model, model.panel == nil,
+              store.ownsPicture(displayID, owner: owner, stream: stream),
+              model.session.media.currentDisplay(at: .now) != nil else { return nil }
         return model
+    }
+
+    private var ownsFocus: Bool {
+        isFirstResponder && model?.session.focusOwner == ObjectIdentifier(self)
     }
 
     private func focus() {
         guard let model = active, model.session.canControl else { return }
-        if acquiredFocus && !model.session.focused { cancelInput() }
+        if acquiredFocus && !ownsFocus { cancelInput() }
         guard isFirstResponder || becomeFirstResponder() else { return }
-        model.session.focus()
-        acquiredFocus = model.session.focused
+        model.session.focus(owner: ObjectIdentifier(self))
+        acquiredFocus = ownsFocus
     }
 
     func cancelInput() {
@@ -101,11 +127,11 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
         physicalPinch = nil
         touchesByID.removeAll()
         mousePress = nil
-        if let model, stream == model.session.key, model.session.focused { model.session.blur() }
+        if let model, stream == model.session.key { model.session.blur(ifOwnedBy: ObjectIdentifier(self)) }
     }
 
     private func start(_ point: CGPoint, id: Int, model: Workspace) -> TouchInteraction {
-        let mode = model.controls.touchMode(pointerConnected: !GCMouse.mice().isEmpty, external: external)
+        let mode = model.controls.touchMode(pointerConnected: !GCMouse.mice().isEmpty, external: displayID != nil)
         var controls = model.controls
         if localPinch || !model.session.canControl { controls.pinch = .picture }
         return TouchInteraction(first: .init(id: id, position: point), size: bounds.size, controls: controls,
@@ -114,9 +140,9 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
     }
 
     private func apply(_ events: [RemoteInput], state: TouchInteraction) {
-        guard let model = active else { cancelInput(); return }
+        guard let model = active, !model.session.canControl || ownsFocus else { cancelInput(); return }
         if state.picture != model.session.transform { model.session.transform = state.picture }
-        guard model.session.canControl, model.session.focused else { return }
+        guard model.session.canControl else { return }
         model.session.pointer = state.pointer
         if !model.session.held.isEmpty && events.contains(where: { $0.kind == .keyDown }) { return }
         for event in events {
@@ -142,10 +168,11 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let model = active, physicalPinch == nil else { return }
         focus()
+        guard !model.session.canControl || ownsFocus else { return }
         for touch in touches {
             let point = touch.location(in: self)
             if touch.type == .indirectPointer {
-                guard gesture == nil, mousePress == nil, model.session.focused,
+                guard gesture == nil, mousePress == nil, ownsFocus,
                       let mask = event?.buttonMask, mask == .primary || mask == .secondary else { continue }
                 let button = mask == .secondary ? 1 : 0
                 mousePress = (ObjectIdentifier(touch), button)
@@ -202,7 +229,7 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { cancelInput() }
 
     private func mouse(_ kind: RemoteInput.Kind, at point: CGPoint, button: Int? = nil) {
-        guard let model = active, model.session.canControl, model.session.focused,
+        guard let model = active, model.session.canControl, ownsFocus,
               let unit = Viewport.normalized(point, in: bounds, dragging: mousePress != nil && kind != .down)
         else { cancelInput(); return }
         let mapped = model.session.transform.fitting(coverage).imagePoint(unit)
@@ -216,18 +243,18 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
               let model = active, model.session.canControl else { return }
         let point = recognizer.location(in: self)
         guard bounds.contains(point) else { return }
-        if !model.session.focused || !isFirstResponder { focus() }
-        if model.session.focused { mouse(.move, at: point) }
+        if !ownsFocus { focus() }
+        if ownsFocus { mouse(.move, at: point) }
     }
 
     @objc private func wheel(_ recognizer: UIPanGestureRecognizer) {
         let delta = recognizer.translation(in: self).y
         var remainder = CGPoint.zero
         defer { recognizer.setTranslation(remainder, in: self) }
-        guard let model = active, gesture == nil, physicalPinch == nil, delta.isFinite,
+        guard let model = active, gesture == nil, physicalPinch == nil, mousePress == nil, delta.isFinite,
               recognizer.state == .began || recognizer.state == .changed || recognizer.state == .ended else { return }
         if recognizer.state == .began { focus() }
-        guard model.session.canControl, model.session.focused else { return }
+        guard model.session.canControl, ownsFocus else { return }
         // UIKit already applies the hardware device's scrolling direction.
         let rounded = delta.rounded(.toNearestOrEven)
         remainder.y = delta - rounded
@@ -252,7 +279,7 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
     }
 
     private func keys(_ presses: Set<UIPress>, down: Bool) -> Bool {
-        guard let model = active, model.session.focused else {
+        guard let model = active, ownsFocus else {
             if acquiredFocus { cancelInput() }
             return false
         }

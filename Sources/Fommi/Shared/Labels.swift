@@ -93,7 +93,7 @@ extension Problem {
         case .duplicatePeer: L("This host is already paired. Add the address to its existing record.")
         case .refused: L("The host declined or stopped sharing.")
         case .incompatible: L("Incompatible session data. Check the Fommi version on both devices.")
-        case .capture: L("The host could not share its main display. Check display and screen permissions.")
+        case .capture: L("The host could not share the selected display. Check display and screen permissions.")
         case .timeout: L("The request expired. Keep both apps open and confirm on both devices.")
         case .busy: L("The host is handling another request. Try again later.")
         case .localNetwork: L("Local network access is blocked. Check Privacy & Security on this device.")

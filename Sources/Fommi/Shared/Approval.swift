@@ -17,13 +17,22 @@ struct PairingCard: View {
         if let request {
             let name = request.approvalName
             let canApprove = name != nil || matchedID == request.id
-            let offerTrust = incoming && request.requestNumber != nil
+            #if os(macOS)
+            let offerTrust = incoming && request.requestNumber != nil && model.sharedDisplay?.isMain == true
+            #else
+            let offerTrust = false
+            #endif
             VStack(alignment: .leading, spacing: 15) {
                 HStack(spacing: 12) {
                     Mascot(size: 42)
-                    Text(request.requestingTrust ? L("Trust this device?") : incoming ? L("Share the main display?") : L("Confirm connection"))
+                    Text(request.requestingTrust ? L("Trust this device?") : incoming ? L("Share this display?") : L("Confirm connection"))
                         .font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 }
+                #if os(macOS)
+                if incoming, let display = model.sharedDisplay {
+                    Label(display.title, systemImage: "display").lineLimit(2)
+                }
+                #endif
                 if let name {
                     HStack(spacing: 12) {
                         Image(systemName: "laptopcomputer.and.iphone")
@@ -66,7 +75,7 @@ struct PairingCard: View {
                     if incoming {
                         Text(offerTrust
                              ? L("Control includes the main display, keyboard, pointer, text field focus and window sizing. Trusted devices can reconnect while sharing is on. Revoke access in Trusted devices.")
-                             : L("For this session only. Viewing shares the main display. Control also allows typing, pointer input, text field focus detection and fitting windows."))
+                             : L("For this session only. Viewing shares the selected display. Control also allows typing, pointer input, text field focus detection and fitting windows."))
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     } else if let address = model.endpoint {
                         Label(address, systemImage: "network").font(.callout).lineLimit(2)

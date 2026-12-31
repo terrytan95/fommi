@@ -12,6 +12,10 @@ Both Apple targets use the same display version. Windows embeds matching product
 
 ## Updates and rollback
 
+On Mac, open **Settings → Tools → Updates and compatibility**. On Windows, choose **Updates** while idle. **Version on GitHub** opens the private repository in your browser. Paste the line from `Version.xcconfig` or enter another device’s version. Fommi compares the numbers locally. A newer version on main does not establish that a package exists or that a peer is compatible.
+
+For an update, obtain an approved build for your platform from the project owner. Stop sharing, end outgoing sessions and quit before switching builds. Reopen Fommi, check the installed version and review permissions before reconnecting.
+
 There is no automatic updater, installer, service, firewall change or database conversion. Apple library v1 writes Auto for unsupported legacy sizes and rates, plus optional precise preference fields. Re-saving in an older version can remove nicknames and extended selections. Recheck preferences after downgrading. Never overwrite unreadable records. Preserve system credentials. A downgrade may remove the ability to connect even when preferences remain readable.
 
 Stop new requests, end guests and outgoing sessions, then quit. Run the approved previous artifact from a separate stable location. Recheck OS permissions and pairing prompts. On Windows keep the protected data file under the same user account. This is the first Windows build, so the fallback is to stop it. Do not remove private data, certificates or application permissions as part of a binary rollback.

@@ -122,6 +122,7 @@ final class Session {
     private(set) var previewVisible = false
     private(set) var held = Set<Int>()
     private(set) var focused = false
+    private(set) var focusOwner: ObjectIdentifier?
     var transform = PictureTransform()
     private(set) var receivedSize: CGSize?
     private(set) var receivedVideo: Packet.Video?
@@ -330,8 +331,14 @@ final class Session {
         if visible { blur() }
     }
 
-    func focus() {
-        focused = phase == .connected && canControl && !previewVisible && media.currentDisplay(at: .now) != nil
+    func focus(owner: ObjectIdentifier? = nil) {
+        guard phase == .connected, canControl, !previewVisible, media.currentDisplay(at: .now) != nil else {
+            blur()
+            return
+        }
+        if focused && focusOwner != owner { blur() }
+        focusOwner = owner
+        focused = true
     }
 
     func press(_ code: Int) {
@@ -340,9 +347,11 @@ final class Session {
     }
 
     func release(_ code: Int) { held.remove(code) }
-    func blur() {
+    func blur(ifOwnedBy owner: ObjectIdentifier? = nil) {
+        if let owner, owner != focusOwner { return }
         if clipboardRead.id != nil { clipboardRead = .idle }
         if focused || !held.isEmpty { onBlur?() }
+        focusOwner = nil
         focused = false
         held.removeAll()
     }

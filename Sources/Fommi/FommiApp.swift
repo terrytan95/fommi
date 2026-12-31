@@ -114,6 +114,7 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
     }
 
     private func mount() {
+        model.refreshDisplays()
         updateLanguage()
         let view = NSHostingView(rootView: MacRoot(model: model, app: self).modifier(FommiColors(model: model)))
         view.sizingOptions = []
@@ -279,6 +280,9 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
     }
     func applicationDidResignActive(_ notification: Notification) { model?.session.blur() }
     func applicationDidBecomeActive(_ notification: Notification) { model?.recheck() }
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        model?.refreshDisplays()
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {

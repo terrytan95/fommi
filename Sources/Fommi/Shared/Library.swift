@@ -156,6 +156,13 @@ struct Library: Codable, Equatable {
         computers.filter { $0.lastUsed != nil }.sorted { ($0.lastUsed ?? .distantPast) > ($1.lastUsed ?? .distantPast) }
     }
 
+    func switchChoices(excluding current: UUID) -> (favorites: [Computer], recent: [Computer], others: [Computer]) {
+        let excluded = Set(favorites).union([current])
+        return (pinned.filter { $0.id != current },
+                recent.filter { !excluded.contains($0.id) },
+                computers.filter { $0.lastUsed == nil && !excluded.contains($0.id) })
+    }
+
     func quickList(showing pending: UUID?) -> [Computer] {
         var items = Array((pinned + recent.filter { !favorites.contains($0.id) }).prefix(5))
         if let target = computer(pending), !items.contains(where: { $0.id == pending }) {

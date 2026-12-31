@@ -43,6 +43,9 @@ func Availability(ctx context.Context, addresses []netip.Addr, port string, expe
 		return zero, false, "", err
 	}
 	response, err := read(conn)
+	if err == nil && response.Type == "busy" {
+		return zero, false, "", ErrBusy
+	}
 	if err != nil || response.Type != "availabilityReply" || response.Control == nil {
 		return zero, false, "", ErrProtocol
 	}

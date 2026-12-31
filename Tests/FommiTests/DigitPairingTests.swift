@@ -121,6 +121,11 @@ import Testing
     #expect(denied.type == .denied && desktop.approvals == 0 && host.controlCode?.attempts == 0)
 
     let good = try #require(host.controlCode?.digits)
+    desktop.supportsTrust = false
+    await #expect(throws: Problem.invalidCode) {
+        try await client.joinWithCode(good, address: "127.0.0.1", trust: true, port: port)
+    }
+    #expect(host.incoming == nil && desktop.approvals == 0 && host.controlCode?.attempts == 0)
     let wrong = good == "000000" ? "000001" : "000000"
     await #expect(throws: Problem.invalidCode) {
         try await client.joinWithCode(wrong, address: "127.0.0.1", port: port)
@@ -167,8 +172,12 @@ import Testing
 
 @MainActor final class TestTrust: HostTrustStore {
     var devices: [TrustedDevice] = []
+    var failReads = false
     var failWrites = false
-    func readTrust() throws -> [TrustedDevice] { devices }
+    func readTrust() throws -> [TrustedDevice] {
+        if failReads { throw Problem.secureStore }
+        return devices
+    }
     func writeTrust(_ devices: [TrustedDevice]) throws {
         if failWrites { throw Problem.secureStore }
         self.devices = devices
@@ -264,6 +273,13 @@ import Testing
     restarted.reply(try #require(host.incoming?.id), allowControl: nil)
     try await waitFor { client.session.target == nil }
     store.devices = [saved]
+    store.failReads = true
+    host.revokeTrust(nil)
+    #expect(host.trustReadFailed && host.trustedDevices.isEmpty && store.devices == [saved])
+    #expect(host.hostIssue == .secureStore && !host.host.accepting)
+    store.failReads = false
+    #expect(host.refreshTrust() && !host.trustReadFailed && host.hostIssue == nil)
+    #expect(host.trustedDevices == [saved])
     store.failWrites = true
     host.revokeTrust(saved)
     #expect(host.hostIssue == .secureStore && !host.host.accepting && store.devices == [saved])

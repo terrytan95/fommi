@@ -18,17 +18,23 @@ struct ControllerRoot: View {
         ZStack {
             if store.inputOwner == id {
                 PrimaryController(store: store).modifier(FommiColors(model: store.model))
+                    .environment(\.controllerID, id)
             } else if store.inputOwner != nil {
                 ContentUnavailableView(L("Fommi is open in another window"), systemImage: "macwindow.on.rectangle")
             } else { ProgressView() }
         }
         .onChange(of: phase, initial: true) { _, state in
             store.update(id, phase: state)
+            ExternalDisplay.shared.refresh()
         }
         .onChange(of: store.inputOwner) { _, owner in
             if owner == nil { store.update(id, phase: phase) }
         }
-        .onDisappear { store.update(id, phase: phase, disappearing: true) }
+        .onChange(of: store.externalSource) { _, _ in ExternalDisplay.shared.refresh() }
+        .onDisappear {
+            store.update(id, phase: phase, disappearing: true)
+            ExternalDisplay.shared.refresh()
+        }
     }
 }
 
@@ -36,9 +42,6 @@ private struct PrimaryController: View {
     @Environment(\.fommiTheme) private var theme
     let store: ControllerStore
     private var model: Workspace { store.model }
-    private var showExternal: Bool {
-        phase == .active && model.canvas && model.controls.externalDisplay && model.session.phase == .connected
-    }
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.scenePhase) private var phase
     @State private var confirmExit = false
@@ -48,8 +51,6 @@ private struct PrimaryController: View {
         Group {
             if model.canvas {
                 MobileSession(model: model)
-            } else if model.setup != nil {
-                Welcome(model: model, demo: toggleDemo).background(Mist())
             } else if sizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad {
                 split
             } else {
@@ -79,14 +80,7 @@ private struct PrimaryController: View {
                 }
             }
         }
-        .alert(L("Switch computer?"), isPresented: Binding(get: { model.switchTarget != nil },
-                                                            set: { if !$0 { model.switchTarget = nil } }),
-               presenting: model.library.computer(model.switchTarget)) { target in
-            Button(L("Cancel"), role: .cancel) { model.switchTarget = nil }
-            Button(L("End and switch"), role: .destructive) { model.confirmSwitch(to: target.id) }
-        } message: { target in
-            Text(String(format: L("The current session will end before connecting to %@."), target.displayName))
-        }
+        .computerSwitchAlert(model)
         .alert(L("Exit Demo?"), isPresented: $confirmExit) {
             Button(L("Cancel"), role: .cancel) {}
             Button(L("Exit Demo"), role: .destructive) { switchMode() }
@@ -98,18 +92,11 @@ private struct PrimaryController: View {
             }
         }
         .task(id: ObjectIdentifier(model)) { await model.refreshPins() }
-        .onChange(of: showExternal, initial: true) { _, enabled in
-            ExternalDisplay.shared.setSource(enabled ? model : nil)
-        }
-        .onDisappear { ExternalDisplay.shared.setSource(nil) }
         #if FOMMI_SCENE_ACCESSORY
         .background {
-            if #available(iOS 27, *) { DisplayAccessory(enabled: showExternal).allowsHitTesting(false) }
+            if #available(iOS 27, *) { DisplayAccessory(enabled: store.externalSource != nil).allowsHitTesting(false) }
         }
         #endif
-        .onChange(of: phase) { _, current in
-            if current != .active { model.session.blur() }
-        }
     }
 
     private func detents(for panel: Panel) -> Set<PresentationDetent> {
@@ -258,39 +245,6 @@ private struct PrimaryController: View {
         model.shutdown()
         store.model = model.demo ? Workspace() : Workspace(demoAt: .now, appearance: model.appearance,
             language: model.language, colorTheme: model.colorTheme, frostedBackground: model.frostedBackground)
-    }
-}
-
-private struct Welcome: View {
-    let model: Workspace
-    let demo: () -> Void
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 23) {
-                Mascot(size: 80)
-                Text(L("Welcome to Fommi"))
-                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                    .multilineTextAlignment(.center)
-                Text(L("Keep your computers together and pick up where you left off."))
-                    .font(.title3).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                HStack(spacing: 18) {
-                    Image(systemName: "iphone").font(.system(size: 41, weight: .light))
-                    Image(systemName: "arrow.right").foregroundStyle(.secondary)
-                    DeviceArt(kind: .laptop, width: 110)
-                }.padding(.vertical, 12).accessibilityHidden(true)
-                Text(L("This device is a controller only.")).font(.headline)
-                Text(L("Pair with your Mac, scan a QR code or enter an address or pairing code."))
-                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                Button(L("Continue")) { model.endSetup() }
-                    .buttonStyle(PrimaryButton(wide: true)).accessibilityIdentifier("welcome.continue")
-                Button(L("Explore in Demo"), action: demo).buttonStyle(.glass).controlSize(.large)
-                    .accessibilityIdentifier("welcome.demo")
-            }
-            .padding(26).frame(maxWidth: 470)
-            .frame(maxWidth: .infinity)
-            .containerRelativeFrame(.vertical) { height, _ in max(height, 660) }
-        }
     }
 }
 

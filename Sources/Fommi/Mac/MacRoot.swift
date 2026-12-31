@@ -58,11 +58,11 @@ struct MacRoot: View {
                 case .keyboard: RemoteKeyboard(model: model)
                 case .files:
                     if let files = model.session.files, let peer = model.library.computer(model.session.target) {
-                        FilePanel(files: files, peer: peer.displayName)
+                        FilePanel(files: files, peer: peer.displayName, pausesInput: !model.host.guests.isEmpty)
                     }
                 case .guestFiles:
                     if let files = model.guestFiles, let peer = model.host.guests.first {
-                        FilePanel(files: files, peer: peer.name)
+                        FilePanel(files: files, peer: peer.name, pausesInput: true)
                     }
                 case .pairingCode: PairingInviteView(model: model)
                 case .controlCode: ShowControlCode(model: model)
@@ -73,14 +73,7 @@ struct MacRoot: View {
             .frame(width: panel.isPermission ? 690 : panel == .computer(nil) ? nil : 470)
             .background(Mist()).onAppear { model.session.blur() }
         }
-        .alert(L("Switch computer?"), isPresented: Binding(get: { model.switchTarget != nil },
-                                                            set: { if !$0 { model.switchTarget = nil } }),
-               presenting: model.library.computer(model.switchTarget)) { target in
-            Button(L("Cancel"), role: .cancel) { model.switchTarget = nil }
-            Button(L("End and switch"), role: .destructive) { model.confirmSwitch(to: target.id) }
-        } message: { target in
-            Text(String(format: L("The current session will end before connecting to %@."), target.displayName))
-        }
+        .computerSwitchAlert(model)
         .environment(\.locale, model.language.locale)
         .onChange(of: model.language) { _, _ in app.updateLanguage() }
         .task { await model.refreshPins() }
@@ -140,8 +133,11 @@ struct Incoming: View {
                     FileButton(model: model, files: files, panel: .guestFiles, openWindow: openWindow)
                         .buttonStyle(.glass).labelStyle(.iconOnly)
                 }
-                Button(L("Stop control"), role: .destructive) { model.stopGuest(guest.id) }
+                Button(L("End session"), role: .destructive) { model.stopGuest(guest.id) }
                     .buttonStyle(.glass).fixedSize()
+                    .accessibilityLabel(String(format: L("End session with %@"), guest.name))
+                    .accessibilityHint(L("Ending a session keeps any saved trust."))
+                    .help(L("Ending a session keeps any saved trust."))
             }.padding(.horizontal, 14).padding(.vertical, 8)
             if !model.demo, let request = guest.audio {
                 AudioApproval(model: model, request: request).id(request.id)

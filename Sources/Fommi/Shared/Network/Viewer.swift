@@ -25,6 +25,7 @@ extension Workspace {
         let current = Viewer(workspace: self, record: computer, token: token,
                              port: port, retryAvailable: retryAvailable, expectedPeer: expectedPeer, route: route)
         viewer = current
+        if let probe, probe.id != computer.id { paths[probe.id] = nil }
         paths[computer.id] = .checking
         session.onBlur = { [weak current] in current?.release() }
         current.start(authorized: authorized, recovering: recovering)
@@ -591,7 +592,7 @@ final class Viewer {
     }
 
     private var clipboardReader: Link? {
-        guard let model = active, confirmed, grant == true, streaming, !model.demo, model.canvas,
+        guard let model = active, model.pendingSwitch == nil, confirmed, grant == true, streaming, !model.demo, model.canvas,
               model.panel == .keyboard, model.session.phase == .connected, model.session.canControl,
               model.session.sharesClipboard, model.session.media.currentDisplay(at: .now) != nil,
               let link, link.closed == nil else { return nil }
@@ -612,7 +613,7 @@ final class Viewer {
         guard let model = active, !model.demo, let link, link.closed == nil else { return }
         let session = model.session
         if enabled {
-            guard confirmed, streaming, session.phase == .connected, model.canvas,
+            guard model.pendingSwitch == nil, confirmed, streaming, session.phase == .connected, model.canvas,
                   session.media.currentDisplay(at: .now) != nil,
                   session.audio == .off || session.audio == .stopped else { return }
             let id = UUID()
@@ -626,7 +627,7 @@ final class Viewer {
 
     @discardableResult
     func sendClipboard(_ text: String) -> Bool {
-        guard let model = active, confirmed, grant == true, streaming, !model.demo, model.canvas,
+        guard let model = active, model.pendingSwitch == nil, confirmed, grant == true, streaming, !model.demo, model.canvas,
               model.session.canControl, model.session.acceptsClipboard, model.session.clipboardState != .sending,
               model.session.clipboardState != .disabled,
               model.session.media.currentDisplay(at: .now) != nil, let link, link.closed == nil else { return false }
@@ -656,7 +657,7 @@ final class Viewer {
     // This reports local queue admission only. The peer can still reject input.
     @discardableResult
     func send(_ event: RemoteInput) -> Bool {
-        guard let model = active, confirmed, grant == true, streaming, model.canvas,
+        guard let model = active, model.pendingSwitch == nil, confirmed, grant == true, streaming, model.canvas,
               model.session.focused, model.session.canControl, let link,
               model.session.media.currentDisplay(at: .now) != nil, event.valid, link.closed == nil else { return false }
         if event.kind == .move {
