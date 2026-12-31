@@ -134,7 +134,8 @@ struct PictureState: Equatable {
     }
 
     mutating func updateAutomatic(_ value: Picture) {
-        guard requestID == nil, requested.resolution == .auto, applied != nil, capabilities.pairs.contains(value),
+        guard requestID == nil, requested.resolution == .auto || requested.rate == .auto,
+              applied != nil, capabilities.pairs.contains(value),
               PictureCapabilities(pairs: [value]).supports(requested) else { return }
         applied = value
         measuredFPS = nil

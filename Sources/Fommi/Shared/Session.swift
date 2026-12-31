@@ -117,7 +117,14 @@ final class Session {
     @ObservationIgnored var viewportPixels: CGSize?
     var pointer = RemotePointer()
     var remoteCursor: CursorPosition?
-    var measurements: StreamReport?
+    private(set) var recentFPS: [Double] = []
+    var measurements: StreamReport? {
+        didSet {
+            guard let measurements else { recentFPS.removeAll(); return }
+            recentFPS.append(measurements.decodedFPS)
+            if recentFPS.count > 60 { recentFPS.removeFirst() }
+        }
+    }
     var supportsQuality = false
     private(set) var editingText = false
 

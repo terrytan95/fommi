@@ -68,3 +68,70 @@ import Testing
     #expect(target.request(Picture(), choices: .jpeg, viewport: CGSize(width: 2560, height: 1440),
                            aspect: 1.78, maxTier: StreamQuality.economy.maxAutoTier).resolution == .hd)
 }
+
+@Test func relayRecoveryLimitsRetriesAndSkipsLateFragments() throws {
+    let start = ContinuousClock.now
+    var state = RelayRecovery()
+    let isolated = state.lost(laneReady: true, now: start)
+    #expect(isolated)
+    for (time, delay) in [(1, 3), (5, 8)] {
+        let now = start + .seconds(time)
+        let keep = state.lost(laneReady: true, now: now)
+        #expect(!keep)
+        let early = state.resume(now: now + .seconds(delay - 1))
+        let ready = state.resume(now: now + .seconds(delay))
+        #expect(!early && ready)
+    }
+    let closed = state.lost(laneReady: false, now: start + .seconds(14))
+    #expect(!closed && state.exhausted && state.retryAt == nil && state.retries == 2)
+
+    var buffer = BurstBuffer()
+    let bytes = Data(repeating: 9, count: 1500)
+    let next = BurstHeader(id: 2, bytes: bytes.count)
+    next.fragments(bytes).forEach { buffer.insert($0) }
+    buffer.discard(through: 1)
+    BurstHeader(id: 1, bytes: bytes.count).fragments(bytes).forEach { buffer.insert($0) }
+    let frame = buffer.take(next)
+    #expect(frame == bytes)
+    for limit in [7, 33] {
+        #expect(throws: Problem.incompatible) {
+            try Packet(type: .pull, budget: 100, datagrams: true, burstLimit: limit).encode()
+        }
+    }
+    #expect(throws: Problem.incompatible) { try Packet(type: .relayOpen, ticket: Data(count: 32), burstLimit: 16).encode() }
+    #expect(throws: Problem.incompatible) { try Packet(type: .pull, budget: 100, burstLimit: 16).encode() }
+}
+
+@Test func adaptiveVideoTracksActualDeliveryAndRespectsManualLimits() throws {
+    var policy = StreamPolicy()
+    policy.echo(4)
+    #expect(policy.burstLimit == 32)
+    let start = ContinuousClock.now
+    _ = policy.record(bytes: 1, encodeMS: nil, decodeMS: 1, now: start)
+    policy.presented(12)
+    policy.presented(.nan)
+    _ = policy.record(bytes: 500, encodeMS: 4, decodeMS: 2, datagram: true, now: start + .milliseconds(100))
+    let window = policy.record(bytes: 1000, encodeMS: 4, decodeMS: 2, now: start + .seconds(1))
+    let report = try #require(window)
+    #expect(report.decodedFPS == 2 && report.shownFPS == 1 && report.presentMS == 12 && report.quicPercent == 50)
+    for _ in 0..<4 { policy.observe(fps: 60, target: 60, continuous: true) }
+    #expect(policy.depth == 1)
+    policy.echo(44)
+    #expect(policy.burstLimit == 16)
+    policy.lost()
+    #expect(policy.percent == 80 && policy.lostFrames == 1)
+    for _ in 0..<16 { policy.observe(fps: 15, target: 60, continuous: true) }
+    let sixty = Picture(resolution: .fullHD, rate: .sixty)
+    #expect(policy.target(sixty, automatic: true, choices: .jpeg).rate == .thirty)
+    #expect(policy.target(sixty, automatic: false, choices: .jpeg) == sixty)
+    #expect(policy.target(sixty, automatic: true, choices: .init(pairs: [sixty])) == sixty)
+    for _ in 0..<40 { policy.observe(fps: 60, target: 60, continuous: true) }
+    #expect(policy.autoRate == .sixty)
+    let preference = Picture(resolution: .fullHD, rate: .auto)
+    var state = PictureState(target: preference, capabilities: .jpeg)
+    let pending = state.request(preference)
+    state.resolve(try #require(pending), applied: sixty)
+    state.updateAutomatic(Picture(resolution: .fullHD, rate: .fortyFive))
+    state.updateAutomatic(Picture(resolution: .hd, rate: .thirty))
+    #expect(state.requested == preference && state.applied?.rate == .fortyFive && state.applied?.resolution == .fullHD)
+}

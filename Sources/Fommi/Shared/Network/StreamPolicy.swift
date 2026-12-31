@@ -9,6 +9,29 @@ extension Duration {
     var streamMS: Double { Double(components.seconds) * 1000 + Double(components.attoseconds) / 1e15 }
 }
 
+// Only negotiated relay video can restart. Count gaps once, not their queued dependents.
+struct RelayRecovery {
+    private(set) var retryAt: ContinuousClock.Instant?
+    private(set) var retries = 0
+    private var lastLoss: ContinuousClock.Instant?
+    private(set) var exhausted = false
+
+    mutating func lost(laneReady: Bool, now: ContinuousClock.Instant = .now) -> Bool {
+        defer { lastLoss = now }
+        if laneReady && lastLoss.map({ now - $0 > .seconds(5) }) != false { return true }
+        if retries < 2 { retryAt = now + .seconds(retries == 0 ? 3 : 8) }
+        else { exhausted = true }
+        return false
+    }
+
+    mutating func resume(now: ContinuousClock.Instant = .now) -> Bool {
+        guard let retryAt, now >= retryAt else { return false }
+        self.retryAt = nil
+        retries += 1
+        return true
+    }
+}
+
 struct StreamReport {
     let mbps: Double
     let encodeMS: Double?
@@ -18,16 +41,53 @@ struct StreamReport {
     var usedDatagrams = false
     var embedded = false
     var lostFrames = 0
+    var recovered = 0
+    var quicPercent = 0.0
+    var decodedFPS = 0.0
+    var shownFPS: Double?
+    var presentMS: Double?
+    var pathNote: String?
 }
 
 struct StreamPolicy {
     private(set) var percent = 100
     private(set) var depth = 2
+    private var lastEncodeMS: Double?
     private var slow = 0
     private var fast = 0
     private var previousRTT: Double?
     private var jitter: Double?
-    var receivedDatagram = false
+    private var quic = 0
+    private var shown = 0
+    private var presentation = 0.0
+    private var pressure = 0
+    private(set) var autoRate = Picture.Rate.sixty
+    var recovered = 0
+
+    var burstLimit: Int {
+        if pressure > 0 || (jitter ?? 0) > 10 { return 16 }
+        return (previousRTT ?? 0) > 50 || (jitter ?? 0) > 4 ? 24 : 32
+    }
+
+    mutating func lost() {
+        lostFrames += 1
+        pressure = 4
+        fast = 0
+        percent = max(35, percent * 4 / 5)
+    }
+
+    mutating func presented(_ ms: Double) {
+        guard ms.isFinite, (0...3000).contains(ms) else { return }
+        presentation += ms
+        shown += 1
+    }
+
+    func target(_ requested: Picture, automatic: Bool, choices: PictureCapabilities) -> Picture {
+        guard automatic, requested.rate == .sixty, autoRate != .sixty else { return requested }
+        var adjusted = requested
+        adjusted.rate = autoRate
+        return choices.supports(adjusted) ? adjusted : requested
+    }
     var lostFrames = 0
     var embedded = false
     private var bytes = 0
@@ -49,29 +109,50 @@ struct StreamPolicy {
     mutating func observe(fps: Double, target: Int, continuous: Bool) {
         guard continuous, target > 0, fps.isFinite else { slow = 0; fast = 0; return }
         let ratio = fps / Double(target)
-        let needed = min(5, max(2, 1 + Int(ceil((previousRTT ?? 0) * Double(target) / 1000))))
-        if depth > needed { depth -= 1 }
+        let interval = 1000 / Double(target)
+        let headroom = (previousRTT ?? 3000) + (jitter ?? 0) * 2 + (lastEncodeMS ?? 3000)
+        let needed = headroom < interval * 0.7 && ratio >= 0.95
+            ? 1 : min(5, max(2, 1 + Int(ceil((previousRTT ?? 0) / interval))))
+        if depth > needed, needed > 1 || fast >= 2 { depth -= 1 }
         if ratio < 0.9 && depth < needed { depth += 1; slow = 0; fast = 0; return }
         slow = ratio < 0.75 ? slow + 1 : 0
         fast = ratio >= 0.92 ? fast + 1 : 0
-        if slow >= 2 { percent = max(35, percent * 4 / 5); slow = 0 }
-        if fast >= 6 { percent = min(100, percent + 10); fast = 0 }
+        if slow >= 2 {
+            percent = max(35, percent * 4 / 5)
+            if percent <= 55 { autoRate = autoRate == .sixty ? .fortyFive : .thirty }
+            slow = 0
+        }
+        if fast >= 6 {
+            percent = min(100, percent + 10)
+            if percent >= 65 { autoRate = autoRate == .thirty ? .fortyFive : .sixty }
+            fast = 0
+        }
     }
 
     mutating func record(bytes size: Int, encodeMS: Double?, decodeMS: Double,
-                         now: ContinuousClock.Instant = .now) -> StreamReport? {
+                         datagram: Bool = false, now: ContinuousClock.Instant = .now) -> StreamReport? {
         guard let start else { self.start = now; return nil }
         count += 1
+        if datagram { quic += 1 }
         bytes += size
         decode += decodeMS
         if let encodeMS { encode += encodeMS; encoded += 1 }
         let elapsed = (now - start).streamMS
         guard elapsed >= 1000 else { return nil }
-        defer { receivedDatagram = false; self.start = now; bytes = 0; count = 0; encode = 0; decode = 0; encoded = 0 }
+        lastEncodeMS = encoded > 0 ? encode / Double(encoded) : nil
+        defer {
+            pressure = max(0, pressure - 1)
+            quic = 0; shown = 0; presentation = 0
+            self.start = now; bytes = 0; count = 0; encode = 0; decode = 0; encoded = 0
+        }
         return StreamReport(mbps: Double(bytes) * 0.008 / elapsed,
-                            encodeMS: encoded > 0 ? encode / Double(encoded) : nil,
-                            decodeMS: decode / Double(count), roundTripMS: previousRTT, jitterMS: jitter, usedDatagrams: receivedDatagram,
-                            embedded: embedded, lostFrames: lostFrames)
+                            encodeMS: lastEncodeMS,
+                            decodeMS: decode / Double(count), roundTripMS: previousRTT, jitterMS: jitter,
+                            usedDatagrams: quic > 0, embedded: embedded, lostFrames: lostFrames,
+                            recovered: recovered, quicPercent: Double(quic) * 100 / Double(count),
+                            decodedFPS: Double(count) * 1000 / elapsed,
+                            shownFPS: shown == 0 ? nil : Double(shown) * 1000 / elapsed,
+                            presentMS: shown == 0 ? nil : presentation / Double(shown))
     }
 }
 

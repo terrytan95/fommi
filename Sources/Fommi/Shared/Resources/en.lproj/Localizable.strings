@@ -606,3 +606,13 @@
 "Add manually" = "Add manually";
 "Pairing code, host name, or IP address" = "Pairing code, host name, or IP address";
 "Use a pairing code, host name, or IP address." = "Use a pairing code, host name, or IP address.";
+"QUIC paused after loss" = "QUIC paused after loss";
+"TCP after video loss" = "TCP after video loss";
+"QUIC unavailable" = "QUIC unavailable";
+"Reliable frames only" = "Reliable frames only";
+"Decode to display" = "Decode to display";
+"Frame gaps / recoveries" = "Frame gaps / recoveries";
+"Decoded" = "Decoded";
+"Displayed" = "Displayed";
+"Recent decode rate" = "Recent decode rate";
+"QUIC frame share" = "QUIC frame share";

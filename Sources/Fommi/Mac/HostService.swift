@@ -396,6 +396,7 @@ final class HostService {
                 if returning { offer.trust = true }
                 offer.video = video
                 if video != nil { offer.adaptive = true; offer.datagrams = channel.videoTransport != nil ? true : nil; offer.refinement = true }
+                if channel.circuit != nil, offer.datagrams == true { offer.burstLimit = 32 }
                 channel.send(offer)
                 if immediate { admit(peer, allowControl: true) }
                 while stream === channel {
@@ -408,6 +409,7 @@ final class HostService {
                         guard sentFrame, video != nil, withinBudget() else { throw Problem.incompatible }
                         channel.send(Packet(type: .probe, probe: packet.probe))
                     case .pull:
+                        if let limit = packet.burstLimit, limit > (offer.burstLimit ?? 0) { throw Problem.incompatible }
                         guard packet.picture != nil else { throw Problem.incompatible }
                         if let limit = packet.video {
                             guard video?.supports(limit) == true else { throw Problem.incompatible }
@@ -518,8 +520,10 @@ final class HostService {
         capture = Task { [weak self] in
             guard let self else { return }
             do {
-                if let lastCapture {
-                    try await Task.sleep(until: lastCapture + .seconds(1.0 / Double(applied.rate.rawValue)),
+                let interval = Duration.seconds(1.0 / Double(applied.rate.rawValue))
+                let deadline = lastCapture.map { $0 + interval }
+                if let deadline {
+                    try await Task.sleep(until: deadline,
                                          tolerance: .microseconds(100), clock: .continuous)
                 }
                 guard stream === channel, guest != nil, model?.library.roles.host == true,
@@ -527,9 +531,11 @@ final class HostService {
                 // Recheck before any desktop action and immediately before every send.
                 if options != nil && !validScope() { throw Problem.capture }
                 let editing = options.flatMap { desktop.updateControls($0) }
-                lastCapture = .now
+                // Absorb small scheduler overruns without catching up after a stall.
+                let now = ContinuousClock.now
+                lastCapture = max(deadline ?? now, now - interval / 8)
                 if packet.resetVideo == true {
-                    lane?.close()
+                    if packet.burstLimit == nil { lane?.close(); lane = nil }
                     desktop.restartVideo()
                 }
                 desktop.tune(packet.budget, quality: packet.quality)
@@ -544,7 +550,7 @@ final class HostService {
                                     encodeMS: packet.budget != nil ? frame.encodeMS : nil, patch: frame.patch)
                 if packet.datagrams == true, let params = frame.parameters, lane?.ready == true,
                    (try? VideoParameters.validate(frame.bytes, codec: params.codec, requireKey: true)) == nil,
-                   let burst = lane?.transmit(frame.bytes) {
+                   let burst = lane?.transmit(frame.bytes, limit: packet.burstLimit) {
                     channel.send(Packet(type: .burst, picture: applied, editingText: editing,
                                         parameters: params, encodeMS: frame.encodeMS, burst: burst))
                 } else {

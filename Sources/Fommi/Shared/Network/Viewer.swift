@@ -82,6 +82,9 @@ final class Viewer {
     private var datagrams = false
     private var refinement = false
     private var needSync = false
+    private var awaitingKey = false
+    private var relayLimit: Int?
+    private var recovery = RelayRecovery()
     private var adaptive = false
     private var policy = StreamPolicy()
     private var probe: (id: UUID, sent: ContinuousClock.Instant)?
@@ -231,6 +234,7 @@ final class Viewer {
         refinement = adaptive && offer.refinement == true
         model.session.supportsQuality = refinement
         datagrams = channel.videoTransport != nil && adaptive && offer.datagrams == true && video != .jpeg
+        if datagrams && channel.circuit != nil { relayLimit = offer.burstLimit }
         guard choices.supports(model.session.picture.requested) else { throw Problem.pictureUnsupported }
         model.session.waitForApproval(token)
         if approved != nil {
@@ -288,7 +292,12 @@ final class Viewer {
                 let bytes: Data?
                 if let burst = packet.burst {
                     guard lane != nil else { throw Problem.incompatible }
-                    bytes = await lane?.read(burst, relayFPS: channel.circuit == nil ? nil : applied.rate.rawValue)
+                    if needSync {
+                        lane?.discard(burst)
+                        bytes = nil
+                    } else {
+                        bytes = await lane?.read(burst, relayFPS: channel.circuit == nil ? nil : applied.rate.rawValue)
+                    }
                 } else {
                     bytes = try await channel.readImage(packet)
                 }
@@ -297,15 +306,19 @@ final class Viewer {
                 // Drain requests that may depend on a lost delta. The next pull forces
                 // a new random-access picture on the original authenticated connection.
                 guard let encoded = bytes, !needSync else {
-                    datagrams = false
-                    lane?.close()
-                    decoder = nil
-                    policy.lostFrames += 1
-                    needSync = true
+                    if !needSync {
+                        if let burst = packet.burst { lane?.discard(burst) }
+                        policy.lost()
+                        datagrams = relayLimit != nil && recovery.lost(laneReady: lane?.ready == true)
+                        if !datagrams { lane?.close() }
+                        decoder = nil
+                        needSync = true
+                        awaitingKey = true
+                    }
                     requestFrame()
                     continue
                 }
-                if packet.burst != nil { policy.receivedDatagram = true }
+                if awaitingKey && (packet.burst != nil || packet.patch != nil) { throw Problem.incompatible }
                 // Drain any earlier request after a decoder downgrade. Never display it.
                 if pending.limit != video { requestFrame(); continue }
                 // First frames and settings changes are barriers. Only overlap steady-state work.
@@ -333,8 +346,18 @@ final class Viewer {
                     image = DisplayFrame(try await FrameCodec.decode(encoded, resolution: applied.resolution))
                 }
                 guard active != nil, channel.closed == nil else { return }
-                if let report = policy.record(bytes: encoded.count, encodeMS: packet.encodeMS,
-                                              decodeMS: (ContinuousClock.now - decoding).streamMS) {
+                if awaitingKey {
+                    awaitingKey = false
+                    policy.recovered += 1
+                }
+                image.onPresented = { [weak self] ms in self?.policy.presented(ms) }
+                if var report = policy.record(bytes: encoded.count, encodeMS: packet.encodeMS,
+                                              decodeMS: (ContinuousClock.now - decoding).streamMS,
+                                              datagram: packet.burst != nil) {
+                    if recovery.retryAt != nil { report.pathNote = L("QUIC paused after loss") }
+                    else if recovery.exhausted || (!datagrams && policy.lostFrames > 0) { report.pathNote = L("TCP after video loss") }
+                    else if lane?.stopped == true || (datagrams && lane?.ready != true) { report.pathNote = L("QUIC unavailable") }
+                    else if datagrams && !report.usedDatagrams { report.pathNote = L("Reliable frames only") }
                     model.session.measurements = report
                     if adaptive && probe == nil {
                         let id = UUID()
@@ -410,23 +433,30 @@ final class Viewer {
         let picture = model.session.picture
         let preset = refinement ? model.streamQuality : .balanced
         let desktop = adaptive ? CGSize(width: 1920, height: 1080) : nil
-        let requested = mobileTarget.request(picture.requested, choices: choices,
+        let target = mobileTarget.request(picture.requested, choices: choices,
                                              viewport: model.session.viewportPixels ?? desktop,
                                              aspect: model.session.frameAspect, maxTier: preset.maxAutoTier)
+        let requested = policy.target(target, automatic: adaptive && picture.requested.rate == .auto, choices: choices)
         guard !needSync || outstanding.isEmpty else { return }
-        let depth = !needSync && video != nil && picture.requestID == nil ? (adaptive && preset != .responsive ? policy.depth : 2) : 1
+        let window = adaptive ? min(policy.depth, preset == .responsive ? 2 : 5) : 2
+        let depth = !needSync && video != nil && picture.requestID == nil ? window : 1
         guard outstanding.count < depth, outstanding.allSatisfy({ $0.id == nil && $0.requested == requested && $0.limit == video })
         else { return }
         link?.arm(for: .seconds(3), problem: .lost)
         let settings = model.controls
         let request = model.canvas && model.session.canControl && (settings.keyboardForText || settings.fillWindows)
             ? DesktopOptions(keyboardForText: settings.keyboardForText, fillWindows: settings.fillWindows) : nil
+        if !needSync, recovery.resume() {
+            lane = nil
+            datagrams = true
+        }
         while outstanding.count < depth {
             outstanding.append((requested, picture.requestID, video))
             link?.send(Packet(type: .pull, picture: requested, desktopOptions: request, video: video,
                               budget: adaptive ? policy.percent : nil,
                               datagrams: datagrams ? true : nil, resetVideo: needSync ? true : nil,
-                              quality: refinement ? preset : nil))
+                              quality: refinement ? preset : nil,
+                              burstLimit: datagrams ? relayLimit.map { min($0, policy.burstLimit) } : nil))
             needSync = false
         }
     }

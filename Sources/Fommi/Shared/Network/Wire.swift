@@ -57,6 +57,8 @@ struct Packet: Codable, Sendable {
     var patch: FramePatch?
     // Optional on the outer handshake only. Older bridges omit the acknowledgement.
     var relayVideo: Bool?
+    // Echoing a relay limit opts into paced delivery and in-session recovery.
+    var burstLimit: Int?
 
     // Compact profile keeps the offer within 8 KiB and readable by older controllers.
     static func offer(_ capabilities: PictureCapabilities) -> Packet {
@@ -86,6 +88,11 @@ struct Packet: Codable, Sendable {
     }
 
     private var validSize: Bool {
+        if let burstLimit {
+            guard (8...32).contains(burstLimit), datagrams == true,
+                  (type == .offer && adaptive == true) || (type == .pull && budget != nil)
+            else { return false }
+        }
         if let relayVideo, !relayVideo || ![.relayOpen, .relayDeliver, .relayReady].contains(type) { return false }
         if type == .relayOpen || type == .relayDeliver || type == .relayReady {
             return (type == .relayReady ? ticket == nil : ticket?.count == 32)
