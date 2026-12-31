@@ -1,27 +1,36 @@
 import SwiftUI
 
 struct MacRoot: View {
-    @Environment(\.fommiTheme) private var theme
     @Bindable var model: Workspace
     let app: FommiApp
     @Environment(\.accessibilityReduceMotion) private var noMotion
 
     var body: some View {
         VStack(spacing: 0) {
-            titlebar
-            Divider()
-            if model.storageError {
-                Label(L("Saved data couldn’t be read. It is preserved. Changes won’t be saved."),
-                      systemImage: "exclamationmark.triangle").padding(8)
-            }
-            Incoming(model: model)
+            VStack(spacing: 0) {
+                if model.storageError {
+                    Label(L("Saved data couldn’t be read. It is preserved. Changes won’t be saved."),
+                          systemImage: "exclamationmark.triangle").padding(8)
+                }
+                Incoming(model: model)
+            }.padding(.leading, 86)
             if model.setup != nil {
-                SetupCard(model: model)
+                if model.demo || model.session.established {
+                    HStack(spacing: 12) {
+                        Spacer()
+                        if model.session.established {
+                            Button(L("Return to session")) { model.openSession() }
+                        }
+                        if model.demo { DemoTools(model: model, app: app) }
+                    }
+                    .padding(.horizontal, 18).padding(.top, 10)
+                }
+                SetupCard(model: model).padding(.top, model.demo || model.session.established ? 0 : 32)
             } else if model.canvas {
                 MacSession(model: model, app: app)
             } else {
                 HStack(spacing: 0) {
-                    Sidebar(model: model)
+                    Sidebar(model: model, app: app)
                     Divider()
                     if model.section == .settings { MacSettings(model: model, app: app) }
                     else if model.section == .tailscale { TailnetPage(model: model) }
@@ -70,36 +79,24 @@ struct MacRoot: View {
         .onChange(of: model.section) { _, _ in model.session.blur() }
         .animation(noMotion ? nil : .easeInOut(duration: 0.18), value: model.setup)
     }
+}
 
-    private var titlebar: some View {
-        HStack(spacing: 12) {
-            if model.canvas || model.setup != nil {
-                Mascot(size: 25)
-                Text("Fommi").font(.system(size: 17, weight: .bold, design: .rounded))
+struct DemoTools: View {
+    let model: Workspace
+    let app: FommiApp
+    @State private var anchor = CGRect.zero
+
+    var body: some View {
+        HStack(spacing: 9) {
+            DemoTag()
+            Button { app.previewMenu(at: anchor) } label: {
+                Image(systemName: "menubar.rectangle")
             }
-            if model.canvas, let target = model.library.computer(model.session.target) {
-                Divider().frame(height: 20)
-                DeviceArt(kind: target.kind, width: 39)
-                Text(target.displayName).lineLimit(1).font(.headline).help(target.displayName)
-                ConnectionLabel(model: model, computer: target, dot: true).fixedSize()
-                Text(model.session.canControl ? L("Control allowed") : L("View only")).foregroundStyle(.secondary).fixedSize()
-            }
-            Spacer()
-            if !model.canvas && model.session.established {
-                Button { model.openSession() } label: {
-                    Label(L("Return to session"), systemImage: "arrow.uturn.backward")
-                }.buttonStyle(.glass)
-            }
-            if model.demo {
-                DemoTag()
-                Button { app.previewMenu() } label: {
-                    Image(systemName: "menubar.rectangle").font(.title3)
-                }.actionStyle(circle: true).accessibilityLabel(L("Menu preview")).help(L("Menu preview"))
-                DemoMenu(model: model, app: app)
-            }
-        }
-        .padding(.leading, 87).padding(.trailing, 16).frame(height: 46)
-        .background(theme.soft.opacity(0.07))
+            .actionStyle(circle: true).controlSize(.large)
+            .accessibilityLabel(L("Menu preview")).help(L("Menu preview"))
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { anchor = $0 }
+            DemoMenu(model: model, app: app)
+        }.fixedSize()
     }
 }
 
@@ -180,21 +177,51 @@ struct DemoMenu: View {
 struct Sidebar: View {
     @Environment(\.fommiTheme) private var theme
     let model: Workspace
-    @Environment(\.accessibilityReduceTransparency) var solid
+    let app: FommiApp
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.accessibilityReduceMotion) private var noMotion
+    @Namespace private var selection
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 11) {
-                Mascot(size: 37)
-                Text("Fommi").font(.system(size: 24, weight: .bold, design: .rounded))
-            }.padding(.leading, 12).padding(.vertical, 24)
-            ForEach(model.sections, id: \.self) { section in
-                let selected = model.section == section
-                Button { model.navigate(section) } label: {
-                    LibrarySectionLabel(section: section, selected: selected)
-                }.buttonStyle(RowPressStyle(radius: 23)).accessibilityAddTraits(selected ? .isSelected : [])
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Mascot(size: 33)
+                Text("Fommi").font(.system(size: 23, weight: .bold, design: .rounded))
             }
-            Spacer()
-            Divider()
+            .padding(.leading, 12).padding(.top, 36).padding(.bottom, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect).gesture(WindowDragGesture())
+
+            VStack(spacing: 5) {
+                ForEach(model.sections, id: \.self) { section in
+                    let selected = model.section == section
+                    Button { model.navigate(section) } label: {
+                        LibrarySectionLabel(section: section, selected: selected)
+                    }
+                    .buttonStyle(.plain)
+                    .background {
+                        if selected {
+                            Capsule().fill(solid ? theme.soft.opacity(0.25) : .clear)
+                                .glassEffect(solid ? .identity : .regular.tint(theme.soft.opacity(0.23)).interactive(),
+                                             in: .capsule)
+                                .matchedGeometryEffect(id: "sidebar.selection", in: selection)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .animation(noMotion ? nil : .snappy(duration: 0.34), value: model.section)
+
+            Spacer(minLength: 0)
+            if model.session.established {
+                Button { model.openSession() } label: {
+                    Label(L("Return to session"), systemImage: "arrow.uturn.backward")
+                }.buttonStyle(PrimaryButton(wide: true))
+            }
+            if model.demo {
+                DemoTools(model: model, app: app).frame(maxWidth: .infinity)
+            }
             Button {
                 model.navigate(.settings)
                 if model.library.roles.host && model.host.missing.count == 1 {
@@ -208,7 +235,8 @@ struct Sidebar: View {
                         Text(model.sharingStatus).foregroundStyle(.secondary).font(.callout)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(10).contentShape(.rect)
-            }.buttonStyle(.glass).buttonBorderShape(.roundedRectangle(radius: 16))
+                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 16))
+            }.buttonStyle(.plain)
         }
         .padding(.horizontal, 12).padding(.bottom, 9).frame(width: 201)
         .background(solid ? AnyShapeStyle(.background) : AnyShapeStyle(.ultraThinMaterial))

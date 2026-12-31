@@ -35,11 +35,11 @@ struct QuickPanel: View {
                 } label: { Image(systemName: "gearshape").font(.system(size: 17)) }
                     .actionStyle(circle: true).accessibilityLabel(L("Settings"))
             }
-            if model.session.established, let target = model.library.computer(model.session.target) {
-                peek(target)
-            } else {
-                quickList
+            ViewThatFits(in: .vertical) {
+                content.fixedSize(horizontal: false, vertical: true)
+                ScrollView { content }
             }
+            .frame(maxHeight: 496)
         }
         .font(.system(size: 14))
         .padding(18).frame(width: 348).fixedSize(horizontal: false, vertical: true)
@@ -61,11 +61,19 @@ struct QuickPanel: View {
         .buttonStyle(.glass).buttonBorderShape(.capsule)
     }
 
+    @ViewBuilder private var content: some View {
+        if model.session.established, let target = model.library.computer(model.session.target) {
+            peek(target)
+        } else {
+            quickList
+        }
+    }
+
     private var quickList: some View {
         let items = model.library.quickList(showing: model.session.pending)
         return VStack(alignment: .leading, spacing: 10) {
-            Divider()
-            Text(L("Computers")).font(.headline).foregroundStyle(.secondary).padding(.top, 4)
+            Text(L("Computers")).font(.headline).foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
             if items.isEmpty {
                 Text(model.setup != nil ? L("Finish setup or choose Set up later.") :
                         L("Favorites and recent connections will appear here."))
@@ -73,7 +81,7 @@ struct QuickPanel: View {
                 Button(model.setup != nil ? L("Continue setup") : L("All computers")) {
                     if model.setup == nil { model.navigate(.all) }
                     app.showWindow()
-                }.buttonStyle(.glass).padding(.bottom, 6)
+                }.buttonStyle(PrimaryButton(wide: true))
             }
             ForEach(items) { computer in
                 Button {
@@ -83,8 +91,7 @@ struct QuickPanel: View {
                     app.showWindow()
                 } label: {
                     HStack(spacing: 14) {
-                        Image(systemName: computer.kind == .mini ? "desktopcomputer" : computer.kind.symbol)
-                            .font(.system(size: 21)).frame(width: 28)
+                        DeviceArt(kind: computer.kind, width: 42)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(computer.displayName).font(.system(size: 16, weight: .semibold)).lineLimit(1)
                             ConnectionLabel(model: model, computer: computer, dot: true).font(.callout)
@@ -100,75 +107,96 @@ struct QuickPanel: View {
                 .buttonStyle(.plain)
                 .help(computer.displayName)
             }
-            Divider()
-            HStack {
-                Image(systemName: "laptopcomputer").font(.title2)
-                Text(L("This Mac")).font(.headline)
-                Spacer()
-                Text(model.sharingStatus).foregroundStyle(.secondary).font(.callout)
+            VStack(alignment: .leading, spacing: 9) {
+                HStack {
+                    Label(L("This Mac"), systemImage: "laptopcomputer").font(.headline)
+                    Spacer()
+                    Text(model.sharingStatus).foregroundStyle(.secondary).font(.callout)
+                }
+                SharingControls(model: model).controlSize(.small)
             }
-            SharingControls(model: model).controlSize(.small)
+            .padding(12).background(.primary.opacity(0.05), in: .rect(cornerRadius: 16))
             Incoming(model: model, openWindow: app.showWindow)
-            Divider()
             HStack(spacing: 10) {
-                Button(L("Open Fommi")) { openHome() }.keyboardShortcut("0")
+                Button { openHome() } label: {
+                    Label(L("Open Fommi"), systemImage: "arrow.up.right.square")
+                }.keyboardShortcut("0").buttonStyle(.glassProminent).tint(theme.strong)
                 Button(L("Quit Fommi")) { NSApp.terminate(nil) }.keyboardShortcut("q")
-            }.buttonSizing(.flexible)
+            }
+            .controlSize(.large).buttonSizing(.flexible)
         }
     }
 
     private func peek(_ computer: Computer) -> some View {
-        VStack(spacing: 13) {
-            HStack(spacing: 10) {
-                DeviceArt(kind: computer.kind, width: 72)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(computer.displayName).font(.system(size: 17, weight: .semibold)).lineLimit(1)
-                    ConnectionLabel(model: model, computer: computer, dot: true)
-                }
-                Spacer()
-            }.padding(11).background(theme.soft.opacity(0.14), in: .rect(cornerRadius: 16))
-            ZStack(alignment: .topLeading) {
-                Color.black.opacity(0.9)
-                if model.session.previewVisible, let image = model.session.preview {
-                    Image(decorative: image, scale: 1).resizable().scaledToFit()
-                    if model.demo { DemoTag().padding(9) }
-                    else if model.session.live {
-                        Text(L("Live")).padding(7).background(.regularMaterial, in: .capsule).padding(8)
+        VStack(spacing: 12) {
+            VStack(spacing: 0) {
+                ZStack(alignment: .topLeading) {
+                    Color.black.opacity(0.9)
+                    if model.session.previewVisible, let image = model.session.preview {
+                        Image(decorative: image, scale: 1).resizable().scaledToFit()
+                        if !model.demo && model.session.live {
+                            Text(L("Live")).padding(7).background(.regularMaterial, in: .capsule).padding(8)
+                        }
+                    } else {
+                        Text(model.session.phase == .connected ? L("Preview unavailable") : model.session.phase.title)
+                            .foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                } else {
-                    Text(model.session.phase == .connected ? L("Preview unavailable") : model.session.phase.title)
-                        .foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            }.frame(width: 312, height: 176).clipShape(.rect(cornerRadius: 14))
-                .accessibilityLabel(model.demo ? L("Demo desktop · View only") : L("Session picture"))
-            Button(L("Open session")) { model.openSession(); app.showWindow() }
-                .buttonStyle(PrimaryButton(wide: true))
-            Button(role: .destructive) { model.disconnect() } label: {
-                Label(L("Disconnect"), systemImage: "rectangle.portrait.and.arrow.right").foregroundStyle(.red)
-            }.buttonSizing(.flexible)
-            Incoming(model: model, openWindow: app.showWindow)
-            Divider()
-            Button {
-                model.openSession(picture: true)
-                app.showWindow()
-            } label: {
-                HStack {
-                    Label(L("Picture settings"), systemImage: "slider.horizontal.3")
-                    Spacer()
-                    Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                }.contentShape(.rect)
+                }.frame(width: 312, height: 176)
+                    .accessibilityLabel(model.demo ? L("Demo desktop · View only") : L("Session picture"))
+                HStack(spacing: 10) {
+                    DeviceArt(kind: computer.kind, width: 46)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(computer.displayName).font(.headline).lineLimit(1).help(computer.displayName)
+                        ConnectionLabel(model: model, computer: computer, dot: true).font(.callout)
+                    }
+                    Spacer(minLength: 0)
+                    Text(model.session.canControl ? L("Control allowed") : L("View only"))
+                        .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        .padding(.horizontal, 9).padding(.vertical, 5)
+                        .background(.primary.opacity(0.06), in: .capsule)
+                }.padding(12)
             }
-            Divider()
-            HStack {
-                Button { model.navigate(.all); app.showWindow() } label: {
-                    Label(L("Switch computer"), systemImage: "desktopcomputer")
+            .background(theme.soft.opacity(0.13))
+            .clipShape(.rect(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.primary.opacity(0.10)))
+
+            HStack(spacing: 10) {
+                Button { model.openSession(); app.showWindow() } label: {
+                    Label(L("Open session"), systemImage: "arrow.up.right")
+                }.buttonStyle(PrimaryButton(wide: true))
+                Button(role: .destructive) { model.disconnect() } label: {
+                    Label(L("Disconnect"), systemImage: "rectangle.portrait.and.arrow.right")
+                        .foregroundStyle(.red)
+                }.controlSize(.large)
+            }
+            Incoming(model: model, openWindow: app.showWindow)
+            HStack(spacing: 8) {
+                tool(L("Picture settings"), "slider.horizontal.3") {
+                    model.openSession(picture: true)
+                    app.showWindow()
                 }
-                Spacer()
-                Button { openHome() } label: {
-                    Label(L("Open Fommi"), systemImage: "arrow.up.right.square")
+                tool(L("Switch computer"), "desktopcomputer") {
+                    model.navigate(.all)
+                    app.showWindow()
                 }
-            }.font(.system(size: 13))
+                tool(L("Open Fommi"), "house") { openHome() }
+            }
         }
+    }
+
+    private func tool(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                Image(systemName: symbol).font(.title3)
+                Text(title).font(.caption.weight(.medium)).multilineTextAlignment(.center)
+                    .lineLimit(2).minimumScaleFactor(0.9).padding(.horizontal, 6)
+            }
+            .frame(maxWidth: .infinity, minHeight: 59)
+            .contentShape(.rect(cornerRadius: 16))
+            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
     }
 
     private func openHome() {

@@ -272,11 +272,8 @@ struct MacSettings: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                HStack {
-                    Text(L("Settings")).font(.system(size: 32, weight: .bold, design: .rounded))
-                        .accessibilityAddTraits(.isHeader)
-                    if model.demo { DemoTag() }
-                }
+                Text(L("Settings")).font(.system(size: 32, weight: .bold, design: .rounded))
+                    .accessibilityAddTraits(.isHeader)
                 group(L("Personalization")) {
                     SettingLine(title: L("Appearance"), icon: "circle.lefthalf.filled", id: "settings.appearance") {
                         AppearancePicker(selection: $model.appearance).labelsHidden()

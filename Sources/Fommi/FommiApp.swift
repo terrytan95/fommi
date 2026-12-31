@@ -205,11 +205,12 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
         presentPanel(in: button, anchor: button.bounds, edge: .minY)
     }
 
-    func previewMenu() {
-        guard model.demo, let view = window.contentView else { return }
-        let y = view.isFlipped ? 40.0 : view.bounds.height - 40
-        presentPanel(in: view, anchor: NSRect(x: view.bounds.width - 192, y: y, width: 1, height: 1),
-                     edge: view.isFlipped ? .maxY : .minY)
+    func previewMenu(at button: CGRect) {
+        guard model.demo, let view = window.contentView, !button.isEmpty else { return }
+        var anchor = button
+        if !view.isFlipped { anchor.origin.y = view.bounds.height - button.maxY }
+        let inHeader = model.canvas || model.setup != nil
+        presentPanel(in: view, anchor: anchor, edge: inHeader ? (view.isFlipped ? .maxY : .minY) : .maxX)
     }
 
     nonisolated static func popoverBehavior(_ original: NSWindow.CollectionBehavior,
