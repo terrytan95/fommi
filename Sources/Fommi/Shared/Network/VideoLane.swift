@@ -10,15 +10,35 @@ struct BurstHeader: Codable, Sendable {
     var valid: Bool { id > 0 && (1...Self.maximum).contains(bytes) }
     var count: Int { (bytes + Self.chunk - 1) / Self.chunk }
 
-    func fragments(_ data: Data) -> [Data] {
+    // One padded XOR block can repair one missing fragment, including the short tail.
+    static let parityIndex = 96
+
+    static func xor(_ source: Data, into block: inout Data) {
+        block.withUnsafeMutableBytes { (dst: UnsafeMutableRawBufferPointer) in
+            source.withUnsafeBytes { (src: UnsafeRawBufferPointer) in
+                for i in 0..<src.count { dst[i] ^= src[i] }
+            }
+        }
+    }
+
+    func fragments(_ data: Data, parity: Bool = false) -> [Data] {
         guard valid, data.count == bytes else { return [] }
-        return (0..<count).map { index in
+        var result = (0..<count).map { index in
             let offset = data.startIndex + index * Self.chunk
             var packet = withUnsafeBytes(of: id.bigEndian) { Data($0) }
             packet.append(UInt8(index))
             packet.append(data[offset..<min(offset + Self.chunk, data.endIndex)])
             return packet
         }
+        if parity, count >= 4 {
+            var block = Data(count: Self.chunk)
+            for packet in result { Self.xor(packet.dropFirst(5), into: &block) }
+            var extra = withUnsafeBytes(of: id.bigEndian) { Data($0) }
+            extra.append(UInt8(Self.parityIndex))
+            extra.append(block)
+            result.append(extra)
+        }
+        return result
     }
 }
 
@@ -30,7 +50,8 @@ struct BurstBuffer {
         guard (6...(BurstHeader.chunk + 5)).contains(data.count) else { return }
         let id = data.prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
         let index = Int(data[data.startIndex + 4])
-        guard id > consumed, id - consumed <= 5, index < 96 else { return }
+        guard id > consumed, id - consumed <= 5, index < BurstHeader.parityIndex ||
+              (index == BurstHeader.parityIndex && data.count == BurstHeader.chunk + 5) else { return }
         chunks[id, default: [:]][index] = Data(data.dropFirst(5))
     }
 
@@ -40,9 +61,24 @@ struct BurstBuffer {
         consumed = id
     }
 
-    mutating func take(_ header: BurstHeader) -> Data? {
+    mutating func take(_ header: BurstHeader, parity: Bool = false) -> Data? {
         guard header.valid, header.id > consumed, header.id - consumed == 1,
-              let set = chunks[header.id], set.count == header.count else { return nil }
+              var set = chunks[header.id], set.count >= header.count else { return nil }
+        if let extra = set.removeValue(forKey: BurstHeader.parityIndex), parity,
+           header.count >= 4, set.count == header.count - 1 {
+            var block = Data(extra)
+            var missing: Int?
+            for i in 0..<header.count {
+                if let part = set[i] {
+                    guard part.count == min(BurstHeader.chunk, header.bytes - i * BurstHeader.chunk) else { return nil }
+                    BurstHeader.xor(part, into: &block)
+                } else if missing == nil { missing = i }
+                else { return nil }
+            }
+            guard let missing else { return nil }
+            set[missing] = block.prefix(min(BurstHeader.chunk, header.bytes - missing * BurstHeader.chunk))
+        }
+        guard set.count == header.count else { return nil }
         var bytes = Data()
         bytes.reserveCapacity(header.bytes)
         for i in 0..<header.count {
@@ -55,6 +91,21 @@ struct BurstBuffer {
     }
 }
 
+struct CursorSample: Codable, Sendable {
+    let serial: UInt64
+    let point: CursorPosition
+}
+
+struct BurstWarmup {
+    private var remaining = 3
+
+    mutating func cap(_ requested: Int) -> Int {
+        guard remaining > 0 else { return requested }
+        remaining -= 1
+        return min(16, requested)
+    }
+}
+
 // Session credentials never travel in the clear. Pin the peer already approved on
 // this TLS link, then require proof of the one-use nonce delivered over that link.
 @MainActor final class VideoLane {
@@ -63,6 +114,9 @@ struct BurstBuffer {
     private var timeout: Task<Void, Never>?
     private var pacing: Task<Void, Never>?
     private var sequence: UInt32 = 0
+    private var warmup = BurstWarmup()
+    var enhanced = false
+    var onCursor: ((CursorSample) -> Void)?
     private var buffer = BurstBuffer()
     private var waiting: (BurstHeader, CheckedContinuation<Data?, Never>)?
     private(set) var ready = false
@@ -160,8 +214,15 @@ struct BurstBuffer {
                     timeout?.cancel()
                     return
                 }
+                if bytes.starts(with: [0, 0, 0, 0]), bytes.count <= 184, enhanced, let onCursor,
+                   let sample = try? JSONDecoder().decode(CursorSample.self, from: bytes.dropFirst(4)),
+                   sample.serial > 0, sample.point.valid {
+                    onCursor(sample)
+                    receive(nil)
+                    return
+                }
                 buffer.insert(bytes)
-                if let (header, waiter) = waiting, let frame = buffer.take(header) {
+                if let (header, waiter) = waiting, let frame = buffer.take(header, parity: enhanced) {
                     waiting = nil
                     waiter.resume(returning: frame)
                 }
@@ -176,17 +237,26 @@ struct BurstBuffer {
         })
     }
 
-    func transmit(_ bytes: Data, limit: Int? = nil) -> BurstHeader? {
-        // Start below a full burst while the new path is still warming up.
-        let cap = limit.map { sequence < 3 ? min($0, 16) : $0 } ?? 96
-        guard pacing == nil, bytes.count <= cap * BurstHeader.chunk else { return nil }
-        guard ready, !stopped, sequence < .max, (1...BurstHeader.maximum).contains(bytes.count) else { return nil }
+    func sendCursor(_ sample: CursorSample) -> Bool {
+        guard enhanced, ready, !stopped, sample.point.valid,
+              let bytes = try? JSONEncoder().encode(sample) else { return false }
+        send(Data(count: 4) + bytes) // Video sequence zero is reserved for cursor updates.
+        return true
+    }
+
+    func transmit(_ bytes: Data, limit: Int? = nil, fragmentLimit: Int? = nil) -> BurstHeader? {
+        guard ready, !stopped, pacing == nil, sequence < .max,
+              (1...BurstHeader.maximum).contains(bytes.count) else { return nil }
+        // Count opportunities, even if the first deltas only fit on TCP.
+        let requested = fragmentLimit ?? limit ?? 96
+        let cap = limit == nil ? requested : warmup.cap(requested)
+        guard bytes.count <= cap * BurstHeader.chunk else { return nil }
         sequence += 1
         let header = BurstHeader(id: sequence, bytes: bytes.count)
-        let parts = header.fragments(bytes)
+        let parts = header.fragments(bytes, parity: fragmentLimit != nil && header.count < cap)
         if limit != nil, parts.count > 4 {
             // Never queue a second burst behind this one. A busy lane uses TLS.
-            let batch = cap <= 16 ? 3 : 4
+            let batch = cap <= 16 ? 3 : cap <= 32 ? 4 : 6
             pacing = Task(priority: .userInitiated) { [weak self] in
                 for i in stride(from: 0, to: parts.count, by: batch) {
                     if i > 0 {
@@ -211,7 +281,7 @@ struct BurstBuffer {
     func read(_ header: BurstHeader, relayFPS: Int? = nil) async -> Data? {
         guard !stopped, header.valid, header.id > buffer.consumed,
               header.id - buffer.consumed == 1, waiting == nil else { return nil }
-        if let frame = buffer.take(header) { return frame }
+        if let frame = buffer.take(header, parity: enhanced) { return frame }
         // On a relay, wait about two frames for reordering before requesting a keyframe.
         let waitMS = relayFPS.map { min(75, max(25, 2_000 / max(1, $0))) } ?? 75
         let deadline = Task { [weak self] in
@@ -227,6 +297,7 @@ struct BurstBuffer {
     }
 
     func close() {
+        onCursor = nil
         pacing?.cancel()
         pacing = nil
         stopped = true

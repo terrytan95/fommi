@@ -637,3 +637,9 @@
 "Request number" = "请求编号";
 "Only continue if both devices show the same request number." = "请确认两台设备上的请求编号一致。";
 "Numbers match" = "编号一致";
+"Prefer QUIC (UDP)" = "优先使用 QUIC（UDP）";
+"TCP only" = "仅使用 TCP";
+"TCP during network instability" = "网络不稳，暂用 TCP";
+"Transport mode" = "传输模式";
+"Unnamed device" = "未命名设备";
+"Applies to new connections. Control and keyframes always use TCP." = "下次连接时生效。控制指令和关键帧始终通过 TCP 传输。";

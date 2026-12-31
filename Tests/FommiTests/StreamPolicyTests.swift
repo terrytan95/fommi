@@ -53,8 +53,12 @@ import Testing
     defer { prefs.removePersistentDomain(forName: suite) }
     let workspace = Workspace(storage: prefs)
     #expect(workspace.streamQuality == .balanced)
+    #expect(workspace.transportMode == .auto)
+    workspace.transportMode = .tcp
     workspace.streamQuality = .detail
     let demo = Workspace(demoAt: .now)
+    demo.transportMode = .quic
+    #expect(Workspace(storage: prefs).transportMode == .tcp)
     demo.streamQuality = .economy
     #expect(Workspace(storage: prefs).streamQuality == .detail)
     let manual = Picture(resolution: .qhd, rate: .oneTwenty)
@@ -134,4 +138,49 @@ import Testing
     state.updateAutomatic(Picture(resolution: .fullHD, rate: .fortyFive))
     state.updateAutomatic(Picture(resolution: .hd, rate: .thirty))
     #expect(state.requested == preference && state.applied?.rate == .fortyFive && state.applied?.resolution == .fullHD)
+}
+
+@Test func negotiatedParityRepairsOnlyOneMissingPart() {
+    let source = Data((0..<(BurstHeader.chunk * 4 + 13)).map { UInt8(truncatingIfNeeded: $0) })
+    let header = BurstHeader(id: 1, bytes: source.count)
+    let packets = header.fragments(source, parity: true)
+    #expect(packets.count == header.count + 1)
+    for missing in 0..<header.count {
+        var buffer = BurstBuffer()
+        for i in packets.indices.reversed() where i != missing { buffer.insert(packets[i]) }
+        let legacy = buffer.take(header)
+        let repaired = buffer.take(header, parity: true)
+        #expect(legacy == nil && repaired == source)
+    }
+    var missingTwo = BurstBuffer()
+    packets.dropFirst(2).forEach { missingTwo.insert($0) }
+    let incomplete = missingTwo.take(header, parity: true)
+    #expect(incomplete == nil)
+}
+
+@Test func adaptiveTransportLimitsAndRecovery() throws {
+    var warmup = BurstWarmup()
+    let limits = (0..<4).map { _ in warmup.cap(48) }
+    #expect(limits == [16, 16, 16, 48])
+    var policy = StreamPolicy()
+    #expect(policy.fragments(maximum: 96, fps: 60, relay: true) == 48)
+    #expect(policy.fragments(maximum: 96, fps: 120, relay: true) == 32)
+    policy.echo(220)
+    #expect(policy.useDatagrams(.auto))
+    policy.echo(220)
+    #expect(!policy.useDatagrams(.auto) && policy.useDatagrams(.quic))
+    #expect(policy.fragments(maximum: 96, fps: 60, relay: false) == 24)
+    for _ in 0..<25 { policy.echo(5) }
+    #expect(policy.useDatagrams(.auto) && !policy.useDatagrams(.tcp))
+    policy.lost()
+    #expect(policy.fragments(maximum: 48, fps: 60, relay: true) == 16)
+    #expect(policy.fragments(maximum: 8, fps: 60, relay: true) == 8)
+    for cap in [7, 97] {
+        #expect(throws: Problem.incompatible) {
+            try Packet(type: .pull, budget: 100, datagrams: true, fragmentLimit: cap).encode()
+        }
+    }
+    #expect(throws: Problem.incompatible) { try Packet(type: .pull, budget: 100, fragmentLimit: 48).encode() }
+    #expect(throws: Problem.incompatible) { try Packet(type: .pull, cursorSerial: 1).encode() }
+    #expect(throws: Problem.incompatible) { try Packet(type: .cursor, cursor: .init(x: 0, y: 0), cursorSerial: 0).encode() }
 }

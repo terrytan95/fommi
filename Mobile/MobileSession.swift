@@ -1,6 +1,34 @@
 import Combine
 import GameController
 import SwiftUI
+import UIKit
+
+// Scope rotation to the window hosting this canvas, including when another display is attached.
+private struct LandscapeRequest: UIViewRepresentable {
+    final class Anchor: UIView {
+        private weak var scene: UIWindowScene?
+        private var original: UIInterfaceOrientationMask?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window?.windowScene !== scene else { return }
+            if let original { scene?.requestGeometryUpdate(.iOS(interfaceOrientations: original)) }
+            original = nil
+            scene = window?.windowScene
+            guard let scene else { return }
+            let orientation = scene.effectiveGeometry.interfaceOrientation
+            guard orientation.isPortrait else { return }
+            original = orientation == .portrait ? .portrait : .portraitUpsideDown
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscape)) { [weak self] _ in
+                // Split-view windows can refuse rotation. Keep fullscreen usable in place.
+                self?.original = nil
+            }
+        }
+    }
+
+    func makeUIView(context: Context) -> Anchor { Anchor() }
+    func updateUIView(_ view: Anchor, context: Context) {}
+}
 
 // Reuse the decoded picture. Navigating this overview never sends a pointer event.
 private struct PictureOverview: View {
@@ -85,6 +113,7 @@ struct MobileSession: View {
         Group {
             if fullScreen && !external {
                 immersiveCanvas
+                    .background { LandscapeRequest().allowsHitTesting(false) }
             } else {
                 normalCanvas
             }
@@ -151,27 +180,43 @@ struct MobileSession: View {
     }
 
     private var immersiveCanvas: some View {
-        ZStack {
-            SessionCanvas(model: model, fill: fill, inputSuspended: model.pictureOpen)
-                .ignoresSafeArea(.container)
-                .accessibilityIdentifier("session.fullscreen.canvas")
-                .privacySensitive()
-            VStack {
-                if toolbarBelow { Spacer() }
-                HStack(alignment: .center, spacing: 5) {
-                    if model.demo { DemoTag() }
-                    Spacer(minLength: 0)
-                    floatingTools
+        GeometryReader { proxy in
+            // Use the same full window and rotation for the video, touch surface and tools.
+            let safe = proxy.safeAreaInsets
+            let width = proxy.size.width + safe.leading + safe.trailing
+            let height = proxy.size.height + safe.top + safe.bottom
+            let turn = height > width
+            let inset = turn ? EdgeInsets(top: safe.trailing, leading: safe.top,
+                                          bottom: safe.leading, trailing: safe.bottom) : safe
+            ZStack {
+                SessionCanvas(model: model, fill: fill, inputSuspended: model.pictureOpen)
+                    .environment(\.fullScreenPicture, true)
+                    .accessibilityIdentifier("session.fullscreen.canvas")
+                    .privacySensitive()
+                ZStack {
+                    VStack {
+                        if toolbarBelow { Spacer() }
+                        HStack(alignment: .center, spacing: 5) {
+                            if model.demo { DemoTag() }
+                            Spacer(minLength: 0)
+                            floatingTools
+                        }
+                        if !toolbarBelow { Spacer() }
+                    }.padding(.horizontal, 10).padding(.vertical, 6)
+                    if !collapsed && !model.pictureOpen {
+                        PictureOverview(session: model.session)
+                            .padding(14)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity,
+                                   alignment: toolbarBelow ? .topLeading : .bottomLeading)
+                    }
                 }
-                if !toolbarBelow { Spacer() }
-            }.padding(.horizontal, 10).padding(.vertical, 6)
-            if !collapsed && !model.pictureOpen {
-                PictureOverview(session: model.session)
-                    .padding(14)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity,
-                           alignment: toolbarBelow ? .topLeading : .bottomLeading)
+                .padding(inset)
             }
+            .frame(width: turn ? height : width, height: turn ? width : height)
+            .rotationEffect(.degrees(turn ? 90 : 0))
+            .position(x: width / 2 - safe.leading, y: height / 2 - safe.top)
         }
+        .ignoresSafeArea(.keyboard)
         .background(Color.black.ignoresSafeArea())
         .accessibilityAction(.escape) { setFullScreen(false) }
     }

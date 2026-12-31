@@ -637,3 +637,9 @@
 "Request number" = "要求編號";
 "Only continue if both devices show the same request number." = "請確認兩台裝置上的要求編號相同。";
 "Numbers match" = "編號相符";
+"Prefer QUIC (UDP)" = "優先使用 QUIC（UDP）";
+"TCP only" = "僅使用 TCP";
+"TCP during network instability" = "網路不穩，暫用 TCP";
+"Transport mode" = "傳輸模式";
+"Unnamed device" = "未命名裝置";
+"Applies to new connections. Control and keyframes always use TCP." = "下次連線時生效。控制指令和關鍵影格一律透過 TCP 傳輸。";

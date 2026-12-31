@@ -20,7 +20,7 @@ For immediate control, use **Add computer → Pairing code**. Ask the owner to c
 
 ## Full screen
 
-Use the expand button on the session bar. **Fill screen** follows the current window, including rotation, without changing the host display. If the aspect ratios differ, drag the overview to reach cropped edges. A horizontal two-finger swipe pans a wide desktop. Vertical two-finger motion scrolls the remote app until you pinch to zoom. In Trackpad mode a tap with the pointer outside the visible area first reveals it. Tap again to click. **Fit picture** shows every corner with bars where needed.
+Use the expand button on the session bar to request landscape. Exit to return to the original portrait orientation. If the window stays in portrait, the picture and controls rotate together inside it. **Fill screen** follows the current window, including rotation, without changing the host display. If the aspect ratios differ, drag the overview to reach cropped edges. A horizontal two-finger swipe pans a wide desktop. Vertical two-finger motion scrolls the remote app until you pinch to zoom. In Trackpad mode a tap with the pointer outside the visible area first reveals it. Tap again to click. **Fit picture** shows every corner with bars where needed.
 
 The floating bar has exit, fit or fill, keyboard when allowed, more actions and collapse. **More actions** contains picture settings, controls, toolbar placement and disconnect. Collapse hides the overview too. The chevron brings the bar back. A separate external display keeps its own keyboard and trackpad layout. Demo and view-only sessions stay view-only.
 
@@ -37,7 +37,7 @@ Open **Settings → Controls** or tap the hand in a session. Search by setting n
 | Touch | Direct maps a tap to the fitted image. Trackpad moves a virtual pointer from the center, then taps at its position. You can switch fingers to Direct automatically when a pointing device is present. Bluetooth setup stays in system Settings. |
 | Touch and hold | Choose secondary click or drag. Tap with two fingers for a secondary click. During a drag, touch down with another finger before lifting the first one to continue. Lift all fingers to release. |
 | Trackpad | Set independent pointer and scroll speeds from 0.25× to 2.5×. Natural scrolling changes two-finger direction. Hardware scroll events retain the system’s direction. |
-| Pinch | Picture zooms locally from 1× to 5×. Pan a magnified picture with two fingers. App mode and physical trackpad pinch send zoom shortcuts. Support depends on the app and keyboard layout. |
+| Pinch | Picture zooms locally from 1× to 5×. Pan a magnified picture with two fingers. You can pan and pinch in one gesture. Full screen and view-only sessions always zoom the picture with touch. Outside full screen, App mode sends zoom shortcuts during control. Physical trackpad pinches still send shortcuts when control is allowed. Support depends on the app and keyboard layout. |
 | Keyboard | Opt into showing the keyboard for text fields. A supported Mac reports a focus flag under an approved control grant. The keyboard panel always includes Esc. You can also show Esc on the session bar when a physical keyboard is present. |
 | Windows | Fill each eligible foreground window on the main display once per session. Manual resizing stays in effect. Disabling this option leaves earlier window changes in place. |
 | External display | With a separate display scene connected, move the picture to it and use the device as a keyboard and touchpad. The OS can also mirror the device independently of Fommi. |
@@ -90,6 +90,10 @@ Open **Session picture → Stream quality** on a current Apple connection. The c
 - **Low latency** caps the window at two, reduces bitrate and skips background detail passes.
 - **Fine detail** permits a higher bitrate. It shares Balanced's lossless refresh for static regions.
 - **Data saver** reduces bitrate and caps Auto at a smaller resolution. It skips idle refinement.
+
+In **Settings → Session settings → Transport mode**, choose **Auto**, **Prefer QUIC (UDP)** or **TCP only** before connecting. Auto pauses datagram video during sustained high latency or jitter. Prefer QUIC continues trying eligible frames while the lane is healthy. Both modes fall back to TCP when UDP is unavailable.
+
+With 0.0.43 on both Apple endpoints, the relay warms up even when initial frames exceed the starting limit. The sender adjusts burst size and pacing, adding one repair fragment when space permits for frames of four or more fragments. A single missing fragment can then be recovered without resetting the decoder. Cursor updates can use the same lane with ordered TCP checkpoints. Input events stay on TCP.
 
 The authenticated TLS connection keeps control events, keyframes, lossless strips and fallback video ordered. A session-bound, pinned QUIC channel can carry small dependent frames. Missing sequences or incomplete fragments cause a decoder reset and a request for a fresh frame over TLS. Unsupported or blocked UDP keeps TCP usable. The embedded Tailscale relay permits UDP only for the loopback port pair of the ticket-authorized TCP connection. A Tailscale label identifies that bridge. It cannot distinguish a direct path from a relay.
 

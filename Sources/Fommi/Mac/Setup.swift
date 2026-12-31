@@ -292,6 +292,8 @@ struct MacSettings: View {
                         SettingsLink(title: L("Default picture settings"), icon: "slider.horizontal.3") {
                             model.panel = .picture(nil)
                         }.accessibilityIdentifier("settings.picture")
+                        Divider()
+                        TransportSetting(mode: $model.transportMode)
                         if !model.demo {
                             Divider()
                             SnapshotSetting(snapshots: model.snapshots)
@@ -301,6 +303,7 @@ struct MacSettings: View {
                     }
                     if !model.demo {
                         VStack(alignment: .leading, spacing: 5) {
+                            Label(TransportSetting.explanation, systemImage: "arrow.left.arrow.right")
                             Label(SnapshotSetting.explanation, systemImage: "photo.on.rectangle")
                             Label(L("Sharing stays off until you enable it. Unlock this Mac using macOS."), systemImage: "power")
                         }

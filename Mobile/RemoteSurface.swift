@@ -2,7 +2,12 @@ import GameController
 import SwiftUI
 import UIKit
 
+extension EnvironmentValues {
+    @Entry var fullScreenPicture = false
+}
+
 struct RemoteSurface: UIViewRepresentable {
+    @Environment(\.fullScreenPicture) private var fullScreenPicture
     let model: Workspace
     var externalTrackpad = false
     var coverage = CGSize(width: 1, height: 1)
@@ -15,6 +20,7 @@ struct RemoteSurface: UIViewRepresentable {
     }
 
     func updateUIView(_ view: TouchSurface, context: Context) {
+        view.localPinch = fullScreenPicture
         view.bind(model, external: externalTrackpad, coverage: coverage)
     }
 
@@ -23,6 +29,7 @@ struct RemoteSurface: UIViewRepresentable {
 
 final class TouchSurface: UIView, UIGestureRecognizerDelegate {
     private weak var model: Workspace?
+    var localPinch = false
     private var external = false
     private var coverage = CGSize(width: 1, height: 1)
     private var stream: StreamKey?
@@ -99,7 +106,9 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
 
     private func start(_ point: CGPoint, id: Int, model: Workspace) -> TouchInteraction {
         let mode = model.controls.touchMode(pointerConnected: !GCMouse.mice().isEmpty, external: external)
-        return TouchInteraction(first: .init(id: id, position: point), size: bounds.size, controls: model.controls,
+        var controls = model.controls
+        if localPinch || !model.session.canControl { controls.pinch = .picture }
+        return TouchInteraction(first: .init(id: id, position: point), size: bounds.size, controls: controls,
                                 mode: mode, windows: model.library.computer(model.session.target)?.kind == .pc,
                                 pointer: model.session.pointer, picture: model.session.transform.fitting(coverage))
     }

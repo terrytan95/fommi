@@ -74,6 +74,7 @@ import Testing
         host.shutdown()
         for suffix in [".host", ".viewer"] { UserDefaults.standard.removePersistentDomain(forName: suite + suffix) }
     }
+    host.trustStore = TestTrust()
     host.pairingStore = try TemporaryVault()
     client.pairingStore = try TemporaryVault()
     client.endSetup()
@@ -224,6 +225,7 @@ import Testing
     }
     try await waitFor { client.canvas && client.session.canControl }
     let saved = try #require(store.devices.first)
+    #expect(saved.name == PairDigits.localDeviceName)
     let record = try #require(client.library.computers.first)
     #expect(client.pins[record.id] == saved.host)
     client.disconnect()

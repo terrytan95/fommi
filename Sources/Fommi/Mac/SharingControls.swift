@@ -56,7 +56,7 @@ struct TrustedDevices: View {
                     .foregroundStyle(.secondary)
                 ForEach(model.trustedDevices, id: \.controller.bytes) { device in
                     HStack {
-                        Label(device.controller.display, systemImage: "checkmark.shield").font(.callout.monospaced())
+                        Label(device.displayName, systemImage: "checkmark.shield").lineLimit(2)
                         Spacer()
                         Button(L("Revoke")) { selected = device; confirming = true }
                     }

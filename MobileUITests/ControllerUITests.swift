@@ -560,7 +560,11 @@ final class ControllerUITests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(frame.height, 44 - epsilon, id)
                 XCTAssertTrue(bounds.insetBy(dx: -1, dy: -1).contains(frame), id)
                 if let prior = previous {
-                    XCTAssertGreaterThanOrEqual(frame.minX - prior.maxX, 8 - epsilon, id)
+                    if ids.first == "exitFullscreen" && bounds.width < bounds.height {
+                        XCTAssertGreaterThanOrEqual(frame.minY - prior.maxY, 8 - epsilon, id)
+                    } else {
+                        XCTAssertGreaterThanOrEqual(frame.minX - prior.maxX, 8 - epsilon, id)
+                    }
                 }
                 previous = frame
             }
@@ -598,18 +602,28 @@ final class ControllerUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["session.picture.heading"].exists)
         let overview = app.descendants(matching: .any)["session.overview"].firstMatch
         XCTAssertTrue(overview.waitForExistence(timeout: 6))
+        let window = app.windows.firstMatch
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            let wide = expectation(for: NSPredicate { _, _ in window.frame.width > window.frame.height }, evaluatedWith: window)
+            wait(for: [wide], timeout: 8)
+        } else if window.frame.width < window.frame.height {
+            // In a fixed portrait window, the landscape toolbar runs down the right edge.
+            XCTAssertGreaterThan(app.buttons["session.exitFullscreen"].frame.midX, window.frame.width * 0.8)
+        }
         checkButtons(["exitFullscreen", "fit", "fullscreen.more", "toolbar"])
-        checkScreen("11-Fullscreen-Portrait")
+        checkScreen("11-Automatic-Landscape")
         let originalPosition = try XCTUnwrap(overview.value as? String)
-        overview.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        overview.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.9)).tap()
         let moved = expectation(for: NSPredicate(format: "value != %@", originalPosition), evaluatedWith: overview)
         wait(for: [moved], timeout: 4)
         XCTAssertTrue(overview.isHittable)
         XCTAssertNotEqual(overview.value as? String, originalPosition)
         tap("session.fit")
         XCTAssertTrue(overview.waitForNonExistence(timeout: 3))
+        let canvas = app.descendants(matching: .any)["session.fullscreen.canvas"].firstMatch
+        canvas.pinch(withScale: 1.8, velocity: 1.5)
+        tap("session.resetZoom")
         tap("session.fill")
-        device.orientation = .landscapeLeft
         XCTAssertTrue(app.buttons["session.exitFullscreen"].waitForExistence(timeout: 8))
         checkButtons(["exitFullscreen", "fit", "fullscreen.more", "toolbar"])
         checkScreen("12-Fullscreen-Landscape")
@@ -623,10 +637,10 @@ final class ControllerUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["session.picture.heading"].waitForExistence(timeout: 5))
         tap("Close picture settings")
         tap("session.exitFullscreen")
-        XCTAssertTrue(app.staticTexts["session.landscape"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["session.portrait"].waitForExistence(timeout: 8))
         checkButtons(regular)
         let landscape = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        landscape.name = "14-Session-Landscape"
+        landscape.name = "14-Session-Restored"
         landscape.lifetime = .keepAlways
         add(landscape)
         tap("session.disconnect")

@@ -118,6 +118,32 @@ struct SettingLine<Control: View>: View {
     }
 }
 
+struct TransportSetting: View {
+    @Binding var mode: TransportMode
+    static var explanation: String {
+        L("Applies to new connections. Control and keyframes always use TCP.")
+    }
+
+    var body: some View {
+        #if os(macOS)
+        SettingLine(title: L("Transport mode"), icon: "arrow.left.arrow.right", id: "settings.transport") {
+            picker.labelsHidden().controlSize(.large)
+        }
+        #else
+        picker
+        #endif
+    }
+
+    private var picker: some View {
+        Picker(selection: $mode) {
+            ForEach(TransportMode.allCases, id: \.self) { Text($0.title).tag($0) }
+        } label: {
+            SettingLabel(title: L("Transport mode"), icon: "arrow.left.arrow.right")
+        }
+        .pickerStyle(.menu).accessibilityIdentifier("settings.transport")
+    }
+}
+
 struct PicturePresetMenu: View {
     @Bindable var model: Workspace
     @Environment(\.fommiTheme) private var theme

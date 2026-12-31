@@ -141,6 +141,7 @@ import Testing
         }),
         AnyView(ColorThemeSetting(selection: .constant(.mint), demo: true)),
         AnyView(FrostSetting(enabled: .constant(true))),
+        AnyView(TransportSetting(mode: .constant(.quic))),
         AnyView(SettingLine(title: L("Language"), icon: "globe", id: "language") {
             LanguagePicker(selection: .constant(.system)).labelsHidden().controlSize(.large)
         }),
@@ -148,9 +149,12 @@ import Testing
         AnyView(SettingsLink(title: L("Pair a mobile device"), icon: "iphone.and.arrow.forward") {}.disabled(true)),
         AnyView(SnapshotSetting(snapshots: model.snapshots))
     ]
+    let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: true)
+    defer { window.contentView = nil }
     for width in [CGFloat(530), 656] {
         for row in rows {
             let host = NSHostingView(rootView: row.frame(width: width).modifier(FommiColors(model: model)))
+            window.contentView = host
             #expect(host.fittingSize.height == 48)
         }
     }

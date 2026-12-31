@@ -145,6 +145,16 @@ actor DeviceKeychain: PairingStore {
 struct TrustedDevice: Codable, Equatable {
     let host: Fingerprint
     let controller: Fingerprint
+    var name: String?
+
+    var displayName: String {
+        if let name, PairDigits.validName(name) { return name }
+        return L("Unnamed device")
+    }
+
+    func matches(_ other: Self) -> Bool {
+        host == other.host && controller == other.controller
+    }
 }
 
 // Inbound authority is separate from controller pins. Serialize changes with admission and revocation.

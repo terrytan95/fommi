@@ -70,6 +70,9 @@ struct Packet: Codable, Sendable {
     var relayVideo: Bool?
     // Echoing a relay limit opts into paced delivery and in-session recovery.
     var burstLimit: Int?
+    // Separate opt-in keeps the legacy 8...32 relay contract unchanged.
+    var fragmentLimit: Int?
+    var cursorSerial: UInt64?
 
     // Compact profile keeps the offer within 8 KiB and readable by older controllers.
     static func offer(_ capabilities: PictureCapabilities) -> Packet {
@@ -117,6 +120,11 @@ struct Packet: Codable, Sendable {
         if (type == .requestReveal) != (requestNonce != nil) { return false }
         if let requestNonce, requestNonce.count != 32 || ticket != nil || input != nil || control != nil ||
             choices != nil || picture != nil || cable != nil || desktopOptions != nil || editingText != nil || profile != nil { return false }
+        if let fragmentLimit {
+            guard (8...96).contains(fragmentLimit), datagrams == true,
+                  (type == .offer && adaptive == true) || (type == .pull && budget != nil) else { return false }
+        }
+        if let cursorSerial, type != .cursor || cursorSerial == 0 { return false }
         if let burstLimit {
             guard (8...32).contains(burstLimit), datagrams == true,
                   (type == .offer && adaptive == true) || (type == .pull && budget != nil)

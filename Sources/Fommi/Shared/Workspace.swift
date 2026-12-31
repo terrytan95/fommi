@@ -33,6 +33,10 @@ final class Workspace {
     var frostedBackground: Bool {
         didSet { storage?.set(frostedBackground, forKey: Self.frostKey) }
     }
+    private static let transportKey = "Fommi.transport"
+    var transportMode = TransportMode.auto {
+        didSet { storage?.set(transportMode.rawValue, forKey: Self.transportKey) }
+    }
     private static let streamQualityKey = "Fommi.streamQuality"
     var streamQuality = StreamQuality.balanced {
         didSet { storage?.set(streamQuality.rawValue, forKey: Self.streamQualityKey) }
@@ -179,6 +183,7 @@ final class Workspace {
         snapshots = SessionSnapshots(storage: storage, folder: snapshotFolder)
         self.tailnet = TailnetDirectory(store: storage)
         language = storage.string(forKey: Self.languageKey).flatMap(AppLanguage.init(rawValue:)) ?? .system
+        transportMode = storage.string(forKey: Self.transportKey).flatMap(TransportMode.init(rawValue:)) ?? .auto
         streamQuality = storage.string(forKey: Self.streamQualityKey).flatMap(StreamQuality.init(rawValue:)) ?? .balanced
         colorTheme = storage.string(forKey: Self.colorThemeKey).flatMap(ColorTheme.init(rawValue:)) ?? .mint
         appearance = storage.string(forKey: Self.appearanceKey).flatMap(AppearanceMode.init(rawValue:)) ?? .system
