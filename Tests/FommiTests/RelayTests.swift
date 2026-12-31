@@ -152,8 +152,16 @@ func relayRequiresThreeIdentitiesAndFinalApproval(media: RelayMediaCase) async t
         try await waitFor({ client.session.measurements?.usedDatagrams == true }, seconds: 5)
         #expect(hub.lane == nil && !client.session.canControl)
         let lane = try #require(target.lane)
+        // Reject a concurrent settings change before the host can honor the reset.
+        let unsupported = Picture(resolution: .qhd, rate: .oneTwenty)
+        screen.choices = PictureCapabilities(pairs: screen.choices.pairs.subtracting([unsupported]))
         _ = try #require(lane.transmit(Data([1])))
-        try await waitFor({ screen.resets == 1 && client.session.measurements?.recovered == 1 }, seconds: 5)
+        client.applyPicture(unsupported)
+        try await waitFor({ client.session.problem != nil ||
+            (screen.resets == 1 && client.session.measurements?.recovered == 1) }, seconds: 5)
+        try #require(client.session.problem == nil && screen.resets == 1)
+        #expect(client.session.picture.status == .failed)
+        screen.choices = .jpeg
         #expect(!lane.stopped && client.session.measurements?.usedDatagrams == true)
         _ = try #require(lane.transmit(Data([2])))
         try await waitFor({ screen.resets == 2 && client.session.measurements?.usedDatagrams == false }, seconds: 5)
