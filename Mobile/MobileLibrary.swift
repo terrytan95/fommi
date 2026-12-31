@@ -23,10 +23,12 @@ struct MobileLibrary: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 21) {
                 if searching { search }
-                Text(section == .recent ? L("Pick up where you left off") : section.title)
-                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
+                if !model.library.computers.isEmpty {
+                    Text(section == .recent ? L("Pick up where you left off") : section.title)
+                        .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 notice
                 let pinned = model.filtered(model.library.pinned)
                 if section == .recent && !pinned.isEmpty {
@@ -52,6 +54,7 @@ struct MobileLibrary: View {
             .padding(.horizontal, 20).padding(.vertical, 16)
             .frame(maxWidth: .infinity)
         }
+        .defaultScrollAnchor(model.library.computers.isEmpty && !searching ? .center : .top, for: .alignment)
         .scrollDismissesKeyboard(.interactively)
         .fullScreenCover(isPresented: $scanning) {
             PairingScanner(model: model).preferredColorScheme(model.appearance.scheme)
@@ -179,31 +182,12 @@ struct MobileLibrary: View {
                 Text(L("No matching computers")).font(.title3.bold())
                 Button(L("Clear search")) { model.search = "" }
             } else if model.library.computers.isEmpty {
-                DeviceArt(kind: .laptop, width: 135)
-                Text(L("Add your first computer")).font(.title2.bold())
-                Text(L("Add a LAN or Tailscale address, or enter a six-digit pairing code."))
-                    .foregroundStyle(.secondary)
-                if !model.demo {
-                    Button { model.panel = .pairingCode } label: {
-                        Label(L("Pair with a Mac"), systemImage: "laptopcomputer")
-                    }.buttonStyle(PrimaryButton()).accessibilityIdentifier("empty.pair")
-                        .disabled(model.storageError || model.session.target != nil)
-                    Button { scanning = true } label: {
-                        Label(L("Scan QR code"), systemImage: "qrcode.viewfinder")
-                    }.frame(minHeight: 44).accessibilityIdentifier("empty.scan")
-                        .disabled(model.storageError || model.session.target != nil)
-                }
-                Button(L("Add computer")) { model.panel = .computer(nil) }
-                    .buttonStyle(.bordered).controlSize(.large).accessibilityIdentifier("empty.add")
-                if !model.demo {
-                    Button(L("Explore in Demo"), action: toggleDemo)
-                        .frame(minHeight: 44).accessibilityIdentifier("empty.demo")
-                }
+                LibraryWelcome(model: model, toggleDemo: toggleDemo) { scanning = true }
             } else {
                 Text(section == .favorites ? L("Star a computer to pin it here.") : L("No successful connections yet."))
                 Button(L("All computers")) { model.navigate(.all) }.buttonStyle(.bordered)
             }
         }
-        .multilineTextAlignment(.center).padding(.vertical, 30).frame(maxWidth: .infinity)
+        .multilineTextAlignment(.center).padding(.vertical, model.library.computers.isEmpty ? 4 : 30).frame(maxWidth: .infinity)
     }
 }

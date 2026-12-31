@@ -602,3 +602,7 @@
 "Pair a computer with a private IPv4 address first." = "Pair a computer with a private IPv4 address first.";
 "Accept requests via trusted bridges" = "Accept requests via trusted bridges";
 "Allow new connections first. Bridging also needs controller mode. Relay permissions reset when sharing stops." = "Allow new connections first. Bridging also needs controller mode. Relay permissions reset when sharing stops.";
+"Apple Account or USB cable" = "Apple Account or USB cable";
+"Add manually" = "Add manually";
+"Pairing code, host name, or IP address" = "Pairing code, host name, or IP address";
+"Use a pairing code, host name, or IP address." = "Use a pairing code, host name, or IP address.";

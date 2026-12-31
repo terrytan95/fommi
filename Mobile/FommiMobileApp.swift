@@ -67,11 +67,17 @@ private struct PrimaryController: View {
             } else if panel == .voice {
                 VoicePanel(model: model).preferredColorScheme(model.appearance.scheme)
             } else {
-                ScrollView { panelContent(panel) }
+                let sheet = ScrollView { panelContent(panel) }
                     .scrollDismissesKeyboard(.interactively)
                     .padding(22).background(Mist())
                     .presentationDetents(detents(for: panel))
                     .presentationDragIndicator(.visible)
+                // Keep the sheet's identity stable when rotation or multitasking changes its width.
+                if panel == .computer(nil), UIDevice.current.userInterfaceIdiom == .pad {
+                    sheet.presentationSizing(.page)
+                } else {
+                    sheet
+                }
             }
         }
         .alert(L("Switch computer?"), isPresented: Binding(get: { model.switchTarget != nil },
@@ -146,16 +152,16 @@ private struct PrimaryController: View {
             List {
                 ForEach(model.sections, id: \.self) { page in
                     Button { model.navigate(page) } label: {
-                        Label { Text(page.title) } icon: { page.icon(size: 24) }
-                            .font(.headline)
-                            .foregroundStyle(.primary)
-                            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-                            .contentShape(.rect)
+                        LibrarySectionLabel(section: page, selected: page == model.section)
                     }
-                    .listRowBackground(theme.soft.opacity(page == model.section ? 0.24 : 0))
+                    .buttonStyle(.plain)
+                    .listRowInsets(EdgeInsets(top: 3, leading: 0, bottom: 3, trailing: 0))
+                    .listRowBackground(Color.clear)
+                    .accessibilityIdentifier("sidebar." + page.rawValue)
                     .accessibilityAddTraits(page == model.section ? .isSelected : [])
                 }
             }
+            .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
             .background(Mist())
             .navigationTitle("Fommi")
@@ -184,8 +190,12 @@ private struct PrimaryController: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 HStack(spacing: 7) {
-                    Mascot(size: 25)
-                    if !model.demo || sizeClass == .regular { Text("Fommi").font(.headline) }
+                    if model.library.computers.isEmpty && [.recent, .all, .favorites].contains(page) {
+                        Text(page.title).font(.headline)
+                    } else {
+                        Mascot(size: 25)
+                        if !model.demo || sizeClass == .regular { Text("Fommi").font(.headline) }
+                    }
                     if model.demo { DemoTag() }
                 }.fixedSize()
             }

@@ -602,3 +602,7 @@
 "Pair a computer with a private IPv4 address first." = "请先配对一台使用内网 IPv4 地址的电脑。";
 "Accept requests via trusted bridges" = "接受来自受信任桥接设备的连接请求";
 "Allow new connections first. Bridging also needs controller mode. Relay permissions reset when sharing stops." = "请先允许新连接。作为桥接设备还需启用控制端模式。停止共享后，桥接权限将重置。";
+"Apple Account or USB cable" = "Apple 账户或 USB 连接线";
+"Add manually" = "手动添加";
+"Pairing code, host name, or IP address" = "配对码、主机名或 IP 地址";
+"Use a pairing code, host name, or IP address." = "使用配对码、主机名或 IP 地址添加电脑。";

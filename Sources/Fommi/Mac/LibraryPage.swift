@@ -42,9 +42,11 @@ struct LibraryPage: View {
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: narrow ? 20 : 26) {
-                        Text(model.section == .recent ? L("Pick up where you left off") : model.section.title)
-                            .font(.system(size: narrow ? 28 : 34, weight: .bold, design: .rounded))
-                            .accessibilityAddTraits(.isHeader)
+                        if !model.library.computers.isEmpty {
+                            Text(model.section == .recent ? L("Pick up where you left off") : model.section.title)
+                                .font(.system(size: narrow ? 28 : 34, weight: .bold, design: .rounded))
+                                .accessibilityAddTraits(.isHeader)
+                        }
                         if model.section == .recent {
                             let cards = model.filtered(model.library.pinned)
                             if !cards.isEmpty {
@@ -74,6 +76,7 @@ struct LibraryPage: View {
                     }.padding(.horizontal, padding).padding(.top, 12).padding(.bottom, 24)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .defaultScrollAnchor(model.library.computers.isEmpty ? .center : .top, for: .alignment)
                 if let selected = model.library.computer(model.selection),
                    model.section != .recent || !model.filtered(model.library.pinned).prefix(2).contains(selected) {
                     if items.contains(where: { $0.id == selected.id }) {
@@ -115,6 +118,10 @@ struct LibraryPage: View {
 
     private func actions(_ narrow: Bool) -> some View {
         HStack(spacing: 12) {
+            if model.library.computers.isEmpty && !searching {
+                Text(model.section.title).font(.system(.title2, design: .rounded, weight: .bold))
+                    .accessibilityAddTraits(.isHeader)
+            }
             Spacer(minLength: 0)
             if !narrow || !searching {
                 Button { model.panel = .picture(nil) } label: {
@@ -165,14 +172,7 @@ struct LibraryPage: View {
                 Text(L("No matching computers")).font(.title2.bold())
                 Button(L("Clear search")) { model.search = "" }
             } else if model.library.computers.isEmpty {
-                DeviceArt(kind: .laptop, width: 112)
-                Text(L("Add your first computer")).font(.title2.bold())
-                Text(L("Add a LAN or Tailscale address, or enter a six-digit pairing code."))
-                    .frame(maxWidth: 380).multilineTextAlignment(.center).foregroundStyle(.secondary)
-                Button(L("Add computer")) { model.panel = .computer(nil) }.buttonStyle(PrimaryButton())
-                if !model.demo {
-                    Button(L("Explore in Demo")) { app.toggleDemo() }.buttonStyle(.link)
-                }
+                LibraryWelcome(model: model, toggleDemo: app.toggleDemo)
             } else {
                 model.section.icon(size: 32).font(.largeTitle).foregroundStyle(.secondary)
                 Text(model.section == .favorites ? L("Star a computer to pin it here.") : L("No successful connections yet."))
