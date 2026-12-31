@@ -16,6 +16,7 @@ actor TemporaryVault: PairingStore {
 
 @MainActor
 final class TestDesktop: HostDesktop {
+    var cursorPosition: CursorPosition?
     var screenAllowed = true
     var inputAllowed = true
     var choices = PictureCapabilities.jpeg
@@ -80,6 +81,7 @@ private final class LocalPair {
         host.pairingStore = try TemporaryVault()
         host.trustStore = TestTrust()
         client.pairingStore = try TemporaryVault()
+        client.trustStore = TestTrust()
         host.library.roles.host = true
         service = HostService(model: host, desktop: screen, loopbackOnly: true)
         host.service = service
@@ -458,6 +460,7 @@ private final class LocalPair {
     let store = try #require(host.trustStore as? TestTrust)
     try await pair.start()
     let first = try #require(host.incoming)
+    pair.screen.cursorPosition = .init(x: 0.3, y: 0.7)
     host.panel = .incoming
     pair.service.reply(first.id, allowControl: true, trust: true)
     #expect(store.devices.isEmpty && pair.screen.captures == 0)
@@ -473,7 +476,12 @@ private final class LocalPair {
     client.viewer?.confirm(compare.id)
     try await waitFor { client.canvas }
     let saved = try #require(store.devices.first)
-    #expect(saved == TrustedDevice(host: request.host, controller: request.controller))
+    #expect(saved.matches(TrustedDevice(host: request.host, controller: request.controller)))
+    #expect(client.session.remoteCursor == pair.screen.cursorPosition)
+    #expect(saved.displayName == PairDigits.localDeviceName)
+    let legacy = TrustedDevice(host: saved.host, controller: saved.controller)
+    store.devices = [try JSONDecoder().decode(TrustedDevice.self, from: JSONEncoder().encode(legacy))]
+    #expect(store.devices.first?.displayName == L("Unnamed device"))
     #expect(client.pins[pair.record.id] == saved.host)
     client.disconnect()
     try await waitFor { host.host.guests.isEmpty }
@@ -482,7 +490,8 @@ private final class LocalPair {
     client.startViewer(pair.record, token: token, port: try #require(pair.service.port))
     try await waitFor { client.canvas || host.incoming != nil || client.session.problem != nil }
     #expect(client.session.canControl && client.canvas && client.pairing == nil && host.incoming == nil)
-    host.revokeTrust(saved)
+    #expect(store.devices == [saved])
+    host.revokeTrust(legacy)
     try await waitFor { client.session.target == nil && host.host.guests.isEmpty }
     try await pair.start()
     #expect(host.incoming != nil && client.pairing != nil && !client.canvas)
@@ -843,6 +852,15 @@ func approvedVideoSessionPrefersHEVCAndPreservesConsent() async throws {
     let server = try #require(pair.service.lane)
     try client.dial(on: link, device: device, peer: expected, nonce: #require(header.laneID))
     try await waitFor({ server.ready && client.ready }, seconds: 3)
+    let sample = CursorSample(serial: 5, point: .init(x: 0.2, y: 0.4))
+    #expect(!server.sendCursor(sample))
+    server.enhanced = true
+    client.enhanced = true
+    var receivedCursor: CursorSample?
+    client.onCursor = { receivedCursor = $0 }
+    #expect(server.sendCursor(sample))
+    try await waitFor { receivedCursor?.serial == sample.serial }
+    #expect(receivedCursor?.point == sample.point)
     let data = Data(repeating: 39, count: 4100)
     let burst = try #require(server.transmit(data))
     let received = await client.read(burst)

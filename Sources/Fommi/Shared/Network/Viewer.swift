@@ -86,6 +86,9 @@ final class Viewer {
     private var outstanding: [(requested: Picture, id: UUID?, limit: Packet.Video?, sync: Bool, quic: Bool)] = []
     private var video: Packet.Video?
     private var lane: VideoLane?
+    private let transportMode: TransportMode
+    private var fragmentLimit: Int?
+    private var cursorSerial: UInt64 = 0
     private var datagrams = false
     private var refinement = false
     private var awaitingKey = false
@@ -106,6 +109,7 @@ final class Viewer {
         self.route = route
         self.expectedPeer = expectedPeer
         self.workspace = workspace
+        transportMode = workspace.transportMode
         self.record = record
         self.token = token
         self.port = port
@@ -162,7 +166,7 @@ final class Viewer {
         do {
             guard active != nil, model.pins[option.computer] == option.bridgePin else { throw Problem.cancelled }
             carrier.arm(for: .seconds(80))
-            carrier.send(Packet(type: .relayOpen, ticket: pinned.bytes, relayVideo: true))
+            carrier.send(Packet(type: .relayOpen, ticket: pinned.bytes, relayVideo: transportMode == .tcp ? nil : true))
             let reply = try await carrier.read()
             guard reply.type == .relayReady else { throw Problem.refused }
             let circuit = SessionCircuit(carrier, video: reply.relayVideo == true)
@@ -245,7 +249,8 @@ final class Viewer {
         refinement = adaptive && offer.refinement == true
         model.session.supportsQuality = refinement
         model.session.acceptsClipboard = offer.acceptsClipboard == true
-        datagrams = channel.videoTransport != nil && adaptive && offer.datagrams == true && video != .jpeg
+        datagrams = transportMode != .tcp && channel.videoTransport != nil && adaptive && offer.datagrams == true && video != .jpeg
+        if datagrams { fragmentLimit = offer.fragmentLimit }
         if datagrams && channel.circuit != nil { relayLimit = offer.burstLimit }
         guard choices.supports(model.session.picture.requested) else { throw Problem.pictureUnsupported }
         model.session.waitForApproval(token)
@@ -278,6 +283,13 @@ final class Viewer {
                 guard streaming, datagrams, lane == nil, let id = packet.laneID else { throw Problem.incompatible }
                 let candidate = VideoLane()
                 lane = candidate
+                if fragmentLimit != nil {
+                    candidate.enhanced = true
+                    candidate.onCursor = { [weak self, weak candidate] sample in
+                        guard let self, let candidate, candidate.ready, self.lane === candidate else { return }
+                        self.showCursor(sample.point, serial: sample.serial)
+                    }
+                }
                 do {
                     let device = try await model.pairingStore.identity()
                     guard active != nil, channel.closed == nil else { return }
@@ -285,7 +297,7 @@ final class Viewer {
                 } catch { candidate.close(); datagrams = false }
             case .cursor:
                 guard streaming, adaptive, let point = packet.cursor else { throw Problem.incompatible }
-                model.session.remoteCursor = point
+                showCursor(point, serial: packet.cursorSerial)
             case .probe:
                 guard streaming, let probe, probe.id == packet.probe else { throw Problem.incompatible }
                 policy.echo((ContinuousClock.now - probe.sent).streamMS)
@@ -378,10 +390,12 @@ final class Viewer {
                 if var report = policy.record(bytes: encoded.count, encodeMS: packet.encodeMS,
                                               decodeMS: (ContinuousClock.now - decoding).streamMS,
                                               datagram: packet.burst != nil) {
-                    if video == .jpeg { report.pathNote = L("Reliable frames only") }
+                    if transportMode == .tcp { report.pathNote = L("TCP only") }
+                    else if video == .jpeg { report.pathNote = L("Reliable frames only") }
                     else if recovery.retryAt != nil { report.pathNote = L("QUIC paused after loss") }
                     else if recovery.exhausted || (!datagrams && policy.lostFrames > 0) { report.pathNote = L("TCP after video loss") }
                     else if lane?.stopped == true || (datagrams && lane?.ready != true) { report.pathNote = L("QUIC unavailable") }
+                    else if datagrams && !policy.useDatagrams(transportMode) { report.pathNote = L("TCP during network instability") }
                     else if datagrams && !report.usedDatagrams { report.pathNote = L("Reliable frames only") }
                     model.session.measurements = report
                     if adaptive && probe == nil {
@@ -453,6 +467,16 @@ final class Viewer {
         requestFrame()
     }
 
+    private func showCursor(_ point: CursorPosition, serial: UInt64?) {
+        // The first reliable position can precede the first decoded frame.
+        guard let model = active, streaming else { return }
+        if let serial {
+            guard serial > cursorSerial else { return }
+            cursorSerial = serial
+        }
+        model.session.remoteCursor = point
+    }
+
     private func requestFrame() {
         guard let model = active else { return }
         let picture = model.session.picture
@@ -476,14 +500,21 @@ final class Viewer {
             lane = nil
             datagrams = true
         }
-        let quic = datagrams && video != .jpeg
+        // A recovery pull keeps the relay lane alive even during a temporary TCP preference.
+        // The sync frame itself always travels over TLS.
+        let keepRelay = awaitingKey && relayLimit != nil
+        let quic = datagrams && video != .jpeg && (keepRelay || policy.useDatagrams(transportMode))
+        let cap = quic ? fragmentLimit.map {
+            policy.fragments(maximum: $0, fps: requested.rate.rawValue, relay: relayLimit != nil)
+        } : nil
         while outstanding.count < depth {
             outstanding.append((requested, picture.requestID, video, awaitingKey, quic))
             link?.send(Packet(type: .pull, picture: requested, desktopOptions: request, video: video,
                               budget: adaptive ? policy.percent : nil,
                               datagrams: quic ? true : nil, resetVideo: awaitingKey ? true : nil,
                               quality: refinement ? preset : nil,
-                              burstLimit: quic ? relayLimit.map { min($0, policy.burstLimit) } : nil))
+                              burstLimit: quic ? relayLimit.map { min($0, policy.burstLimit) } : nil,
+                              fragmentLimit: cap))
         }
     }
 

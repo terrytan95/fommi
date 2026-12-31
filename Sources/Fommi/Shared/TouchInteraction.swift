@@ -7,7 +7,7 @@ struct TouchInteraction {
         let id: Int
         var position: CGPoint
     }
-    private enum Phase { case tap, moving, holding(Int), two, pan, scroll, pinch, draining, cancelled }
+    private enum Phase: Equatable { case tap, moving, holding(Int), two, pan, scroll, pinch, draining, cancelled }
     let size: CGSize
     let controls: ControlPreferences
     let mode: ControlPreferences.Touch
@@ -112,11 +112,22 @@ struct TouchInteraction {
                 phase = change > drift ? .pinch : pan ? .pan : .scroll
             default: break
             }
-            defer { separation = distance; previous = middle }
+            let delta = CGPoint(x: middle.x - previous.x, y: middle.y - previous.y)
+            defer { previous = middle }
+            if controls.pinch == .picture {
+                // Keep the initial span while scrolling so a gradual pinch can take over.
+                if case .scroll = phase, abs(distance - separation) >= 6 { phase = .pinch }
+                if phase == .pinch || phase == .pan {
+                    picture.zoom(by: distance / separation, at: unit(previous))
+                    picture.pan(by: unit(delta))
+                    separation = distance
+                    return []
+                }
+            }
             if case .pinch = phase {
+                defer { separation = distance }
                 return pinch(by: distance / separation, at: middle, physical: false)
             }
-            let delta = CGPoint(x: middle.x - previous.x, y: middle.y - previous.y)
             if case .pan = phase {
                 picture.pan(by: unit(delta))
                 return []

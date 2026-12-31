@@ -53,19 +53,37 @@ extension Workspace {
         }
     }
 
+    fileprivate func trusted(host: Fingerprint, controller: Fingerprint) -> TrustedDevice? {
+        trustedDevices.first { $0.host == host && $0.controller == controller }
+    }
+
     fileprivate func setTrust(_ device: TrustedDevice?, allowed: Bool) -> Bool {
         guard refreshTrust() else { return false }
-        var next = trustedDevices.filter { $0 != device }
+        var next = trustedDevices.filter { device?.matches($0) != true }
         if allowed {
             guard let device else { return false }
             next.removeAll { $0.controller == device.controller }
             next.append(device)
         } else {
-            for saved in trustedDevices where device == nil || device == saved {
+            for saved in trustedDevices where device == nil || device?.matches(saved) == true {
                 service?.disconnectTrusted(saved.controller)
             }
             if device == nil { next.removeAll() }
         }
+        return saveTrust(next)
+    }
+
+    fileprivate func fillMissingName(_ name: String, host: Fingerprint, controller: Fingerprint) {
+        // Never create or renew a grant when backfilling legacy display metadata.
+        guard PairDigits.validName(name), let index = trustedDevices.firstIndex(where: {
+            $0.host == host && $0.controller == controller && $0.name == nil
+        }) else { return }
+        var updated = trustedDevices
+        updated[index].name = name
+        _ = saveTrust(updated)
+    }
+
+    private func saveTrust(_ next: [TrustedDevice]) -> Bool {
         do {
             try trustStore.writeTrust(next)
             trustedDevices = next
@@ -286,7 +304,7 @@ final class HostService {
         guard forwarding == nil, receiving == nil, model.controlCode == nil,
               !model.storageError, !model.demo, let requested = request.ticket,
               requested != peer.bytes, requested != local.bytes,
-              model.refreshTrust(), model.trustedDevices.contains(TrustedDevice(host: local, controller: peer))
+              model.refreshTrust(), model.trusted(host: local, controller: peer) != nil
         else { throw Problem.refused }
         let id = ObjectIdentifier(channel)
         let delivery = request.type == .relayDeliver
@@ -313,7 +331,7 @@ final class HostService {
             candidates[id] === channel && channel.closed == nil && stream == nil && model.host.accepting
                 && model.library.roles.host && desktop.screenAllowed && model.controlCode == nil
                 && !model.storageError && model.refreshTrust()
-                && model.trustedDevices.contains(TrustedDevice(host: local, controller: peer))
+                && model.trusted(host: local, controller: peer) != nil
         }
         let identity = try await model.pairingStore.identity()
         guard valid(), try identity.credentials().fingerprint == local else { throw Problem.refused }
@@ -390,7 +408,7 @@ final class HostService {
             do {
                 guard stream === channel, model.host.accepting else { return }
                 let returning = !byCode && trust && !model.storageError && desktop.inputAllowed &&
-                    model.refreshTrust() && model.trustedDevices.contains(TrustedDevice(host: local, controller: peer))
+                    model.refreshTrust() && model.trusted(host: local, controller: peer) != nil
                 let immediate = returning || (byCode && !trust)
                 var offer = Packet.offer(desktop.choices)
                 if model.clipboardEnabled { offer.acceptsClipboard = true }
@@ -404,10 +422,16 @@ final class HostService {
                 if returning { offer.trust = true }
                 offer.video = video
                 if video != nil { offer.adaptive = true; offer.datagrams = channel.videoTransport != nil ? true : nil; offer.refinement = true }
-                if channel.circuit != nil, offer.datagrams == true { offer.burstLimit = 32 }
+                if offer.datagrams == true {
+                    if channel.circuit != nil { offer.burstLimit = 32 }
+                    offer.fragmentLimit = channel.circuit == nil ? 96 : 48
+                }
                 channel.send(offer)
                 if immediate {
                     admit(peer, allowControl: true, name: deviceName)
+                    if returning, guest != nil, let deviceName {
+                        model.fillMissingName(deviceName, host: local, controller: peer)
+                    }
                 } else {
                     var request = Comparison(host: local, controller: peer, requestingTrust: byCode, deviceName: deviceName)
                     if let check {
@@ -433,6 +457,10 @@ final class HostService {
                         channel.send(Packet(type: .probe, probe: packet.probe))
                     case .pull:
                         if let limit = packet.burstLimit, limit > (offer.burstLimit ?? 0) { throw Problem.incompatible }
+                        if let cap = packet.fragmentLimit {
+                            guard cap <= (offer.fragmentLimit ?? 0),
+                                  (packet.burstLimit != nil) == (channel.circuit != nil) else { throw Problem.incompatible }
+                        }
                         guard packet.picture != nil else { throw Problem.incompatible }
                         if let limit = packet.video {
                             guard video?.supports(limit) == true else { throw Problem.incompatible }
@@ -447,6 +475,7 @@ final class HostService {
                             } else { candidate.close() }
                             guard stream === channel else { return }
                         }
+                        lane?.enhanced = packet.fragmentLimit != nil
                         if capture != nil {
                             guard video != nil, sentFrame, queuedPulls.count < (packet.budget == nil ? 1 : 4) else { throw Problem.incompatible }
                             queuedPulls.append(packet)
@@ -493,7 +522,7 @@ final class HostService {
                   model.host.accepting, model.library.roles.host, !model.storageError,
                   desktop.screenAllowed, desktop.inputAllowed, request.requestingTrust || request.requestNumber != nil
             else { end(.denied); return }
-            let pair = TrustedDevice(host: request.host, controller: request.controller)
+            let pair = TrustedDevice(host: request.host, controller: request.controller, name: request.deviceName)
             if request.requestingTrust {
                 guard model.setTrust(pair, allowed: true) else { end(.denied); return }
             } else {
@@ -505,7 +534,7 @@ final class HostService {
     }
 
     func cancelPendingTrust(_ device: TrustedDevice?) {
-        if let pendingTrust, device == nil || device == pendingTrust { end(.denied) }
+        if let pendingTrust, device == nil || device?.matches(pendingTrust) == true { end(.denied) }
     }
 
     func disconnectTrusted(_ peer: Fingerprint) {
@@ -545,11 +574,24 @@ final class HostService {
         guard cursorTask == nil else { return }
         cursorTask = Task { [weak self, weak channel] in
             var previous: CursorPosition?
+            var serial: UInt64 = 0
+            var lastReliable: ContinuousClock.Instant?
+            var unsettled = false
             while !Task.isCancelled {
                 guard let self, let channel, self.stream === channel, self.validScope() else { return }
-                if let point = self.desktop.cursorPosition, point.valid, point != previous {
-                    previous = point
-                    channel.send(Packet(type: .cursor, cursor: point))
+                if let point = self.desktop.cursorPosition, point.valid {
+                    let changed = point != previous
+                    let due = lastReliable.map { ContinuousClock.now - $0 >= .milliseconds(100) } ?? true
+                    if changed || (unsettled && due) {
+                        previous = point
+                        serial += 1
+                        // A periodic reliable checkpoint also settles a lost final movement.
+                        unsettled = !due && self.lane?.sendCursor(.init(serial: serial, point: point)) == true
+                        if !unsettled {
+                            channel.send(Packet(type: .cursor, cursor: point, cursorSerial: serial))
+                            lastReliable = .now
+                        }
+                    }
                 }
                 do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
             }
@@ -601,7 +643,7 @@ final class HostService {
                                     encodeMS: packet.budget != nil ? frame.encodeMS : nil, patch: frame.patch)
                 if packet.datagrams == true, let params = frame.parameters, lane?.ready == true,
                    (try? VideoParameters.validate(frame.bytes, codec: params.codec, requireKey: true)) == nil,
-                   let burst = lane?.transmit(frame.bytes, limit: packet.burstLimit) {
+                   let burst = lane?.transmit(frame.bytes, limit: packet.burstLimit, fragmentLimit: packet.fragmentLimit) {
                     channel.send(Packet(type: .burst, picture: applied, editingText: editing,
                                         parameters: params, encodeMS: frame.encodeMS, burst: burst))
                 } else {

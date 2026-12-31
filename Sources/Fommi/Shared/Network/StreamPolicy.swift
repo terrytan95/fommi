@@ -49,7 +49,33 @@ struct StreamReport {
     var pathNote: String?
 }
 
+enum TransportMode: String, CaseIterable {
+    case auto, quic, tcp
+
+    var title: String {
+        switch self {
+        case .auto: L("Auto")
+        case .quic: L("Prefer QUIC (UDP)")
+        case .tcp: L("TCP only")
+        }
+    }
+}
+
 struct StreamPolicy {
+    private var congested = false
+    private var unstable = 0
+    private var stable = 0
+    private var queueHold = 0
+
+    func useDatagrams(_ mode: TransportMode) -> Bool {
+        mode == .quic || (mode == .auto && !congested)
+    }
+
+    func fragments(maximum: Int, fps: Int, relay: Bool) -> Int {
+        let ceiling = relay ? (fps > 60 ? 32 : 48) : 96
+        let limit = burstLimit
+        return min(maximum, limit == 32 ? ceiling : limit)
+    }
     private(set) var percent = 100
     private(set) var depth = 2
     private var lastEncodeMS: Double?
@@ -72,6 +98,8 @@ struct StreamPolicy {
     mutating func lost() {
         lostFrames += 1
         pressure = 4
+        depth = min(depth, 2)
+        queueHold = 4
         fast = 0
         percent = max(35, percent * 4 / 5)
     }
@@ -104,6 +132,16 @@ struct StreamPolicy {
             jitter = jitter.map { $0 * 0.75 + delta * 0.25 } ?? delta
         }
         previousRTT = ms
+        // Avoid switching paths on an isolated timing spike.
+        if ms > 180 || (jitter ?? 0) > 30 {
+            unstable = min(2, unstable + 1)
+            stable = 0
+            if unstable == 2 { congested = true }
+        } else {
+            unstable = 0
+            stable = ms < 140 && (jitter ?? 0) < 15 ? min(3, stable + 1) : 0
+            if stable == 3 { congested = false }
+        }
     }
 
     mutating func observe(fps: Double, target: Int, continuous: Bool) {
@@ -111,9 +149,12 @@ struct StreamPolicy {
         let ratio = fps / Double(target)
         let interval = 1000 / Double(target)
         let headroom = (previousRTT ?? 3000) + (jitter ?? 0) * 2 + (lastEncodeMS ?? 3000)
-        let needed = headroom < interval * 0.7 && ratio >= 0.95
-            ? 1 : min(5, max(2, 1 + Int(ceil((previousRTT ?? 0) / interval))))
-        if depth > needed, needed > 1 || fast >= 2 { depth -= 1 }
+        // Drain stale pulls quickly. Probe a single outstanding frame only on a healthy path.
+        if queueHold > 0 { queueHold -= 1 }
+        if depth == 1 && (ratio < 0.92 || headroom >= interval) { depth = 2; queueHold = 5 }
+        let shallow = queueHold == 0 && headroom < interval * 0.8 && ratio >= 0.95
+        let needed = shallow ? 1 : min(5, max(2, 1 + Int(ceil((previousRTT ?? 0) / interval))))
+        if depth > needed, needed > 1 || fast >= 1 { depth = needed }
         if ratio < 0.9 && depth < needed { depth += 1; slow = 0; fast = 0; return }
         slow = ratio < 0.75 ? slow + 1 : 0
         fast = ratio >= 0.92 ? fast + 1 : 0

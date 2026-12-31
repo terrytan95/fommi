@@ -637,3 +637,9 @@
 "Request number" = "Request number";
 "Only continue if both devices show the same request number." = "Only continue if both devices show the same request number.";
 "Numbers match" = "Numbers match";
+"Prefer QUIC (UDP)" = "Prefer QUIC (UDP)";
+"TCP only" = "TCP only";
+"TCP during network instability" = "TCP during network instability";
+"Transport mode" = "Transport mode";
+"Unnamed device" = "Unnamed device";
+"Applies to new connections. Control and keyframes always use TCP." = "Applies to new connections. Control and keyframes always use TCP.";

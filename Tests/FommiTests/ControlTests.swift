@@ -274,3 +274,21 @@ private func touch(_ controls: ControlPreferences, mode: ControlPreferences.Touc
         #expect(held.releases().isEmpty)
     }
 }
+
+@Test func pinchAndPanShareTheMovingMidpoint() {
+    var state = touch(ControlPreferences())
+    func fingers(_ x: CGFloat, _ y: CGFloat, _ span: CGFloat) -> [Finger] {
+        [Finger(id: 1, position: .init(x: x - span / 2, y: y)),
+         Finger(id: 2, position: .init(x: x + span / 2, y: y))]
+    }
+    _ = state.update(fingers(50, 50, 30))
+    #expect(state.update(fingers(60, 55, 60)).isEmpty)
+    #expect(state.picture.scale == 2)
+    let point = state.picture.imagePoint(.init(x: 0.6, y: 0.55))
+    #expect(abs(point.x - 0.5) < 0.001 && abs(point.y - 0.5) < 0.001)
+    #expect(state.update(fingers(40, 50, 60)).isEmpty)
+    #expect(state.picture.offset.x < 0)
+    #expect(state.update(fingers(50, 50, 30)).isEmpty)
+    #expect(state.picture.scale == 1 && state.picture.offset == .zero)
+    #expect(state.update([]).isEmpty)
+}

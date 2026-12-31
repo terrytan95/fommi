@@ -286,10 +286,12 @@ private struct ControllerSettings: View {
                 SettingsLink(title: L("Default picture settings"), icon: "slider.horizontal.3") {
                     model.panel = .picture(nil)
                 }.accessibilityIdentifier("settings.picture").listRowInsets(.vertical, 6)
+                TransportSetting(mode: $model.transportMode)
             } header: {
                 Text(L("Session settings"))
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
+                    Text(TransportSetting.explanation).fixedSize(horizontal: false, vertical: true)
                     Label(L("Controller only"), systemImage: "iphone.and.arrow.forward")
                         .font(.footnote.weight(.semibold))
                     Text(L("This device can control a computer. It can’t share its own screen."))
