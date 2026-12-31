@@ -573,3 +573,11 @@
 "Session settings" = "Session settings";
 "Tools" = "Tools";
 "History" = "History";
+"Your network policy determines which devices appear." = "Your network policy determines which devices appear.";
+"Remote computers" = "Remote computers";
+"Other devices" = "Other devices";
+"No devices visible" = "No devices visible";
+"Online means connected to Tailscale. Check Fommi on a computer before requesting access." = "Online means connected to Tailscale. Check Fommi on a computer before requesting access.";
+"This device and devices that can’t host a session appear here." = "This device and devices that can’t host a session appear here.";
+"Network approval required" = "Network approval required";
+"No usable Tailscale address" = "No usable Tailscale address";
