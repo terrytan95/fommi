@@ -5,6 +5,95 @@ import VisionKit
 final class ControllerUITests: XCTestCase {
     #if targetEnvironment(simulator)
     @MainActor
+    private func captureSheet(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    @MainActor
+    func testComputerSheetActions() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let device = XCUIDevice.shared
+        let original = device.orientation
+        defer { app.terminate(); device.orientation = original }
+        device.orientation = .portrait
+        app.launchArguments = ["--demo", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let menu = app.buttons["电脑操作 · Mac mini"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 6))
+        menu.tap()
+        app.buttons["编辑电脑"].firstMatch.tap()
+        let save = app.buttons["computer.save"].firstMatch
+        let cancel = app.buttons["computer.cancel"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 4))
+        XCTAssertTrue(save.isHittable && cancel.isHittable)
+        XCTAssertGreaterThanOrEqual(cancel.frame.height, 44)
+        captureSheet("Edit")
+        let addresses = app.descendants(matching: .any)["computer.addresses"].firstMatch
+        addresses.tap()
+        let initialHeight = addresses.frame.height
+        addresses.typeText("studio.local, office.local, laptop.local, desktop.local, workstation.local")
+        XCTAssertGreaterThan(addresses.frame.height, initialHeight)
+        XCTAssertTrue(save.isEnabled && save.isHittable)
+        captureSheet("Addresses")
+        let nickname = app.textFields["computer.nickname"].firstMatch
+        nickname.tap()
+        nickname.typeText("Studio")
+        XCTAssertEqual(nickname.value as? String, "Studio")
+        XCTAssertTrue(save.isHittable && cancel.isHittable)
+        if let keyboard = app.keyboards.allElementsBoundByIndex.first {
+            XCTAssertLessThanOrEqual(save.frame.maxY, keyboard.frame.minY)
+        }
+        captureSheet("Keyboard")
+        let landscapeWidth = app.frame.height
+        device.orientation = .landscapeLeft
+        XCTAssertTrue(app.wait(for: \.frame.size.width, toEqual: landscapeWidth, timeout: 4))
+        XCTAssertTrue(save.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        XCTAssertTrue(cancel.wait(for: \.isHittable, toEqual: true, timeout: 4))
+        XCTAssertEqual(nickname.value as? String, "Studio")
+        captureSheet("Wide")
+        save.tap()
+        XCTAssertTrue(app.buttons["电脑操作 · Studio"].firstMatch.waitForExistence(timeout: 4))
+    }
+
+    @MainActor
+    func testPairingSheetFitsEachStep() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let device = XCUIDevice.shared
+        let original = device.orientation
+        defer { app.terminate(); device.orientation = original }
+        device.orientation = .portrait
+        app.launchArguments = ["-Fommi.language", "zh-Hans", "-Fommi.appearance", "dark"]
+        app.launch()
+        let pair = app.buttons["empty.pair"].firstMatch
+        XCTAssertTrue(pair.waitForExistence(timeout: 6))
+        pair.tap()
+        let done = app.buttons["pairing.done"].firstMatch
+        func checkActions() {
+            XCTAssertTrue(done.waitForExistence(timeout: 4) && done.isHittable)
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                XCTAssertLessThan(app.frame.maxY - done.frame.maxY, 100)
+            }
+            XCTAssertGreaterThanOrEqual(done.frame.height, 44)
+        }
+        checkActions()
+        captureSheet("Pair")
+        for method in ["pairing.account", "pairing.usb"] {
+            app.buttons[method].tap()
+            XCTAssertTrue(app.staticTexts["pairing.issue"].waitForExistence(timeout: 4))
+            checkActions()
+            captureSheet(method == "pairing.account" ? "Account" : "USB")
+            app.buttons["pairing.back"].tap()
+        }
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 4))
+    }
+
+    @MainActor
     func testFeaturedTileSizing() {
         continueAfterFailure = false
         let device = XCUIDevice.shared

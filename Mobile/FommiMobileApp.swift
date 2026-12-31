@@ -66,6 +66,10 @@ private struct PrimaryController: View {
                 ControlSettings(model: model).preferredColorScheme(model.appearance.scheme)
             } else if panel == .voice {
                 VoicePanel(model: model).preferredColorScheme(model.appearance.scheme)
+            } else if panel == .pairingCode {
+                PairingInviteView(model: model).preferredColorScheme(model.appearance.scheme)
+            } else if case .computer(let id?) = panel, let computer = model.library.computer(id) {
+                ComputerEditor(model: model, computer: computer).preferredColorScheme(model.appearance.scheme)
             } else {
                 let sheet = ScrollView { panelContent(panel) }
                     .scrollDismissesKeyboard(.interactively)
@@ -101,7 +105,7 @@ private struct PrimaryController: View {
 
     private func detents(for panel: Panel) -> Set<PresentationDetent> {
         if case .picture(let computer) = panel { return [.height(computer == nil ? 410 : 520), .large] }
-        return panel == .computer(nil) || panel == .pairing || panel == .pairingCode
+        return panel == .computer(nil) || panel == .pairing
             ? [.large] : [.medium, .large]
     }
 
@@ -110,13 +114,12 @@ private struct PrimaryController: View {
         case .computer(let id): ComputerEditor(model: model, computer: model.library.computer(id))
         case .picture(let id): PictureEditor(model: model, computer: model.library.computer(id))
         case .pairing: PairingCard(model: model)
-        case .pairingCode: PairingInviteView(model: model)
+        case .pairingCode, .controls, .voice: EmptyView()
         case .keyboard: RemoteKeyboard(model: model)
         case .files:
             if let files = model.session.files, let peer = model.library.computer(model.session.target) {
                 FilePanel(files: files, peer: peer.displayName)
             }
-        case .controls, .voice: EmptyView()
         case .permission, .incoming: Text(L("This device is a controller only."))
         }
     }
@@ -245,6 +248,35 @@ private struct PrimaryController: View {
         model.shutdown()
         store.model = model.demo ? Workspace() : Workspace(demoAt: .now, appearance: model.appearance,
             language: model.language, colorTheme: model.colorTheme, frostedBackground: model.frostedBackground)
+    }
+}
+
+struct FittedPanel<Content: View, Actions: View>: View {
+    @ViewBuilder let content: Content
+    @ViewBuilder let actions: Actions
+    @State private var contentHeight: CGFloat = 0
+    @State private var actionHeight: CGFloat = 0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                content
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 20).padding(.top, 24).padding(.bottom, 8)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { contentHeight = $0 }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
+            .frame(idealHeight: contentHeight > 0 ? contentHeight : nil)
+            HStack(spacing: 12) { actions }
+                .buttonStyle(.glass).buttonSizing(.flexible).controlSize(.large)
+                .padding(.horizontal, 20).padding(.vertical, 12)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { actionHeight = $0 }
+        }
+        .background(Mist())
+        .presentationSizing(.form.fitted(horizontal: false, vertical: true))
+        .presentationDetents(contentHeight > 0 && actionHeight > 0 ? [.height(contentHeight + actionHeight)] : [.medium])
+        .presentationDragIndicator(.visible)
     }
 }
 

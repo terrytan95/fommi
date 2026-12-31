@@ -35,7 +35,11 @@ struct ComputerEditor: View {
 
     var body: some View {
         if original != nil {
+            #if os(iOS)
+            FittedPanel { edit } actions: { editActions }
+            #else
             edit
+            #endif
         } else {
             Group {
                 if enteringCode {
@@ -226,54 +230,96 @@ struct ComputerEditor: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 DeviceArt(kind: kind, width: 56)
-                Text(L("Edit computer")).font(.title2.bold())
+                Text(L("Edit computer")).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if model.demo { DemoTag() }
             }
-            VStack(alignment: .leading, spacing: 6) {
-                Text(L("Name")).font(.headline)
-                TextField(L("Computer name"), text: $name).accessibilityIdentifier("computer.name")
-                    .textFieldStyle(.roundedBorder)
-                if !name.isEmpty && (name.count > 128 || name.trimmingCharacters(in: .whitespaces).isEmpty) {
-                    Text(L("Use a name with 1 to 128 characters.")).foregroundStyle(.red)
+            #if os(iOS)
+            SettingsCard(verticalInset: 12) {
+                VStack(alignment: .leading, spacing: 12) {
+                    names
+                    Divider()
+                    SettingLine(title: L("Computer type"), icon: kind.symbol, id: "computer.kind") {
+                        typePicker.labelsHidden()
+                    }
                 }
             }
-            VStack(alignment: .leading, spacing: 6) {
-                Text(L("Nickname")).font(.headline)
-                TextField(L("Optional, only on this device"), text: $nickname)
-                    .accessibilityIdentifier("computer.nickname").textFieldStyle(.roundedBorder)
-                if (record.nickname?.count ?? 0) > 64 {
-                    Text(L("Use up to 64 characters.")).foregroundStyle(.red)
-                }
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Text(L("Addresses")).font(.headline)
-                TextField(L("Host name or IP address"), text: $addresses, axis: .vertical)
-                    .accessibilityIdentifier("computer.addresses")
-                    .lineLimit(1...4).textFieldStyle(.roundedBorder).autocorrectionDisabled()
-                    #if os(iOS)
-                    .textInputAutocapitalization(.never).keyboardType(.asciiCapable)
-                    #endif
-                Text(L("Separate up to eight LAN or Tailscale addresses with commas."))
-                    .font(.callout).foregroundStyle(.secondary)
-                if !addresses.isEmpty && Computer.endpoints(addresses) == nil {
-                    Text(L("Check each host name or IP. Omit URLs, ports and credentials.")).foregroundStyle(.red)
-                }
-            }
-            Picker(L("Computer type"), selection: $kind) {
-                ForEach(DeviceKind.allCases, id: \.self) { item in Text(item.title).tag(item) }
-            }
+            SettingsCard(verticalInset: 14) { addressField }
+            identityNote
+            #else
+            names
+            addressField
+            typePicker
             Text(L("Saving an address does not pair the device. Connecting shares this device’s name with the computer."))
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
-                Button(L("Cancel")) { model.panel = nil }.keyboardShortcut(.cancelAction)
-                    .accessibilityIdentifier("computer.cancel")
-                Button(L("Save")) { model.saveComputer(record) }.accessibilityIdentifier("computer.save")
-                    .buttonStyle(PrimaryButton()).keyboardShortcut(.defaultAction)
-                    .disabled(!record.valid || model.storageError)
+                editActions
             }
-        }.controlSize(.large)
+            #endif
+        }
+        #if os(macOS)
+        .textFieldStyle(.roundedBorder).controlSize(.large)
+        #else
+        .textFieldStyle(.plain)
+        #endif
+    }
+
+    @ViewBuilder private var names: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L("Name")).font(.headline)
+            TextField(L("Computer name"), text: $name).accessibilityIdentifier("computer.name")
+            if !name.isEmpty && (name.count > 128 || name.trimmingCharacters(in: .whitespaces).isEmpty) {
+                Text(L("Use a name with 1 to 128 characters.")).foregroundStyle(.red)
+            }
+        }
+        #if os(iOS)
+        Divider()
+        #endif
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L("Nickname")).font(.headline)
+            TextField(L("Optional, only on this device"), text: $nickname)
+                .accessibilityIdentifier("computer.nickname")
+            if (record.nickname?.count ?? 0) > 64 {
+                Text(L("Use up to 64 characters.")).foregroundStyle(.red)
+            }
+        }
+    }
+
+    private var addressField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L("Addresses")).font(.headline)
+            TextField(L("Host name or IP address"), text: $addresses, axis: .vertical)
+                .accessibilityIdentifier("computer.addresses")
+                .lineLimit(1...4).autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never).keyboardType(.asciiCapable)
+                #endif
+            Text(L("Separate up to eight LAN or Tailscale addresses with commas."))
+                .font(.callout).foregroundStyle(.secondary)
+            if !addresses.isEmpty && Computer.endpoints(addresses) == nil {
+                Text(L("Check each host name or IP. Omit URLs, ports and credentials.")).foregroundStyle(.red)
+            }
+        }
+    }
+
+    private var typePicker: some View {
+        Picker(L("Computer type"), selection: $kind) {
+            ForEach(DeviceKind.allCases, id: \.self) { item in Text(item.title).tag(item) }
+        }
+    }
+
+    @ViewBuilder private var editActions: some View {
+        Button(L("Cancel")) { model.panel = nil }.keyboardShortcut(.cancelAction)
+            .accessibilityIdentifier("computer.cancel")
+        Button(L("Save")) { model.saveComputer(record) }.accessibilityIdentifier("computer.save")
+            #if os(iOS)
+            .buttonStyle(PrimaryButton(wide: true))
+            #else
+            .buttonStyle(PrimaryButton())
+            #endif
+            .keyboardShortcut(.defaultAction)
+            .disabled(!record.valid || model.storageError)
     }
 }
 

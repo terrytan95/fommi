@@ -23,31 +23,56 @@ struct PairingInviteView: View {
     #endif
 
     var body: some View {
-        VStack(spacing: 18) {
+        Group {
             #if os(macOS)
-            Text(L("Pair a mobile device")).font(.title2.bold())
-            #else
-            Text(L("Pair with a Mac")).font(.title2.bold())
-            #endif
-            if let method {
-                if let issue {
-                    Image(systemName: "info.circle").font(.largeTitle).foregroundStyle(.secondary)
-                    Text(message(issue)).accessibilityIdentifier("pairing.issue")
+            VStack(spacing: 18) {
+                Text(L("Pair a mobile device")).font(.title2.bold())
+                if let method {
+                    if let issue {
+                        Image(systemName: "info.circle").font(.largeTitle).foregroundStyle(.secondary)
+                        Text(message(issue)).accessibilityIdentifier("pairing.issue")
+                    } else {
+                        progress(method)
+                    }
                 } else {
-                    progress(method)
+                    options
                 }
-            } else {
-                options
+                HStack(spacing: 16) { actions }.controlSize(.large)
             }
-            HStack(spacing: 16) {
-                if method != nil {
-                    Button(L("Back")) { reset() }.accessibilityIdentifier("pairing.back")
+            .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            #else
+            FittedPanel {
+                VStack(alignment: .leading, spacing: 18) {
+                    Text(L("Pair with a Mac")).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    if let method {
+                        SettingsCard(verticalInset: 16) {
+                            VStack(alignment: .leading, spacing: 14) {
+                                HStack {
+                                    Label(method == .account ? L("Apple Account") : L("USB cable"),
+                                          systemImage: method == .account ? "icloud" : "cable.connector")
+                                        .font(.headline).foregroundStyle(theme.accent(scheme))
+                                    Spacer()
+                                    if issue != nil {
+                                        Image(systemName: "info.circle").foregroundStyle(.secondary)
+                                    } else if receiver.pending == nil {
+                                        ProgressView()
+                                    }
+                                }
+                                Divider()
+                                if let issue {
+                                    Text(message(issue)).accessibilityIdentifier("pairing.issue")
+                                } else {
+                                    progress(method)
+                                }
+                            }
+                        }
+                    } else {
+                        options
+                    }
                 }
-                Button(L("Done")) { reset(); model.panel = nil }
-                    .keyboardShortcut(.cancelAction).accessibilityIdentifier("pairing.done")
-            }.controlSize(.large)
+            } actions: { actions }
+            #endif
         }
-        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
         .task(id: method) { if let method { await start(method) } }
         #if os(macOS)
         .onChange(of: model.incoming?.id) { _, id in if id != nil { model.panel = nil } }
@@ -57,6 +82,23 @@ struct PairingInviteView: View {
         }
         #endif
         .onDisappear { reset() }
+    }
+
+    @ViewBuilder private var actions: some View {
+        if method != nil {
+            Button(L("Back")) { reset() }.accessibilityIdentifier("pairing.back")
+        }
+        let done = Button(L("Done")) { reset(); model.panel = nil }
+            .keyboardShortcut(.cancelAction).accessibilityIdentifier("pairing.done")
+        #if os(iOS)
+        if receiver.pending == nil {
+            done.buttonStyle(PrimaryButton(wide: true))
+        } else {
+            done
+        }
+        #else
+        done
+        #endif
     }
 
     private var options: some View {
@@ -158,9 +200,8 @@ struct PairingInviteView: View {
             Text(pending.offer.name).font(.headline)
             fingerprintView(pending.peer)
             Button(L("Fingerprints match. Pair")) { receiver.confirm() }
-                .buttonStyle(PrimaryButton()).accessibilityIdentifier("pairing.confirm")
+                .buttonStyle(PrimaryButton(wide: true)).accessibilityIdentifier("pairing.confirm")
         } else {
-            ProgressView()
             Text(choice == .account
                  ? L("Waiting for iCloud Keychain. On the Mac, choose Settings → Pair a mobile device → Apple Account. Use the same account and network.")
                  : L("On the connected Mac, choose Settings → Pair a mobile device → USB cable."))
