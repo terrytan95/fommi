@@ -618,6 +618,15 @@ func approvedVideoSessionPrefersHEVCAndPreservesConsent() async throws {
     let burst = try #require(server.transmit(data))
     let received = await client.read(burst)
     #expect(received == data)
+    let tooLarge = Data(count: 32 * BurstHeader.chunk + 1)
+    #expect(server.transmit(tooLarge, limit: 32) == nil)
+    let paced = Data(repeating: 7, count: 8 * BurstHeader.chunk)
+    let header2 = try #require(server.transmit(paced, limit: 16))
+    #expect(header2.id == burst.id + 1 && server.transmit(data, limit: 16) == nil)
+    let next = await client.read(header2)
+    #expect(next == paced)
+    let timedOut = await client.read(BurstHeader(id: header2.id + 1, bytes: 100), relayFPS: 60)
+    #expect(timedOut == nil && !client.stopped)
 }
 
 @MainActor @Test(.enabled(if: VideoEncoder.preferred(for: .hevc) == .hevc && VideoDecoder.preferred == .hevc))

@@ -34,6 +34,12 @@ struct BurstBuffer {
         chunks[id, default: [:]][index] = Data(data.dropFirst(5))
     }
 
+    mutating func discard(through id: UInt32) {
+        guard id > consumed else { return }
+        chunks = chunks.filter { $0.key > id }
+        consumed = id
+    }
+
     mutating func take(_ header: BurstHeader) -> Data? {
         guard header.valid, header.id > consumed, header.id - consumed == 1,
               let set = chunks[header.id], set.count == header.count else { return nil }
@@ -55,6 +61,7 @@ struct BurstBuffer {
     private var listener: NWListener?
     private var connection: NWConnection?
     private var timeout: Task<Void, Never>?
+    private var pacing: Task<Void, Never>?
     private var sequence: UInt32 = 0
     private var buffer = BurstBuffer()
     private var waiting: (BurstHeader, CheckedContinuation<Data?, Never>)?
@@ -169,13 +176,36 @@ struct BurstBuffer {
         })
     }
 
-    func transmit(_ bytes: Data) -> BurstHeader? {
+    func transmit(_ bytes: Data, limit: Int? = nil) -> BurstHeader? {
+        // Start below a full burst while the new path is still warming up.
+        let cap = limit.map { sequence < 3 ? min($0, 16) : $0 } ?? 96
+        guard pacing == nil, bytes.count <= cap * BurstHeader.chunk else { return nil }
         guard ready, !stopped, sequence < .max, (1...BurstHeader.maximum).contains(bytes.count) else { return nil }
         sequence += 1
         let header = BurstHeader(id: sequence, bytes: bytes.count)
         let parts = header.fragments(bytes)
-        connection?.batch { for data in parts { self.send(data) } }
+        if limit != nil, parts.count > 4 {
+            // Never queue a second burst behind this one. A busy lane uses TLS.
+            let batch = cap <= 16 ? 3 : 4
+            pacing = Task(priority: .userInitiated) { [weak self] in
+                for i in stride(from: 0, to: parts.count, by: batch) {
+                    if i > 0 {
+                        do { try await Task.sleep(for: .milliseconds(1), tolerance: .microseconds(100)) }
+                        catch { return }
+                    }
+                    guard let self, !stopped else { return }
+                    connection?.batch { for part in parts[i...].prefix(batch) { self.send(part) } }
+                }
+                self?.pacing = nil
+            }
+        } else {
+            connection?.batch { for data in parts { self.send(data) } }
+        }
         return header
+    }
+
+    func discard(_ header: BurstHeader) {
+        buffer.discard(through: header.id)
     }
 
     func read(_ header: BurstHeader, relayFPS: Int? = nil) async -> Data? {
@@ -186,13 +216,19 @@ struct BurstBuffer {
         let waitMS = relayFPS.map { min(75, max(25, 2_000 / max(1, $0))) } ?? 75
         let deadline = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(waitMS)) } catch { return }
-            if self?.waiting?.0.id == header.id { self?.close() }
+            guard let self, self.waiting?.0.id == header.id else { return }
+            self.discard(header)
+            let waiter = self.waiting?.1
+            self.waiting = nil
+            waiter?.resume(returning: nil)
         }
         defer { deadline.cancel() }
         return await withCheckedContinuation { waiting = (header, $0) }
     }
 
     func close() {
+        pacing?.cancel()
+        pacing = nil
         stopped = true
         ready = false
         timeout?.cancel()

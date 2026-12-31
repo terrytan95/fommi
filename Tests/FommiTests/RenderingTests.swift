@@ -190,8 +190,22 @@ import Testing
     let key = try #require(session.begin(UUID(), preferences: Picture()))
     _ = session.receive(frame, token: key, identityVerified: true, inputAllowed: false, video: .hevc)
     #expect(session.media.currentDisplay(at: .now) === frame)
+    for i in 0...60 {
+        session.measurements = StreamReport(mbps: 12, encodeMS: 5, decodeMS: 4, roundTripMS: 8,
+                                            jitterMS: 1, decodedFPS: Double(i), shownFPS: 55, presentMS: 11,
+                                            pathNote: L("QUIC paused after loss"))
+    }
+    #expect(session.recentFPS.count == 60 && session.recentFPS.first == 1)
+    let report = try #require(session.measurements)
+    for scheme in [ColorScheme.light, .dark] {
+        let details = NSHostingView(rootView: StreamDiagnostics(report: report, history: session.recentFPS)
+            .frame(width: 236).environment(\.colorScheme, scheme))
+        window.contentView = details
+        details.layoutSubtreeIfNeeded()
+        #expect(details.fittingSize.width == 236 && (120...320).contains(details.fittingSize.height))
+    }
     session.invalidate(key, reason: .revoked)
-    #expect(session.media.display == nil)
+    #expect(session.media.display == nil && session.recentFPS.isEmpty)
     window.contentView = nil
 }
 

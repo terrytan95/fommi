@@ -397,6 +397,38 @@ struct PictureEditor: View {
     }
 }
 
+struct StreamDiagnostics: View {
+    let report: StreamReport
+    let history: [Double]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LabeledContent(L("Decoded"), value: String(format: L("%.1f fps"), report.decodedFPS))
+            if let shown = report.shownFPS {
+                LabeledContent(L("Displayed"), value: String(format: L("%.1f fps"), shown))
+            }
+            if history.count > 1 {
+                let peak = max(60, history.max() ?? 0)
+                Canvas { context, size in
+                    var path = Path()
+                    for (i, fps) in history.enumerated() {
+                        let point = CGPoint(x: size.width * Double(i) / Double(history.count - 1),
+                                            y: size.height * (1 - fps / peak))
+                        if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                    }
+                    context.stroke(path, with: .style(.tint), lineWidth: 2)
+                }
+                .frame(height: 38).padding(.vertical, 3)
+                .accessibilityHidden(true)
+                Text(L("Recent decode rate") + String(format: " · %.1f–%.1f fps", history.min() ?? 0, history.max() ?? 0))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            LabeledContent(L("QUIC frame share"), value: String(format: "%.1f%%", report.quicPercent))
+            if let note = report.pathNote { Text(note).font(.caption).foregroundStyle(.secondary) }
+        }
+    }
+}
+
 struct SessionPicture: View {
     let model: Workspace
     @Environment(\.fommiTheme) private var theme
@@ -483,14 +515,16 @@ struct SessionPicture: View {
                             let codec = model.session.receivedVideo.map { " · " + $0.label } ?? ""
                             metric(L("Received"), "\(frame.width) × \(frame.height)" + codec)
                             if let report = model.session.measurements {
+                                StreamDiagnostics(report: report, history: model.session.recentFPS)
                                 let path = report.usedDatagrams ? "QUIC + TCP" : "TCP"
                                 metric(report.embedded ? "Tailscale · " + path : path, String(format: "%.2f Mbps", report.mbps))
                                 if let ms = report.roundTripMS { metric("RTT", String(format: "%.1f ms", ms)) }
                                 if let ms = report.jitterMS { metric(L("Jitter"), String(format: "%.1f ms", ms)) }
                                 if let ms = report.encodeMS { metric(L("Encode"), String(format: "%.1f ms", ms)) }
                                 metric(L("Decode"), String(format: "%.1f ms", report.decodeMS))
+                                if let ms = report.presentMS { metric(L("Decode to display"), String(format: "%.1f ms", ms)) }
                                 if report.lostFrames > 0 {
-                                    Text(String(format: L("Missed video frames %d"), report.lostFrames))
+                                    metric(L("Frame gaps / recoveries"), "\(report.lostFrames) / \(report.recovered)")
                                 }
                             }
                             if let latency = model.firstFrameMS {

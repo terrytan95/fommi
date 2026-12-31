@@ -45,7 +45,7 @@ actor VideoEncoder {
     // Use JPEG during that time so neither the first frame nor input has to wait.
     nonisolated var available: Bool { ready.withLock { $0 } }
 
-    func encode(_ frame: ScreenFrame, percent: Int = 100) async -> EncodedFrame? {
+    func encode(_ frame: ScreenFrame, percent: Int = 100, forceKey: Bool = false) async -> EncodedFrame? {
         guard let session, !Task.isCancelled else { return nil }
         let hevc = codec == .hevc
         if percent != lastPercent {
@@ -57,8 +57,9 @@ actor VideoEncoder {
         }
         let (results, output) = AsyncStream<EncodedFrame>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let time = CMTime(value: index, timescale: Int32(rate.rawValue))
+        let options = forceKey ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil
         let status = VTCompressionSessionEncodeFrame(session, imageBuffer: frame.pixels,
-            presentationTimeStamp: time, duration: .invalid, frameProperties: nil, infoFlagsOut: nil) {
+            presentationTimeStamp: time, duration: .invalid, frameProperties: options, infoFlagsOut: nil) {
                 status, flags, sample in
             defer { output.finish() }
             guard status == noErr, !flags.contains(.frameDropped), let sample, sample.isValid,
@@ -84,9 +85,15 @@ actor VideoEncoder {
         timeout.cancel()
         guard self.session === session else { return nil }
         guard status == noErr, let encoded = next,
-              (try? VideoParameters.validate(encoded.bytes, codec: codec, requireKey: index == 0)) != nil else {
+              (try? VideoParameters.validate(encoded.bytes, codec: codec, requireKey: forceKey || index == 0)) != nil else {
             VTCompressionSessionInvalidate(session)
             self.session = nil
+            // If the encoder ignored the sync request, retry once with a fresh session.
+            if forceKey, !Task.isCancelled {
+                prepare(width: CVPixelBufferGetWidth(frame.pixels), height: CVPixelBufferGetHeight(frame.pixels),
+                        preferred: codec)
+                return await encode(frame, percent: percent)
+            }
             if let lower = codec.fallback, !Task.isCancelled {
                 prepare(width: CVPixelBufferGetWidth(frame.pixels), height: CVPixelBufferGetHeight(frame.pixels),
                         preferred: lower)

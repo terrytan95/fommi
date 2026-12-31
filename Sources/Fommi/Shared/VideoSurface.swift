@@ -5,6 +5,8 @@ import VideoToolbox
 
 // Decoder buffers are immutable once delivered. The display and thumbnail may retain them.
 final class DisplayFrame: @unchecked Sendable {
+    let decodedAt = CACurrentMediaTime()
+    @MainActor var onPresented: ((Double) -> Void)?
     let pixels: CVPixelBuffer?
     private let original: CGImage?
     init(_ pixels: CVPixelBuffer) { self.pixels = pixels; original = nil }
@@ -24,8 +26,8 @@ struct VideoSurface: View {
     let cursor: CursorPosition?
     var body: some View {
         Group {
-            if let pixels = frame.pixels, let renderer = VideoRenderer.shared {
-                MetalPicture(renderer: renderer, pixels: pixels).allowsHitTesting(false)
+            if frame.pixels != nil, let renderer = VideoRenderer.shared {
+                MetalPicture(renderer: renderer, picture: frame).allowsHitTesting(false)
             } else if let image = frame.image {
                 Image(decorative: image, scale: 1).resizable()
             }
@@ -56,12 +58,21 @@ private final class VideoRenderer {
 
 private final class VideoView: MTKView {
     var renderer: VideoRenderer?
-    var pixels: CVPixelBuffer? {
-        didSet { if pixels !== oldValue { setNeedsDisplay(bounds) } }
+    private var inFlight = 0
+    private var pending = false
+    var picture: DisplayFrame? {
+        didSet {
+            guard picture !== oldValue else { return }
+            if window != nil && !bounds.isEmpty { draw() }
+            else { setNeedsDisplay(bounds) }
+        }
     }
 
     override func draw(_ rect: CGRect) {
-        guard let renderer, let pixels, let target = currentDrawable,
+        // Coalesce while the GPU is busy. Always submit the newest decoded picture.
+        guard inFlight < 2 else { pending = true; return }
+        pending = false
+        guard let renderer, let picture, let pixels = picture.pixels, let target = currentDrawable,
               let command = renderer.queue.makeCommandBuffer() else { return }
         let source = CIImage(cvPixelBuffer: pixels)
         let scale = CGAffineTransform(scaleX: CGFloat(target.texture.width) / source.extent.width,
@@ -69,6 +80,24 @@ private final class VideoView: MTKView {
         let fitted = source.transformed(by: scale)
         renderer.context.render(fitted, to: target.texture, commandBuffer: command,
                                 bounds: fitted.extent, colorSpace: CGColorSpaceCreateDeviceRGB())
+        if picture.onPresented != nil {
+            target.addPresentedHandler { drawable in
+                let time = drawable.presentedTime
+                Task { @MainActor in
+                    guard time > picture.decodedAt else { return }
+                    picture.onPresented?((time - picture.decodedAt) * 1000)
+                    picture.onPresented = nil
+                }
+            }
+        }
+        inFlight += 1
+        command.addCompletedHandler { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                inFlight -= 1
+                if pending { draw() }
+            }
+        }
         command.present(target)
         command.commit()
     }
@@ -82,7 +111,7 @@ private typealias VideoRepresentable = UIViewRepresentable
 
 private struct MetalPicture: VideoRepresentable {
     let renderer: VideoRenderer
-    let pixels: CVPixelBuffer
+    let picture: DisplayFrame
 
     private func make() -> VideoView {
         let view = VideoView(frame: .zero, device: renderer.queue.device)
@@ -90,15 +119,15 @@ private struct MetalPicture: VideoRepresentable {
         view.framebufferOnly = false
         view.isPaused = true
         view.enableSetNeedsDisplay = true
-        view.pixels = pixels
+        view.picture = picture
         return view
     }
 
     #if os(macOS)
     func makeNSView(context: Context) -> VideoView { make() }
-    func updateNSView(_ view: VideoView, context: Context) { view.pixels = pixels }
+    func updateNSView(_ view: VideoView, context: Context) { view.picture = picture }
     #else
     func makeUIView(context: Context) -> VideoView { make() }
-    func updateUIView(_ view: VideoView, context: Context) { view.pixels = pixels }
+    func updateUIView(_ view: VideoView, context: Context) { view.picture = picture }
     #endif
 }

@@ -55,13 +55,13 @@ func relayRequiresThreeIdentitiesAndFinalApproval(media: RelayMediaCase) async t
     if media != .jpeg {
         let encoder = VideoEncoder(rate: .sixty)
         let frame = ScreenFrame(pixels: try testScreenPixels(width: 1280, height: 720), received: .now)
-        var generation = -1
+        await encoder.prepare(width: 1280, height: 720, preferred: .hevc)
+        var generation = screen.resets
         screen.frameSource = { [weak screen] _, _ in
-            if let screen, generation != screen.resets {
-                generation = screen.resets
-                await encoder.prepare(width: 1280, height: 720, preferred: .hevc)
-            }
-            return try await frame.encode(using: encoder)
+            guard let screen else { throw Problem.capture }
+            let forceKey = generation != screen.resets
+            generation = screen.resets
+            return try await frame.encode(using: encoder, forceKey: forceKey)
         }
     }
     let target = HostService(model: host, desktop: screen, loopbackOnly: true)
@@ -152,8 +152,22 @@ func relayRequiresThreeIdentitiesAndFinalApproval(media: RelayMediaCase) async t
         try await waitFor({ client.session.measurements?.usedDatagrams == true }, seconds: 5)
         #expect(hub.lane == nil && !client.session.canControl)
         let lane = try #require(target.lane)
+        // Reject a concurrent settings change before the host can honor the reset.
+        let unsupported = Picture(resolution: .qhd, rate: .oneTwenty)
+        screen.choices = PictureCapabilities(pairs: screen.choices.pairs.subtracting([unsupported]))
         _ = try #require(lane.transmit(Data([1])))
-        try await waitFor({ screen.resets == 1 && client.session.measurements?.usedDatagrams == false }, seconds: 5)
+        client.applyPicture(unsupported)
+        try await waitFor({ client.session.problem != nil ||
+            (screen.resets == 1 && client.session.measurements?.recovered == 1) }, seconds: 5)
+        try #require(client.session.problem == nil && screen.resets == 1)
+        #expect(client.session.picture.status == .failed)
+        screen.choices = .jpeg
+        #expect(!lane.stopped && client.session.measurements?.usedDatagrams == true)
+        _ = try #require(lane.transmit(Data([2])))
+        try await waitFor({ screen.resets == 2 && client.session.measurements?.usedDatagrams == false }, seconds: 5)
+        #expect(lane.stopped)
+        try await waitFor({ target.lane?.ready == true && client.session.measurements?.usedDatagrams == true }, seconds: 6)
+        #expect(target.lane !== lane && client.session.measurements?.lostFrames == 2)
         #expect(client.session.key == key && screen.approvals == 1 && !client.session.canControl)
         #expect(client.session.media.display?.pixels != nil && lane.stopped)
     }

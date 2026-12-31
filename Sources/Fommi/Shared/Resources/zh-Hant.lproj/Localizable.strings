@@ -606,3 +606,13 @@
 "Add manually" = "手動加入";
 "Pairing code, host name, or IP address" = "配對碼、主機名稱或 IP 位址";
 "Use a pairing code, host name, or IP address." = "使用配對碼、主機名稱或 IP 位址加入電腦。";
+"QUIC paused after loss" = "遺失影格後暫用 TCP，稍後重試 QUIC";
+"TCP after video loss" = "視訊遺失影格，已切換至 TCP";
+"QUIC unavailable" = "QUIC 通道無法使用";
+"Reliable frames only" = "本次取樣僅收到 TCP 影格";
+"Decode to display" = "解碼後到顯示";
+"Frame gaps / recoveries" = "遺失影格事件 / 已恢復";
+"Decoded" = "解碼影格率";
+"Displayed" = "顯示影格率";
+"Recent decode rate" = "近期解碼影格率";
+"QUIC frame share" = "QUIC 影格佔比";
