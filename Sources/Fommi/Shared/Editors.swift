@@ -64,10 +64,12 @@ struct ComputerEditor: View {
                 Spacer()
                 if model.demo { DemoTag() }
                 Button { model.panel = nil } label: {
-                    Image(systemName: "xmark").font(.headline).frame(width: 36, height: 36)
-                        .background(.secondary.opacity(0.12), in: .circle)
+                    Image(systemName: "xmark").font(.headline)
+                        #if os(iOS)
+                        .frame(width: 36, height: 36).background(.secondary.opacity(0.12), in: .circle)
+                        #endif
                 }
-                .buttonStyle(.plain).keyboardShortcut(.cancelAction)
+                .actionStyle(circle: true).keyboardShortcut(.cancelAction)
                 .accessibilityLabel(L("Cancel")).accessibilityIdentifier("computer.cancel")
             }
             HStack(spacing: 12) {
@@ -86,7 +88,7 @@ struct ComputerEditor: View {
                     }
                 PasteButton(payloadType: String.self) { values in
                     if let value = values.first { addresses = value.trimmingCharacters(in: .whitespacesAndNewlines) }
-                }.labelStyle(.iconOnly).buttonStyle(.plain).accessibilityIdentifier("computer.paste")
+                }.labelStyle(.iconOnly).actionStyle(circle: true).accessibilityIdentifier("computer.paste")
             }
             .padding(.horizontal, 14).frame(minHeight: 54)
             .background(.background.opacity(0.62), in: .rect(cornerRadius: 15))
@@ -97,8 +99,11 @@ struct ComputerEditor: View {
                     .font(.headline).focused($focus, equals: .name).textFieldStyle(.plain)
                     .accessibilityLabel(L("Name")).accessibilityIdentifier("computer.name")
                 Button { focus = .name } label: {
-                    Image(systemName: "pencil").frame(width: 34, height: 38)
-                }.accessibilityLabel(L("Edit name")).buttonStyle(.plain)
+                    Image(systemName: "pencil")
+                        #if os(iOS)
+                        .frame(width: 34, height: 38)
+                        #endif
+                }.accessibilityLabel(L("Edit name")).actionStyle(circle: true)
             }.padding(.horizontal, 8)
             Divider()
             #if os(macOS)
@@ -139,7 +144,7 @@ struct ComputerEditor: View {
                     HStack(spacing: 13) { destinations }
                     VStack(spacing: 10) { destinations }
                 }
-                .buttonStyle(.plain).font(.subheadline.weight(.medium))
+                .actionStyle().font(.subheadline.weight(.medium))
             }
             #if os(macOS)
             identityNote
@@ -175,8 +180,12 @@ struct ComputerEditor: View {
                 Spacer()
                 #endif
                 Image(systemName: more ? "chevron.down" : "chevron.right").foregroundStyle(.secondary)
-            }.frame(minHeight: 38).contentShape(.rect)
-        }.buttonStyle(.plain).accessibilityIdentifier("computer.more")
+            }
+            #if os(iOS)
+            .frame(minHeight: 38)
+            #endif
+            .contentShape(.rect)
+        }.actionStyle().accessibilityIdentifier("computer.more")
     }
 
     private var save: some View {
@@ -205,8 +214,6 @@ struct ComputerEditor: View {
                 .fixedSize().frame(maxWidth: .infinity, minHeight: 44)
         }.accessibilityIdentifier("computer.scan")
         .disabled(model.storageError || model.session.target != nil)
-        #else
-        Divider().frame(height: 21)
         #endif
         Button { model.navigate(.tailscale) } label: {
             Label { Text(verbatim: "Tailscale") } icon: { TailscaleMark(size: 19) }
@@ -335,7 +342,7 @@ struct PictureControls: View {
                 #endif
                 .contentShape(.rect)
             }
-            .menuIndicator(.hidden).buttonStyle(.plain)
+            .menuIndicator(.hidden).actionStyle()
             .accessibilityLabel(title).accessibilityValue(text).accessibilityIdentifier(id)
         }.foregroundStyle(enabled ? Color.primary : Color.secondary)
     }
@@ -443,12 +450,12 @@ struct SessionPicture: View {
                 Spacer()
                 Button { model.pictureOpen = false } label: {
                     Image(systemName: "xmark").font(.callout.bold())
-                        .frame(width: 29, height: 29).background(.primary.opacity(0.075), in: .circle)
                         #if os(iOS)
+                        .frame(width: 29, height: 29).background(.primary.opacity(0.075), in: .circle)
                         .frame(width: 44, height: 44)
                         #endif
                         .contentShape(.rect)
-                }.buttonStyle(.plain).accessibilityLabel(L("Close picture settings"))
+                }.actionStyle(circle: true).accessibilityLabel(L("Close picture settings"))
             }
             if model.demo || model.session.supportsQuality {
                 PicturePresetMenu(model: model)
@@ -630,10 +637,11 @@ struct DeviceMenu: View {
             Image(systemName: "ellipsis.circle").font(.title3).frame(minWidth: 44, minHeight: 44)
             #else
             Label(L("Computer actions"), systemImage: "ellipsis")
+                .labelStyle(.iconOnly).glassMenuIcon(26)
             #endif
         }
         #if os(macOS)
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).labelStyle(.iconOnly).frame(width: 22)
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
         #endif
         .accessibilityLabel(L("Computer actions") + " · " + computer.displayName)
         .confirmationDialog(L("Forget this pairing?"), isPresented: $forgetting, titleVisibility: .visible) {

@@ -71,6 +71,7 @@ struct FommiColors: ViewModifier {
         let theme = model.colorTheme
         content.environment(\.fommiTheme, theme)
             #if os(macOS)
+            .buttonStyle(.glass)
             .tint(theme == .mint ? nil : theme.accent(scheme))
             #else
             .tint(theme.accent(scheme))
@@ -104,7 +105,7 @@ struct ColorThemeSetting: View {
             .frame(minHeight: 43)
             #endif
         }
-        .buttonStyle(.plain)
+        .actionRowStyle()
         .accessibilityIdentifier("settings.theme")
         .sheet(isPresented: $showing) {
             ColorThemeGallery(selection: $selection, demo: demo)
@@ -187,7 +188,7 @@ struct ColorThemeGallery: View {
                 }
             }.contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .actionRowStyle()
         .accessibilityLabel(theme.title)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("theme." + theme.rawValue)

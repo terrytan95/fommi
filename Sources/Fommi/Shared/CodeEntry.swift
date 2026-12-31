@@ -281,7 +281,7 @@ struct CodeEntry: View {
                 paste
                 Spacer()
                 Button(L("Show a pairing code")) { model.panel = .controlCode }
-                    .buttonStyle(.link).accessibilityIdentifier("code.host")
+                    .buttonStyle(.glass).accessibilityIdentifier("code.host")
             }
             #endif
         }.disabled(attempt != nil)
@@ -314,7 +314,7 @@ struct CodeEntry: View {
         PasteButton(payloadType: String.self) { values in
             if let value = values.first { update(value.trimmingCharacters(in: .whitespacesAndNewlines)) }
         }
-        .buttonStyle(.plain).controlSize(.small)
+        .actionStyle().controlSize(.small)
         #if os(iOS)
         .buttonBorderShape(.capsule)
         .clipShape(.capsule)
@@ -367,8 +367,8 @@ struct CodeEntry: View {
                 }
                 #else
                 Button { address = ""; selected = nil; code = ""; manual = false; discovery.start() } label: {
-                    Image(systemName: "dot.radiowaves.left.and.right").frame(width: 32, height: 36)
-                }.buttonStyle(.plain).accessibilityLabel(L("Find nearby computers"))
+                    Image(systemName: "dot.radiowaves.left.and.right")
+                }.actionStyle(circle: true).controlSize(.large).accessibilityLabel(L("Find nearby computers"))
                 #endif
             }
         }
@@ -437,7 +437,7 @@ struct CodeEntry: View {
             Text(L("Use an address instead"))
             #endif
         }
-        .buttonStyle(.plain).foregroundStyle(.tint).disabled(attempt != nil)
+        .actionStyle().foregroundStyle(.tint).disabled(attempt != nil)
         .accessibilityIdentifier("code.back")
     }
 

@@ -385,7 +385,7 @@ struct MacSettings: View {
             }
             Button { model.recheck() } label: {
                 Label(L("Check again"), systemImage: "arrow.clockwise")
-            }.buttonStyle(.link).padding(.vertical, 10).disabled(model.demo)
+            }.buttonStyle(.glass).padding(.vertical, 10).disabled(model.demo)
         }
     }
 }

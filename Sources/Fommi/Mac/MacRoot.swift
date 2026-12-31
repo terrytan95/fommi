@@ -50,6 +50,7 @@ struct MacRoot: View {
                 case .controlCode: ShowControlCode(model: model)
                 }
             }
+            .buttonStyle(.glass)
             .padding(26)
             .frame(width: panel.isPermission ? 690 : panel == .computer(nil) ? nil : 470)
             .background(Mist()).onAppear { model.session.blur() }
@@ -93,7 +94,7 @@ struct MacRoot: View {
                 DemoTag()
                 Button { app.previewMenu() } label: {
                     Image(systemName: "menubar.rectangle").font(.title3)
-                }.buttonStyle(.plain).accessibilityLabel(L("Menu preview")).help(L("Menu preview"))
+                }.actionStyle(circle: true).accessibilityLabel(L("Menu preview")).help(L("Menu preview"))
                 DemoMenu(model: model, app: app)
             }
         }
@@ -170,8 +171,9 @@ struct DemoMenu: View {
             Divider()
             Button(L("Exit Demo")) { app.toggleDemo() }
         } label: {
-            Label(L("Demo options"), systemImage: "ellipsis.circle")
-        }.labelStyle(.iconOnly).menuStyle(.borderlessButton).fixedSize()
+            Label(L("Demo options"), systemImage: "ellipsis")
+                .labelStyle(.iconOnly).glassMenuIcon(28)
+        }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
     }
 }
 
@@ -189,7 +191,7 @@ struct Sidebar: View {
                 let selected = model.section == section
                 Button { model.navigate(section) } label: {
                     LibrarySectionLabel(section: section, selected: selected)
-                }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+                }.buttonStyle(RowPressStyle(radius: 23)).accessibilityAddTraits(selected ? .isSelected : [])
             }
             Spacer()
             Divider()
@@ -206,7 +208,7 @@ struct Sidebar: View {
                         Text(model.sharingStatus).foregroundStyle(.secondary).font(.callout)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(10).contentShape(.rect)
-            }.buttonStyle(.plain)
+            }.buttonStyle(.glass).buttonBorderShape(.roundedRectangle(radius: 16))
         }
         .padding(.horizontal, 12).padding(.bottom, 9).frame(width: 201)
         .background(solid ? AnyShapeStyle(.background) : AnyShapeStyle(.ultraThinMaterial))
