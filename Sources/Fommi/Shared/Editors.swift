@@ -566,6 +566,9 @@ struct SessionPicture: View {
 
 struct SessionCanvas: View {
     let model: Workspace
+    #if os(macOS)
+    @Environment(\.displayScale) private var displayScale
+    #endif
     var fill = false
     var inputSuspended = false
 
@@ -582,6 +585,10 @@ struct SessionCanvas: View {
                     #else
                     VideoSurface(frame: frame, cursor: model.session.remoteCursor)
                         .frame(width: viewport.bounds.width, height: viewport.bounds.height)
+                        .onChange(of: viewport.bounds.size.applying(.init(scaleX: displayScale, y: displayScale)), initial: true) { _, size in
+                            guard !model.demo, model.session.supportsQuality else { return }
+                            model.session.viewportPixels = max(size.width, size.height) > 1920 ? size : nil
+                        }
                         .accessibilityHidden(true)
                         .overlay {
                             if !model.demo && model.session.canControl {

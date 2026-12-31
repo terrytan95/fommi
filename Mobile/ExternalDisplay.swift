@@ -97,17 +97,19 @@ struct MobileFrame: View {
 
     var body: some View {
         let transform = model.session.transform.fitting(coverage)
-        let cursor = transform.viewPoint(model.session.pointer.point)
-        VideoSurface(frame: frame, cursor: model.session.remoteCursor).frame(width: size.width, height: size.height)
+        let local = model.session.canControl && (model.controls.touch == .trackpad || !interactive)
+        let active = interactive != ExternalDisplay.shared.presenting && model.session.phase == .connected && !model.demo
+        let viewport = active ? size.applying(.init(scaleX: displayScale * coverage.width,
+                                                   y: displayScale * coverage.height)) : nil
+        VideoSurface(frame: frame, cursor: nil).frame(width: size.width, height: size.height)
             .scaleEffect(x: transform.magnification.width, y: transform.magnification.height)
             .offset(x: transform.offset.x * size.width, y: transform.offset.y * size.height)
             .accessibilityHidden(true)
             .overlay {
-                if model.session.canControl && (model.controls.touch == .trackpad || !interactive) {
-                    Circle().stroke(.white, lineWidth: 2).background(.black.opacity(0.2), in: .circle)
-                        .shadow(radius: 1).frame(width: 15, height: 15)
-                        .position(x: cursor.x * size.width, y: cursor.y * size.height)
-                        .allowsHitTesting(false).accessibilityHidden(true)
+                if local {
+                    RemoteArrow(point: transform.viewPoint(model.session.pointer.point))
+                } else if let cursor = model.session.remoteCursor {
+                    RemoteArrow(point: transform.viewPoint(CGPoint(x: cursor.x, y: cursor.y)))
                 }
                 if interactive && !inputSuspended { RemoteSurface(model: model, coverage: coverage) }
             }
@@ -124,9 +126,8 @@ struct MobileFrame: View {
                 let next = model.session.transform.fitting(value)
                 if model.session.transform != next { model.session.transform = next }
             }
-            .onChange(of: size.applying(.init(scaleX: displayScale, y: displayScale)), initial: true) { _, pixels in
-                guard interactive, !ExternalDisplay.shared.presenting, model.session.phase == .connected, !model.demo else { return }
-                model.session.viewportPixels = pixels
+            .onChange(of: viewport, initial: true) { _, pixels in
+                if let pixels { model.session.viewportPixels = pixels }
             }
     }
 }

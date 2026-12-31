@@ -82,18 +82,21 @@ struct FrameMeter {
     private var count = 0
     private var last: ContinuousClock.Instant?
     private var interrupted = false
+    private var strips = 0
     private(set) var continuous = false
 
-    mutating func receive(at now: ContinuousClock.Instant) -> Double? {
+    mutating func receive(at now: ContinuousClock.Instant, refinement: Bool = false) -> Double? {
         if let last, now - last > .milliseconds(200) { interrupted = true }
         last = now
         guard let start else { self.start = now; return nil }
         count += 1
+        if refinement { strips += 1 }
         let elapsed = now - start
         guard elapsed >= .seconds(1) else { return nil }
         let interval = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
-        continuous = !interrupted
-        defer { self.start = now; count = 0; interrupted = false }
+        // Small desktop changes are source-paced, not evidence of a slow network.
+        continuous = !interrupted && strips * 2 < count
+        defer { self.start = now; count = 0; strips = 0; interrupted = false }
         return Double(count) / interval
     }
 }
