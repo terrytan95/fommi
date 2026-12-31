@@ -241,6 +241,12 @@ struct Sidebar: View {
             LibraryNavigation(model: model)
 
             Spacer(minLength: 0)
+            if !model.demo {
+                UpdateCard(updates: app.updates) {
+                    app.updates.reveal = true
+                    model.navigate(.settings)
+                }
+            }
             if model.session.established {
                 Button { model.openSession() } label: {
                     Label(L("Return to session"), systemImage: "arrow.uturn.backward")
@@ -265,6 +271,7 @@ struct Sidebar: View {
                 .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 16))
             }.buttonStyle(PressFeedback())
         }
+        .animateLayout(app.updates.showCard)
         .padding(.horizontal, 12).padding(.bottom, 9).frame(width: 201)
         .background(solid ? AnyShapeStyle(.background) : AnyShapeStyle(.ultraThinMaterial))
         .background(theme.soft.opacity(0.12))

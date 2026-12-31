@@ -7,6 +7,14 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
     private var item: NSStatusItem!
     private var popover: NSPopover?
     private var previewFromWindow = false
+    let updates = SoftwareUpdates()
+
+    var canInstallUpdate: Bool {
+        model.canToggleDemo && !model.demo && !model.storageError && !model.startingHost &&
+        model.incoming == nil && model.panel == nil && model.setup == nil && model.deletingDevice == nil &&
+        model.pendingSwitch == nil && window.attachedSheet == nil
+    }
+
     private lazy var standard = Workspace()
     private var model: Workspace!
     private var demoItem: NSMenuItem!
@@ -124,6 +132,7 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
     }
 
     private func mount() {
+        if model.demo { updates.stop() } else { updates.start() }
         model.refreshDisplays()
         updateLanguage()
         let view = NSHostingView(rootView: MacRoot(model: model, app: self).modifier(FommiColors(model: model)))
@@ -194,6 +203,7 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
     }
 
     @objc func toggleDemo() {
+        guard !updates.installing else { return }
         guard window.attachedSheet == nil else { return }
         if model.demo {
             if model.needsQuitConfirmation && !confirmEnd(exitingDemo: true) { return }
@@ -323,9 +333,11 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !updates.installing else { return .terminateCancel }
         dismissPopover()
         if model.needsQuitConfirmation && !confirmEnd(exitingDemo: false) { return .terminateCancel }
         accountMonitor?.cancel()
+        updates.stop()
         model.shutdown()
         return .terminateNow
     }

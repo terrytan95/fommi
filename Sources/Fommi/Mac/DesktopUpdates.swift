@@ -70,3 +70,87 @@ struct DesktopUpdates: View {
         openFailed = URL(string: page).map { NSWorkspace.shared.open($0) } != true
     }
 }
+
+struct SoftwareUpdateRows: View {
+    @Bindable var updates: SoftwareUpdates
+    let canRestart: @MainActor () -> Bool
+
+    var body: some View {
+        HStack(spacing: 9) {
+            SettingSymbol(name: "arrow.triangle.2.circlepath")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(updates.installed.map { "Fommi 0.0.\($0)" } ?? L("Version unavailable")).fontWeight(.medium)
+                if let activity = updates.activity {
+                    Text(activity).font(.callout).foregroundStyle(.secondary)
+                } else if let checked = updates.checked, updates.message == nil {
+                    HStack(spacing: 4) {
+                        Text(updates.package == nil ? L("Up to date") : L("Last checked"))
+                        Text(checked, format: .dateTime.month().day().hour().minute())
+                    }.font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            Button(L("Check for updates")) { updates.check() }
+                .actionStyle().disabled(updates.activity != nil || updates.installed == nil)
+                .accessibilityIdentifier("updates.check")
+        }.settingsRow()
+        if let package = updates.package {
+            Divider()
+            SettingLine(title: "Fommi " + package.version, icon: "arrow.down.circle", id: "updates.new") {
+                Button(updates.ready ? L("Install and restart") : L("Download update")) {
+                    updates.perform(canRestart: canRestart)
+                }
+                .buttonStyle(PrimaryButton())
+                .disabled(updates.activity != nil || (updates.ready && !canRestart()))
+            }
+            if updates.ready && !canRestart() {
+                Text(L("End sessions and stop sharing before installing."))
+                    .font(.callout).foregroundStyle(.secondary).padding(.bottom, 8)
+            }
+        }
+        if let message = updates.message {
+            Text(message).font(.callout).fixedSize(horizontal: false, vertical: true).padding(.bottom, 8)
+        }
+        Divider()
+        Toggle(isOn: $updates.automatic) {
+            SettingLabel(title: L("Automatic updates"), icon: "arrow.down.to.line")
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }.toggleStyle(.switch).settingsRow().accessibilityIdentifier("updates.automatic")
+        HStack(alignment: .top) {
+            Text(L("Fommi checks every two hours while running. Turn this on to download updates automatically. You choose when to restart."))
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            SwiftUI.Link(L("GitHub Releases"), destination: URL(string: "https://github.com/terrytan95/fommi/releases/latest")!)
+                .fixedSize()
+        }.font(.callout).padding(.bottom, 12)
+    }
+}
+
+struct UpdateCard: View {
+    let updates: SoftwareUpdates
+    let show: () -> Void
+    @Environment(\.accessibilityReduceTransparency) private var solid
+
+    var body: some View {
+        if let package = updates.package, updates.showCard {
+            VStack(spacing: 9) {
+                HStack(spacing: 6) {
+                    SettingSymbol(name: "arrow.down.circle.fill")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(updates.ready ? L("Ready to install") : L("Update available"))
+                            .font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                        Text("Fommi " + package.version).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    Button(action: updates.dismiss) {
+                        Image(systemName: "xmark").font(.caption.bold()).frame(width: 22, height: 22)
+                            .contentShape(.circle)
+                    }.buttonStyle(PressFeedback()).accessibilityLabel(L("Dismiss"))
+                }
+                Button(L("View update"), action: show).buttonStyle(PrimaryButton(wide: true))
+                    .accessibilityIdentifier("sidebar.update")
+            }
+            .padding(10).controlGlass(solid, radius: 16)
+        }
+    }
+}

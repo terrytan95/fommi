@@ -315,7 +315,11 @@ struct MacSettings: View {
 
     var body: some View {
         ScrollViewReader { reader in
-            settings.onChange(of: model.revealSharing, initial: true) { _, requested in
+            settings.onChange(of: app.updates.reveal, initial: true) { _, requested in
+                guard requested, !model.demo else { return }
+                reader.scrollTo("settings.updates", anchor: .top)
+                app.updates.reveal = false
+            }.onChange(of: model.revealSharing, initial: true) { _, requested in
                 guard requested else { return }
                 reader.scrollTo("settings.remoteAccess", anchor: .top)
                 model.revealSharing = false
@@ -328,6 +332,11 @@ struct MacSettings: View {
             VStack(alignment: .leading, spacing: 22) {
                 Text(L("Settings")).font(.system(size: 32, weight: .bold, design: .rounded))
                     .accessibilityAddTraits(.isHeader)
+                if !model.demo {
+                    group(L("Software Update")) {
+                        SoftwareUpdateRows(updates: app.updates) { app.canInstallUpdate }
+                    }.id("settings.updates")
+                }
                 group(L("Personalization")) {
                     SettingLine(title: L("Appearance"), icon: "circle.lefthalf.filled", id: "settings.appearance") {
                         AppearancePicker(selection: $model.appearance).labelsHidden()
