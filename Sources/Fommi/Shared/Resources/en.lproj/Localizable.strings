@@ -509,6 +509,8 @@
 "Trust this device?" = "Trust this device?";
 "This device can see and control the screen without asking again while sharing is on. Revoke access in Trusted devices." = "This device can see and control the screen without asking again while sharing is on. Revoke access in Trusted devices.";
 "Trust and allow control" = "Trust and allow control";
+"Control once" = "Control once";
+"Control includes the main display, keyboard, pointer, text field focus and window sizing. Trusted devices can reconnect while sharing is on. Revoke access in Trusted devices." = "Control includes the main display, keyboard, pointer, text field focus and window sizing. Trusted devices can reconnect while sharing is on. Revoke access in Trusted devices.";
 "Trusted devices" = "Trusted devices";
 "No trusted devices" = "No trusted devices";
 "These devices can control this computer without asking while sharing is on." = "These devices can control this computer without asking while sharing is on.";

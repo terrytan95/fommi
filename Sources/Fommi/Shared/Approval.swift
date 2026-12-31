@@ -17,6 +17,7 @@ struct PairingCard: View {
         if let request {
             let name = request.approvalName
             let canApprove = name != nil || matchedID == request.id
+            let offerTrust = incoming && request.requestNumber != nil
             VStack(alignment: .leading, spacing: 15) {
                 HStack(spacing: 12) {
                     Mascot(size: 42)
@@ -63,7 +64,9 @@ struct PairingCard: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if incoming {
-                        Text(L("For this session only. Viewing shares the main display. Control also allows typing, pointer input, text field focus detection and fitting windows."))
+                        Text(offerTrust
+                             ? L("Control includes the main display, keyboard, pointer, text field focus and window sizing. Trusted devices can reconnect while sharing is on. Revoke access in Trusted devices.")
+                             : L("For this session only. Viewing shares the main display. Control also allows typing, pointer input, text field focus detection and fitting windows."))
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     } else if let address = model.endpoint {
                         Label(address, systemImage: "network").font(.callout).lineLimit(2)
@@ -77,18 +80,31 @@ struct PairingCard: View {
                 }
                 #if os(macOS)
                 if incoming {
+                    let canControl = canApprove && model.host.permissions[.input] == .available
+                    if offerTrust {
+                        Button(L("Trust and allow control")) { answer(request, true, trust: true) }
+                            .buttonStyle(PrimaryButton(wide: true))
+                            .disabled(!canControl || model.storageError)
+                            .accessibilityIdentifier("trust.allow")
+                    }
                     HStack {
                         Button(L("Decline"), role: .cancel) { answer(request, nil) }
                         Spacer()
                         if !request.requestingTrust {
                             Button(L("View only")) { answer(request, false) }.disabled(!canApprove)
                         }
-                        Button(request.requestingTrust ? L("Trust and allow control") : L("Allow control")) {
-                            answer(request, true)
+                        if offerTrust {
+                            Button(L("Control once")) { answer(request, true) }
+                                .disabled(!canControl)
+                                .accessibilityIdentifier("approval.control")
+                        } else {
+                            Button(request.requestingTrust ? L("Trust and allow control") : L("Allow control")) {
+                                answer(request, true, trust: request.requestingTrust)
+                            }
+                            .buttonStyle(PrimaryButton())
+                            .disabled(!canControl)
+                            .accessibilityIdentifier(request.requestingTrust ? "trust.allow" : "approval.control")
                         }
-                        .buttonStyle(PrimaryButton())
-                        .disabled(!canApprove || model.host.permissions[.input] != .available)
-                        .accessibilityIdentifier(request.requestingTrust ? "trust.allow" : "approval.control")
                     }
                 } else { controllerButtons(request) }
                 #else
@@ -122,8 +138,8 @@ struct PairingCard: View {
     }
 
     #if os(macOS)
-    private func answer(_ request: Comparison, _ control: Bool?) {
-        model.service?.reply(request.id, allowControl: control, trust: request.requestingTrust && control == true)
+    private func answer(_ request: Comparison, _ control: Bool?, trust: Bool = false) {
+        model.service?.reply(request.id, allowControl: control, trust: trust)
         model.panel = nil
     }
     #endif

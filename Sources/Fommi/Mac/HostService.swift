@@ -77,6 +77,7 @@ extension Workspace {
 
     func revokeTrust(_ device: TrustedDevice?) {
         guard !demo else { return }
+        service?.cancelPendingTrust(device)
         if !setTrust(device, allowed: false) { service?.shutdown() }
     }
 
@@ -109,6 +110,7 @@ final class HostService {
     private var stream: Link?
     private var guest: Host.Guest?
     private var currentController: Fingerprint?
+    private var pendingTrust: TrustedDevice?
     private var work: Task<Void, Never>?
     private var capture: Task<Void, Never>?
     private var queuedPulls: [Packet] = []
@@ -470,14 +472,24 @@ final class HostService {
     func reply(_ id: UUID, allowControl: Bool?, trust: Bool = false) {
         guard let model, let request = model.incoming, request.id == id,
               let stream, stream.closed == nil else { return }
-        if request.requestingTrust {
+        if request.requestingTrust || trust {
             guard trust, allowControl == true, model.windowPresented, model.panel == .incoming,
                   model.host.accepting, model.library.roles.host, !model.storageError,
-                  desktop.screenAllowed, desktop.inputAllowed,
-                  model.setTrust(TrustedDevice(host: request.host, controller: request.controller), allowed: true)
+                  desktop.screenAllowed, desktop.inputAllowed, request.requestingTrust || request.requestNumber != nil
             else { end(.denied); return }
+            let pair = TrustedDevice(host: request.host, controller: request.controller)
+            if request.requestingTrust {
+                guard model.setTrust(pair, allowed: true) else { end(.denied); return }
+            } else {
+                // An attended controller can still decline the number check after the host agrees.
+                pendingTrust = pair
+            }
         }
         admit(request.controller, allowControl: allowControl, name: request.deviceName)
+    }
+
+    func cancelPendingTrust(_ device: TrustedDevice?) {
+        if let pendingTrust, device == nil || device == pendingTrust { end(.denied) }
     }
 
     func disconnectTrusted(_ peer: Fingerprint) {
@@ -560,6 +572,11 @@ final class HostService {
                 if packet.budget != nil { trackCursor(channel) }
                 let frame = try await desktop.capture(applied, video: limit)
                 guard stream === channel, validScope(), !Task.isCancelled else { throw Problem.capture }
+                if let pendingTrust {
+                    guard let model, model.host.accepting, !model.storageError, channel.closed == nil,
+                          model.setTrust(pendingTrust, allowed: true) else { end(.denied); return }
+                    self.pendingTrust = nil
+                }
                 capture = nil
                 sentFrame = true
                 channel.arm(for: .seconds(3), problem: .lost)
@@ -606,6 +623,7 @@ final class HostService {
         let channel = stream
         stream = nil
         currentController = nil
+        pendingTrust = nil
         channel?.onClose = nil
         capture?.cancel()
         capture = nil

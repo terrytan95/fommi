@@ -34,6 +34,11 @@ import Testing
     }
     model.host.permissions[.input] = .available
     for name in ["Studio Mac", String(repeating: "电", count: 32)] {
+        model.incoming = Comparison(host: local, controller: controller, deviceName: name, requestNumber: "1234 5678")
+        let attended = NSHostingView(rootView: PairingCard(model: model, incoming: true)
+            .buttonStyle(.glass).padding(26).frame(width: 470))
+        window.contentView = attended
+        #expect(attended.fittingSize.width == 470 && attended.fittingSize.height < 520)
         model.incoming = Comparison(host: local, controller: controller, requestingTrust: true, deviceName: name)
         let card = PairingCard(model: model, incoming: true).padding(26).frame(width: 470)
         let view = NSHostingView(rootView: card)
@@ -149,6 +154,19 @@ import Testing
     let menu = DeviceMenu(model: model, computer: computer).modifier(FommiColors(model: model))
     let size = NSHostingView(rootView: menu).fittingSize
     #expect(size.width >= 26 && size.height >= 26)
+}
+
+@MainActor @Test func incomingTitleUsesWindowBackground() throws {
+    let model = Workspace(demoAt: .now)
+    model.host.guests = [.init(name: "iPad", canControl: true)]
+    for scheme in [ColorScheme.light, .dark] {
+        let title = Incoming(model: model).padding(.leading, 86).frame(width: 820)
+            .environment(\.colorScheme, scheme)
+        let pixels = NSBitmapImageRep(cgImage: try #require(ImageRenderer(content: title).cgImage))
+        let middle = try #require(pixels.colorAt(x: 550, y: pixels.pixelsHigh / 2))
+        #expect(middle.alphaComponent == 0)
+        #expect(NSHostingView(rootView: title).fittingSize.height >= 36)
+    }
 }
 
 @MainActor @Test func quickPanelBoundsLongListsAndSharingRequests() {
