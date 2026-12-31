@@ -136,7 +136,8 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
         if localPinch || !model.session.canControl { controls.pinch = .picture }
         return TouchInteraction(first: .init(id: id, position: point), size: bounds.size, controls: controls,
                                 mode: mode, windows: model.library.computer(model.session.target)?.kind == .pc,
-                                pointer: model.session.pointer, picture: model.session.transform.fitting(coverage))
+                                pointer: model.session.pointer, picture: model.session.transform.fitting(coverage),
+                                canScroll: model.session.canControl)
     }
 
     private func apply(_ events: [RemoteInput], state: TouchInteraction) {

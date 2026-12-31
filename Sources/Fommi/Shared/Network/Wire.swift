@@ -232,7 +232,10 @@ struct RemoteInput: Codable, Equatable, Sendable {
         case .move, .down, .up:
             guard let x, let y, (0...1).contains(x), (0...1).contains(y) else { return false }
             return kind == .move || code == 0 || code == 1
-        case .wheel: return (-1200...1200).contains(code ?? 0) && (code ?? 0) != 0
+        case .wheel:
+            guard let code, code != 0, (-1200...1200).contains(code) else { return false }
+            if let x, let y { return (0...1).contains(x) && (0...1).contains(y) }
+            return x == nil && y == nil
         case .keyDown, .keyUp:
             // USB HID keyboard usages, including left and right modifiers.
             return (4...82).contains(code ?? 0) || (224...231).contains(code ?? 0)

@@ -139,7 +139,7 @@ struct ControlSettings: View {
         } header: { Text(L("Pinch to zoom")) }
         footer: {
             Text(controls.pinch == .picture
-                 ? L("Zoom the remote screen on this device. Drag with two fingers to pan when zoomed in. A physical trackpad still uses the remote app’s zoom shortcuts.")
+                 ? L("Pinch to zoom the picture. Swipe up or down with two fingers to scroll the remote page. Drag sideways to pan a zoomed picture. A physical trackpad still zooms the remote app.")
                  : L("Pinch to zoom within the remote app. The app must support keyboard shortcuts for zooming."))
         }
     }

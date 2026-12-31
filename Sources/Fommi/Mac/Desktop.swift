@@ -307,7 +307,14 @@ private struct MacInput {
             event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: location,
                             mouseButton: right ? .right : .left)
         case .wheel:
-            guard let point = CGEvent(source: nil)?.location, display.bounds.contains(point) else { return }
+            let point: CGPoint
+            if let x = input.x, let y = input.y {
+                point = display.point(x: x, y: y)
+            } else {
+                guard let cursor = CGEvent(source: nil)?.location else { return }
+                point = cursor
+            }
+            guard display.bounds.contains(point) else { return }
             event = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1,
                             wheel1: Int32(input.code ?? 0), wheel2: 0, wheel3: 0)
             event?.location = point
