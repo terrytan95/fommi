@@ -142,11 +142,9 @@ final class MacDesktop: HostDesktop {
         guard token == generation, scope == Scope(), current.feed.active, !Task.isCancelled,
               CVPixelBufferGetWidth(frame.pixels) == current.config.width,
               CVPixelBufferGetHeight(frame.pixels) == current.config.height else { throw Problem.capture }
-        if resetEncoder, let encoder = current.encoder {
-            hasBase = false
-            resetEncoder = false
-            await encoder.prepare(width: current.config.width, height: current.config.height, preferred: codec)
-        }
+        let forceKey = resetEncoder
+        resetEncoder = false
+        if forceKey { hasBase = false }
         let start = ContinuousClock.now
         let patch: EncodedFrame?
         if let quality, quality != .responsive, current.encoder != nil {
@@ -156,7 +154,7 @@ final class MacDesktop: HostDesktop {
         if let patch {
             result = patch
         } else {
-            result = try await frame.encode(using: current.encoder, percent: budget ?? 100)
+            result = try await frame.encode(using: current.encoder, percent: budget ?? 100, forceKey: forceKey)
         }
         guard token == generation, current.feed.active, !Task.isCancelled else { throw Problem.capture }
         hasBase = (result.parameters != nil || result.patch != nil) && quality != .responsive && quality != nil

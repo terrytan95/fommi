@@ -140,9 +140,13 @@ private func checkCodec(_ codec: Packet.Video) async throws {
         let early = try await frame.encode(using: encoder)
         #expect(early.parameters == nil)
         await encoder.prepare(width: w, height: h, preferred: codec)
-        for _ in 0..<4 {
-            let sample = try await frame.encode(using: encoder)
+        for index in 0..<4 {
+            let sample = try await frame.encode(using: encoder, forceKey: index == 2)
             let params = try #require(sample.parameters)
+            if index == 2 {
+                try VideoParameters.validate(sample.bytes, codec: codec, requireKey: true)
+                _ = try await VideoDecoder().decode(sample.bytes, parameters: params, resolution: .hd)
+            }
             try #require(params.codec == codec)
             let image = try await decoder.decode(sample.bytes, parameters: params, resolution: .hd)
             #expect(image.width == w && image.height == h)

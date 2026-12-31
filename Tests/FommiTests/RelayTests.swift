@@ -55,13 +55,13 @@ func relayRequiresThreeIdentitiesAndFinalApproval(media: RelayMediaCase) async t
     if media != .jpeg {
         let encoder = VideoEncoder(rate: .sixty)
         let frame = ScreenFrame(pixels: try testScreenPixels(width: 1280, height: 720), received: .now)
-        var generation = -1
+        await encoder.prepare(width: 1280, height: 720, preferred: .hevc)
+        var generation = screen.resets
         screen.frameSource = { [weak screen] _, _ in
-            if let screen, generation != screen.resets {
-                generation = screen.resets
-                await encoder.prepare(width: 1280, height: 720, preferred: .hevc)
-            }
-            return try await frame.encode(using: encoder)
+            guard let screen else { throw Problem.capture }
+            let forceKey = generation != screen.resets
+            generation = screen.resets
+            return try await frame.encode(using: encoder, forceKey: forceKey)
         }
     }
     let target = HostService(model: host, desktop: screen, loopbackOnly: true)
