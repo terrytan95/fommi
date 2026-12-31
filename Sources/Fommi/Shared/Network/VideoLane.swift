@@ -52,7 +52,7 @@ struct BurstBuffer {
         let index = Int(data[data.startIndex + 4])
         guard id > consumed, id - consumed <= 5, index < BurstHeader.parityIndex ||
               (index == BurstHeader.parityIndex && data.count == BurstHeader.chunk + 5) else { return }
-        chunks[id, default: [:]][index] = Data(data.dropFirst(5))
+        chunks[id, default: [:]][index] = data.dropFirst(5)
     }
 
     mutating func discard(through id: UInt32) {
@@ -64,8 +64,8 @@ struct BurstBuffer {
     mutating func take(_ header: BurstHeader, parity: Bool = false) -> Data? {
         guard header.valid, header.id > consumed, header.id - consumed == 1,
               var set = chunks[header.id], set.count >= header.count else { return nil }
-        if let extra = set.removeValue(forKey: BurstHeader.parityIndex), parity,
-           header.count >= 4, set.count == header.count - 1 {
+        let extra = set[BurstHeader.parityIndex]
+        if let extra, parity, header.count >= 4, set.count == header.count {
             var block = Data(extra)
             var missing: Int?
             for i in 0..<header.count {
@@ -78,7 +78,7 @@ struct BurstBuffer {
             guard let missing else { return nil }
             set[missing] = block.prefix(min(BurstHeader.chunk, header.bytes - missing * BurstHeader.chunk))
         }
-        guard set.count == header.count else { return nil }
+        guard set.count == header.count + (extra == nil ? 0 : 1) else { return nil }
         var bytes = Data()
         bytes.reserveCapacity(header.bytes)
         for i in 0..<header.count {
@@ -257,10 +257,12 @@ struct BurstWarmup {
         if limit != nil, parts.count > 4 {
             // Never queue a second burst behind this one. A busy lane uses TLS.
             let batch = cap <= 16 ? 3 : cap <= 32 ? 4 : 6
+            // Tighten pacing only for bursts beyond the legacy 32-packet window.
+            let interval = Duration.microseconds(parts.count > 32 ? 500 : 1000)
             pacing = Task(priority: .userInitiated) { [weak self] in
                 for i in stride(from: 0, to: parts.count, by: batch) {
                     if i > 0 {
-                        do { try await Task.sleep(for: .milliseconds(1), tolerance: .microseconds(100)) }
+                        do { try await Task.sleep(for: interval, tolerance: .microseconds(100)) }
                         catch { return }
                     }
                     guard let self, !stopped else { return }

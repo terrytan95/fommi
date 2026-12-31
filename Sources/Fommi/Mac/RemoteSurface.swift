@@ -18,7 +18,6 @@ struct RemoteSurface: NSViewRepresentable {
 final class CanvasResponder: NSView {
     weak var model: Workspace?
     private var tracking: NSTrackingArea?
-    private var lastMove = ContinuousClock.now
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
 
@@ -51,10 +50,6 @@ final class CanvasResponder: NSView {
         if kind == .down {
             guard window?.makeFirstResponder(self) == true else { return }
             model?.session.focus()
-        } else if kind == .move {
-            let now = ContinuousClock.now
-            guard now - lastMove >= .milliseconds(8) else { return }
-            lastMove = now
         }
         focused?.viewer?.send(.init(kind: kind, x: mapped.x, y: mapped.y, code: button))
     }

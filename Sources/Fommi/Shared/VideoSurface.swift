@@ -29,10 +29,12 @@ struct VideoSurface: View {
     let frame: DisplayFrame
     let cursor: CursorPosition?
     var transform = PictureTransform()
+    var reportsPresentation = true
     var body: some View {
         Group {
             if let renderer = VideoRenderer.shared {
-                MetalPicture(renderer: renderer, picture: frame, mapping: transform).allowsHitTesting(false)
+                MetalPicture(renderer: renderer, picture: frame, mapping: transform,
+                             reportsPresentation: reportsPresentation).allowsHitTesting(false)
             } else if let image = frame.image {
                 GeometryReader { area in
                     Image(decorative: image, scale: 1).resizable()
@@ -98,11 +100,13 @@ private final class VideoView: MTKView {
     var mapping = PictureTransform() {
         didSet { if mapping != oldValue { setNeedsDisplay(bounds) } }
     }
+    var reportsPresentation = true
     private var inFlight = 0
     private var pending = false
     var picture: DisplayFrame? {
         didSet {
             guard picture !== oldValue else { return }
+            if let pixels = picture?.pixels, pixels === oldValue?.pixels { return }
             // Let MetalKit coalesce arrivals on the display cycle, including resizes.
             setNeedsDisplay(bounds)
         }
@@ -121,7 +125,7 @@ private final class VideoView: MTKView {
         renderer.context.render(fitted, to: target.texture, commandBuffer: command,
                                 bounds: bounds, colorSpace: renderer.colorSpace)
         #if !targetEnvironment(simulator)
-        if picture.onPresented != nil {
+        if reportsPresentation, picture.onPresented != nil {
             target.addPresentedHandler { drawable in
                 let time = drawable.presentedTime
                 Task { @MainActor in
@@ -155,6 +159,7 @@ private struct MetalPicture: VideoRepresentable {
     let renderer: VideoRenderer
     let picture: DisplayFrame
     let mapping: PictureTransform
+    let reportsPresentation: Bool
 
     private func make() -> VideoView {
         let view = VideoView(frame: .zero, device: renderer.queue.device)
@@ -172,6 +177,7 @@ private struct MetalPicture: VideoRepresentable {
     }
 
     private func update(_ view: VideoView) {
+        view.reportsPresentation = reportsPresentation
         view.mapping = mapping
         view.picture = picture
     }

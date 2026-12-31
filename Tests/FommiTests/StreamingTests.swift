@@ -247,8 +247,11 @@ private func checkCodec(_ codec: Packet.Video) async throws {
     let packet = try #require(next)
     let strip = try #require(packet.patch)
     #expect(strip.row == 19 && strip.rows == 1)
-    let image = try await strip.applying(packet.bytes, to: DisplayFrame(original))
-    let result = try #require(image.pixels)
+    let same = try await strip.applying(packet.bytes, to: DisplayFrame(updated))
+    #expect(same.pixels === updated)
+    let different = try await strip.applying(packet.bytes, to: DisplayFrame(original))
+    #expect(different.pixels !== original)
+    let result = try #require(different.pixels)
     try #require(CVPixelBufferLockBaseAddress(result, .readOnly) == kCVReturnSuccess)
     defer { CVPixelBufferUnlockBaseAddress(result, .readOnly) }
     let pixels = try #require(CVPixelBufferGetBaseAddress(result))
@@ -260,7 +263,7 @@ private func checkCodec(_ codec: Packet.Video) async throws {
     #expect(!FramePatch(width: Int.max, height: 360, row: 0, rows: 1).valid)
     #expect(!FramePatch(width: 640, height: 360, row: 355, rows: 6).valid)
     await #expect(throws: Problem.incompatible) {
-        _ = try await strip.applying(Data([0]), to: image)
+        _ = try await strip.applying(Data([0]), to: different)
     }
 }
 

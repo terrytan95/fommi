@@ -531,17 +531,51 @@ final class Viewer {
         return link.closed == nil
     }
 
+    private var nextMotion = ContinuousClock.Instant.now
+    private var latestMotion: RemoteInput?
+    private var motionTimer: Task<Void, Never>?
+
+    // Deliver the leading position immediately and keep only the latest sample
+    // within four milliseconds. Never send an old move after a click or blur.
+    private func finishMotion(on link: Link?) {
+        motionTimer?.cancel()
+        motionTimer = nil
+        defer { latestMotion = nil }
+        if let latestMotion, let link {
+            nextMotion = .now + .milliseconds(4)
+            link.send(Packet(type: .input, input: latestMotion))
+        }
+    }
+
     // This reports local queue admission only. The peer can still reject input.
     @discardableResult
     func send(_ event: RemoteInput) -> Bool {
         guard let model = active, confirmed, grant == true, streaming, model.canvas,
               model.session.focused, model.session.canControl, let link,
-              model.session.media.currentDisplay(at: .now) != nil, event.valid else { return false }
+              model.session.media.currentDisplay(at: .now) != nil, event.valid, link.closed == nil else { return false }
+        if event.kind == .move {
+            latestMotion = event
+            if ContinuousClock.now >= nextMotion {
+                finishMotion(on: link)
+            } else if motionTimer == nil {
+                motionTimer = Task { [weak self, deadline = nextMotion] in
+                    do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+                    guard let self, !Task.isCancelled else { return }
+                    self.motionTimer = nil
+                    guard let event = self.latestMotion else { return }
+                    self.latestMotion = nil
+                    self.send(event)
+                }
+            }
+            return link.closed == nil
+        }
+        finishMotion(on: event.kind == .release ? nil : link)
         link.send(Packet(type: .input, input: event))
         return link.closed == nil
     }
 
     func release() {
+        finishMotion(on: nil)
         if streaming && grant == true { link?.send(Packet(type: .input, input: .init(kind: .release))) }
     }
 
