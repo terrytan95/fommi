@@ -53,8 +53,7 @@ struct AppIconSetting: View {
     var body: some View {
         Button { presented = true } label: {
             HStack(spacing: 10) {
-                selected.artwork(32)
-                Text(L("App icon")).foregroundStyle(.primary)
+                Label { Text(L("App icon")).foregroundStyle(.primary) } icon: { selected.artwork(28) }
                 Spacer()
                 Text(selected.title).foregroundStyle(.secondary)
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
@@ -119,7 +118,7 @@ struct AppIconSetting: View {
                         Spacer(minLength: 0)
                         status(icon)
                     }
-                    .padding(14).background(.thinMaterial, in: .rect(cornerRadius: 21))
+                    .padding(14).background(.primary.opacity(0.05), in: .rect(cornerRadius: 21))
                 } else {
                     VStack(spacing: 9) {
                         icon.artwork(94)

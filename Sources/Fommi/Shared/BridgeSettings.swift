@@ -55,7 +55,7 @@ struct BridgeSettings: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
             if let activity = model.relayActivity {
                 HStack {
                     Label(activity, systemImage: "point.3.connected.trianglepath.dotted").privacySensitive()
@@ -65,19 +65,18 @@ struct BridgeSettings: View {
                         model.acceptRelayed = false
                         model.service?.stopRelay()
                     }
-                }
+                }.settingsRow()
                 Divider()
             }
             Toggle(isOn: $model.relayEnabled) {
-                Label(L("Use this Mac as a bridge"), systemImage: "desktopcomputer")
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                SettingLabel(title: L("Use this Mac as a bridge"), icon: "desktopcomputer").settingsRow()
             }.disabled(!model.host.accepting || !model.library.roles.controller || !model.host.guests.isEmpty)
                 .accessibilityIdentifier("relay.enabled")
             if model.relayEnabled {
                 Text(L("Trusted controllers may request these paired computers. Each computer checks the original controller."))
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.callout).foregroundStyle(.secondary).padding(.bottom, 8)
                 if destinations.isEmpty {
-                    Text(L("Pair a computer with a private IPv4 address first.")).font(.callout)
+                    Text(L("Pair a computer with a private IPv4 address first.")).font(.callout).padding(.bottom, 10)
                 }
                 ForEach(destinations) { device in
                     Toggle(isOn: Binding(get: { model.relayTargets[device.id] != nil }, set: { enabled in
@@ -86,18 +85,18 @@ struct BridgeSettings: View {
                         VStack(alignment: .leading) {
                             Text(device.displayName).fontWeight(.medium)
                             Text(device.relayLANAddress ?? "").font(.caption.monospaced()).foregroundStyle(.secondary)
-                        }.frame(maxWidth: .infinity, alignment: .leading).privacySensitive()
+                        }.settingsRow().privacySensitive()
                     }.disabled(!model.host.guests.isEmpty)
                 }
             }
             Divider()
             Toggle(isOn: $model.acceptRelayed) {
-                Label(L("Accept requests via trusted bridges"), systemImage: "lock.shield")
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                SettingLabel(title: L("Accept requests via trusted bridges"), icon: "lock.shield").settingsRow()
             }.disabled(!model.host.accepting || !model.host.guests.isEmpty)
                 .accessibilityIdentifier("relay.receive")
             Text(L("Allow new connections first. Bridging also needs controller mode. Relay permissions reset when sharing stops."))
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 10)
         }
         .toggleStyle(.switch)
     }

@@ -234,6 +234,14 @@ final class ControllerUITests: XCTestCase {
         select(settings)
         XCTAssertTrue(app.buttons["settings.theme"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["settings.icon"].exists)
+        let rows = ["settings.theme", "settings.icon", "settings.controls", "settings.picture"].map {
+            app.buttons[$0].firstMatch.frame
+        }
+        for row in rows {
+            XCTAssertGreaterThanOrEqual(row.height, 44 - 0.01)
+        }
+        XCTAssertEqual(rows[1].midY - rows[0].midY, 56, accuracy: 1)
+        XCTAssertEqual(rows[3].midY - rows[2].midY, 56, accuracy: 1)
         capture("22-Settings")
         select("settings.picture")
         XCTAssertTrue(app.staticTexts["picture.rate.label"].waitForExistence(timeout: 4))

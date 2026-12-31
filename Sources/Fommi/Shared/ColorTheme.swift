@@ -90,21 +90,15 @@ struct ColorThemeSetting: View {
     var body: some View {
         Button { showing = true } label: {
             HStack(spacing: 10) {
-                SettingSymbol(name: "paintpalette")
-                Text(L("Color theme"))
+                SettingLabel(title: L("Color theme"), icon: "paintpalette")
                 Spacer()
                 Circle().fill(selection.soft.gradient).frame(width: 16, height: 16)
                 Text(selection.title).foregroundStyle(.secondary)
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
             }
-            .contentShape(.rect)
-            #if os(iOS)
-            .frame(minHeight: 44)
-            #else
-            .frame(minHeight: 43)
-            #endif
+            .settingsRow()
         }
-        .actionRowStyle()
+        .buttonStyle(.plain)
         .accessibilityIdentifier("settings.theme")
         .sheet(isPresented: $showing) {
             ColorThemeGallery(selection: $selection, demo: demo)
@@ -170,7 +164,7 @@ struct ColorThemeGallery: View {
                         Spacer()
                         if selected { checkmark(theme) }
                     }
-                    .padding(10).background(.thinMaterial, in: .rect(cornerRadius: 18))
+                    .padding(10).background(.primary.opacity(0.05), in: .rect(cornerRadius: 18))
                 } else {
                     VStack(spacing: 8) {
                         swatch(theme).frame(height: swatchHeight)
@@ -187,7 +181,7 @@ struct ColorThemeGallery: View {
                 }
             }.contentShape(.rect)
         }
-        .actionRowStyle()
+        .buttonStyle(.plain)
         .accessibilityLabel(theme.title)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("theme." + theme.rawValue)

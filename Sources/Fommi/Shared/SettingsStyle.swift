@@ -3,12 +3,13 @@ import SwiftUI
 struct SettingsCard<Content: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorScheme) private var scheme
+    var verticalInset: CGFloat = 4
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) { content }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14).padding(.vertical, 4)
+            .padding(.horizontal, 14).padding(.vertical, verticalInset)
             .background {
                 let fill = scheme == .light ? Color.white : Color(white: 0.16)
                 RoundedRectangle(cornerRadius: 17).fill(fill.opacity(solid ? 1 : 0.78))
@@ -39,6 +40,34 @@ struct SettingSymbol: View {
     }
 }
 
+extension View {
+    func settingsRow() -> some View {
+        #if os(macOS)
+        frame(maxWidth: .infinity, minHeight: 48, alignment: .leading).contentShape(.rect)
+        #else
+        frame(minHeight: 44).contentShape(.rect)
+        #endif
+    }
+}
+
+struct SettingLabel: View {
+    let title: String
+    let icon: String
+
+    var body: some View {
+        #if os(macOS)
+        HStack(spacing: 9) {
+            SettingSymbol(name: icon)
+            Text(title).multilineTextAlignment(.leading)
+        }
+        #else
+        Label { Text(title).multilineTextAlignment(.leading) } icon: {
+            Image(systemName: icon).foregroundStyle(.tint)
+        }
+        #endif
+    }
+}
+
 struct SettingLine<Control: View>: View {
     let title: String
     let icon: String
@@ -57,12 +86,7 @@ struct SettingLine<Control: View>: View {
                 control
             }.padding(.vertical, 6)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        #if os(macOS)
-        .frame(minHeight: 41)
-        #else
-        .frame(minHeight: 48)
-        #endif
+        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
     }
 
     private var label: some View {
@@ -151,16 +175,15 @@ struct SettingsLink: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 9) {
-                SettingSymbol(name: icon)
-                Text(title).multilineTextAlignment(.leading)
+                SettingLabel(title: title, icon: icon)
                 Spacer()
                 if enabled {
                     Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                 }
             }
-            .frame(minHeight: 44).contentShape(.rect)
+            .settingsRow()
             .foregroundStyle(enabled ? Color.primary : Color.secondary)
-        }.actionRowStyle().accessibilityLabel(title)
+        }.buttonStyle(.plain).accessibilityLabel(title)
     }
 }
