@@ -108,17 +108,14 @@ struct PicturePresetMenu: View {
                     .foregroundStyle(theme.accent(scheme)).accessibilityHidden(true)
             }
             .padding(14).contentShape(.rect)
-            #if os(macOS)
-            .glassEffect(.regular.tint(theme.soft.opacity(0.18)).interactive(), in: .rect(cornerRadius: 18))
-            #else
             .background {
-                RoundedRectangle(cornerRadius: 18)
-                    .fill(LinearGradient(colors: [theme.soft.opacity(0.25), theme.soft.opacity(0.07)],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .background(theme.surface(scheme).opacity(solid ? 1 : 0.5), in: .rect(cornerRadius: 18))
+                if solid {
+                    RoundedRectangle(cornerRadius: 18).fill(theme.surface(scheme))
+                        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(theme.soft.opacity(0.45)))
+                }
             }
-            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(theme.soft.opacity(0.4)))
-            #endif
+            .glassEffect(solid ? .identity : .regular.tint(theme.soft.opacity(0.18)).interactive(),
+                         in: .rect(cornerRadius: 18))
         }
         .menuIndicator(.hidden).buttonStyle(.plain)
         .accessibilityLabel(L("Stream quality")).accessibilityValue(model.streamQuality.title)

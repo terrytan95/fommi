@@ -634,7 +634,9 @@ struct DeviceMenu: View {
             }
         } label: {
             #if os(iOS)
-            Image(systemName: "ellipsis.circle").font(.title3).frame(minWidth: 44, minHeight: 44)
+            Image(systemName: "ellipsis").font(.body.weight(.semibold))
+                .frame(width: 44, height: 44).contentShape(.circle)
+                .glassEffect(.regular.interactive(), in: .circle)
             #else
             Label(L("Computer actions"), systemImage: "ellipsis")
                 .labelStyle(.iconOnly).glassMenuIcon(26)

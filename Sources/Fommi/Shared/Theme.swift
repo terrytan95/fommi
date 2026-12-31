@@ -202,6 +202,7 @@ struct RowPressStyle: ButtonStyle {
                                         in: .rect(cornerRadius: radius))
     }
 }
+#endif
 
 struct PrimaryButton: PrimitiveButtonStyle {
     @Environment(\.fommiTheme) private var theme
@@ -215,28 +216,6 @@ struct PrimaryButton: PrimitiveButtonStyle {
             .tint(theme.strong)
     }
 }
-#else
-struct PrimaryButton: ButtonStyle {
-    @Environment(\.fommiTheme) private var theme
-    @Environment(\.isEnabled) var enabled
-    @Environment(\.accessibilityReduceMotion) var reduceMotion
-    var wide = false
-    private let minimumHeight: CGFloat = 48
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.body.weight(.semibold)).foregroundStyle(.white)
-            .padding(.horizontal, 19).frame(maxWidth: wide ? .infinity : nil, minHeight: minimumHeight)
-            .background(LinearGradient(colors: [theme.buttonTop, theme.strong],
-                                       startPoint: .top, endPoint: .bottom), in: .capsule)
-            .overlay(Capsule().stroke(.white.opacity(0.33), lineWidth: 1))
-            .shadow(color: theme.strong.opacity(0.13), radius: 4, y: 3)
-            .contentShape(.capsule)
-            .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.42)
-            .scaleEffect(!reduceMotion && configuration.isPressed ? 0.98 : 1)
-    }
-}
-#endif
 
 extension View {
     func actionStyle(circle: Bool = false) -> some View {
@@ -286,24 +265,24 @@ private struct SessionTool: ViewModifier {
         return theme.accent(scheme)
     }
 
+    private var tint: Color? {
+        if selected { return theme.strong }
+        if floating { return .black.opacity(0.78) }
+        return destructive ? .red.opacity(0.10) : nil
+    }
+
     func body(content: Content) -> some View {
         content
             .padding(.horizontal, titled ? 15 : 0)
             .frame(minWidth: side, minHeight: side)
             .foregroundStyle(foreground)
             .background {
-                Capsule().fill(floating ? Color.black.opacity(solid ? 1 : 0.78)
-                               : (scheme == .dark ? Color(white: 0.18) : .white).opacity(solid ? 1 : 0.88))
-                if selected {
-                    Capsule().fill(LinearGradient(colors: [theme.buttonTop, theme.strong],
-                                                  startPoint: .top, endPoint: .bottom))
-                } else if destructive {
-                    Capsule().fill(.red.opacity(scheme == .dark ? 0.15 : 0.07))
+                if solid {
+                    Capsule().fill(selected ? theme.strong : floating ? Color.black : theme.surface(scheme))
+                        .overlay(Capsule().strokeBorder(floating ? Color.white.opacity(0.28) : Color.secondary.opacity(0.25)))
                 }
             }
-            .overlay(Capsule().strokeBorder(
-                floating ? .white.opacity(0.28) : (destructive ? .red.opacity(0.2) : .primary.opacity(0.1))))
-            .shadow(color: .black.opacity(floating ? 0.2 : 0.065), radius: 3, y: 2)
+            .glassEffect(solid ? .identity : .regular.tint(tint).interactive(), in: .capsule)
             .contentShape(.capsule)
     }
 }

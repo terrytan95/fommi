@@ -42,7 +42,6 @@ enum ColorTheme: String, CaseIterable, Sendable {
     var soft: Color { self == .mint ? .mintLeaf : tone(0.82) }
     var strong: Color { self == .mint ? .pine : tone(0.39, strength: 1.2) }
     var ink: Color { self == .mint ? .ink : tone(0.21) }
-    var buttonTop: Color { self == .mint ? Color(red: 0.08, green: 0.53, blue: 0.415) : tone(0.45) }
     var glow: Color {
         self == .mint ? .orange : Color(hue: hues.glow / 360, saturation: saturation * 0.75, brightness: 0.87)
     }

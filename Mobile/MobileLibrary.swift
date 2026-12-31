@@ -122,7 +122,7 @@ struct MobileLibrary: View {
                     if model.demo { Button(L("Show first frame")) { model.deliverDemoFrame() } }
                     Spacer()
                     Button(L("Cancel")) { model.disconnect(.cancelled) }
-                }.buttonStyle(.bordered)
+                }.buttonStyle(.glass).controlSize(.large)
             }.padding(14).background(theme.soft.opacity(0.12), in: .rect(cornerRadius: 18))
         }
     }
@@ -142,9 +142,11 @@ struct MobileLibrary: View {
                     .accessibilityIdentifier("featured.connect." + computer.kind.rawValue)
             }
             .padding(17)
-            .background(theme.soft.opacity(0.12), in: .rect(cornerRadius: 24))
-            .overlay(RoundedRectangle(cornerRadius: 24).stroke(theme.soft.opacity(0.56)))
+            .controlGlass(solid, radius: 24)
         }
+        // Let glass shadows reach the page gutter without changing the tile stride.
+        .scrollClipDisabled()
+        .clipShape(Rectangle().inset(by: -18))
     }
 
     private func row(_ computer: Computer) -> some View {
@@ -172,12 +174,12 @@ struct MobileLibrary: View {
         VStack(spacing: 15) {
             if !model.search.isEmpty {
                 Text(L("No matching computers")).font(.title3.bold())
-                Button(L("Clear search")) { model.search = "" }
+                Button(L("Clear search")) { model.search = "" }.buttonStyle(.glass).controlSize(.large)
             } else if model.library.computers.isEmpty {
                 LibraryWelcome(model: model, toggleDemo: toggleDemo) { scanning = true }
             } else {
                 Text(section == .favorites ? L("Star a computer to pin it here.") : L("No successful connections yet."))
-                Button(L("All computers")) { model.navigate(.all) }.buttonStyle(.bordered)
+                Button(L("All computers")) { model.navigate(.all) }.buttonStyle(.glass).controlSize(.large)
             }
         }
         .multilineTextAlignment(.center).padding(.vertical, model.library.computers.isEmpty ? 4 : 30).frame(maxWidth: .infinity)
