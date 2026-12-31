@@ -33,6 +33,7 @@ func TestApplePeer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	trust := os.Getenv("FOMMI_TEST_TRUST") == "1"
+	bridge := os.Getenv("FOMMI_TEST_BRIDGE")
 	switch role {
 	case "invite":
 		listener, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -89,6 +90,9 @@ func TestApplePeer(t *testing.T) {
 			}
 			return Control
 		}, access, func(_ context.Context, peer Comparison, action TrustAction, name string) bool {
+			if action == AllowRelay {
+				return bridge != "" && bridge == hex.EncodeToString(peer.Controller[:])
+			}
 			if action == AskTrust && !validDeviceName(name) {
 				t.Error("missing Apple device name")
 			}

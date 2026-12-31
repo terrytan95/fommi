@@ -57,7 +57,8 @@ enum FommiTLS {
 
 @MainActor
 final class Link {
-    private let connection: NWConnection
+    let connection: NWConnection
+    var circuit: SessionCircuit?
     private var ready: CheckedContinuation<Fingerprint, Error>?
     private var timer: Task<Void, Never>?
     private var deadline = ContinuousClock.now
@@ -163,6 +164,8 @@ final class Link {
         timer?.cancel()
         connection.stateUpdateHandler = nil
         connection.cancel()
+        circuit?.stop()
+        circuit = nil
         ready?.resume(throwing: reason)
         ready = nil
         let callback = onClose

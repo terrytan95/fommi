@@ -28,6 +28,7 @@ struct Computer: Identifiable, Codable, Equatable {
     var kind: DeviceKind
     var picture: Picture?
     var lastUsed: Date?
+    var bridge: BridgeRoute?
 
     init(id: UUID = UUID(), name: String, addresses: [String], kind: DeviceKind, nickname: String? = nil) {
         self.id = id
@@ -117,7 +118,15 @@ struct Library: Codable, Equatable {
     // Missing on older installations, whose previous host pairings are unknown.
     var pairedMobile: Bool? = false
     var defaults = Picture()
-    var computers = [Computer]()
+    var computers = [Computer]() {
+        didSet {
+            guard computers.contains(where: { $0.bridge != nil }) else { return }
+            let remaining = Set(computers.map(\.id))
+            for old in oldValue where !remaining.contains(old.id) {
+                clearRoutes(involving: old.id)
+            }
+        }
+    }
     var favorites = [UUID]()
 
     var valid: Bool {
@@ -138,6 +147,12 @@ struct Library: Codable, Equatable {
             items.insert(target, at: 0)
         }
         return Array(items.prefix(5))
+    }
+
+    mutating func clearRoutes(involving id: UUID) {
+        for i in computers.indices where computers[i].id == id || computers[i].bridge?.computer == id {
+            computers[i].bridge = nil
+        }
     }
 
     mutating func update(_ id: UUID, _ change: (inout Computer) -> Void) {

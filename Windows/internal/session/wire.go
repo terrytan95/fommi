@@ -202,6 +202,11 @@ func validDeviceName(name string) bool {
 }
 
 func (h packet) validSize() bool {
+	if h.Type == "relayDeliver" || h.Type == "relayReady" {
+		return ((h.Type == "relayDeliver" && len(h.Ticket) == 32) || (h.Type == "relayReady" && h.Ticket == nil)) &&
+			h.Profile == "" && h.Size == 0 && h.Picture == nil && h.Choices == nil && h.Control == nil &&
+			h.Input == nil && !h.Trust && !h.AcceptsDeviceName && h.DeviceName == ""
+	}
 	if h.AcceptsDeviceName && (h.Type != "codeReply" || !h.Trust) {
 		return false
 	}

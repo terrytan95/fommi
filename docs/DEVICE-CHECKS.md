@@ -26,6 +26,18 @@ The helper reads only local route and Tailscale status data. It sends no probe t
 
 If DNS lookup fails, compare the numeric address. For a refused port, check the host role and whether requests are enabled. If a route is missing or access is denied, inspect the local connection and have an authorized administrator check policy. A timeout has multiple possible causes. Do not reset the saved fingerprint to fix a network error.
 
+## Fommi Relay
+
+Use three authorized lab devices running 0.0.27 or later. Keep test desktops empty. Get permission from the network and device owners before testing on managed equipment. Relay is off by default and does not advertise subnet routes.
+
+1. Pair the Apple controller with both the bridge Mac and the destination. The bridge needs its own pairing with the destination, including a private IPv4 address. The destination can be a Mac or Windows PC. Use separate device identities.
+2. The bridge must already trust the controller, and the destination must already trust the bridge. These are **long-term remote control grants**. Use only devices that should have that access. The original controller still needs independent authorization from the destination.
+3. On the bridge Mac enable both roles and allow new connections. In **Settings → Fommi Relay**, enable **Use this Mac as a bridge** and select only the authorized destination. The bridge accepts one session at a time. Stopping sharing resets its relay permissions.
+4. On the destination allow new connections. On Mac enable **Accept requests via trusted bridges**. Windows asks for local approval of the trusted bridge on each attempt. Verify the final request identifies the original controller.
+5. In the controller’s saved computer menu, choose **Connection route** and the bridge. **Relay only** tests the bridge path. **Direct, then relay** tries ordinary addresses before Tailscale addresses, then uses the bridge for reachability failures. An identity mismatch or denial must stop the attempt. **Direct only** clears the preference.
+6. Check the bridge name under **Picture → Connection details**. Relay uses a separate end-to-end TLS connection over TCP, with no QUIC video lane. The bridge handles encrypted bytes and sees endpoint identities and traffic timing. It must never start screen capture or input for a relay session.
+7. Test a denied final request, view-only access, a changed pin, revocation, interruption and stopping sharing. The bridge must reject unlisted computers. A remote request cannot select an arbitrary address or port. After a relayed session ends or drops, connect again manually. Forgetting either pairing clears that route. Record real LAN and Tailscale results separately from loopback tests.
+
 ## Tailscale directory
 
 - From a fresh iPhone or iPad install, confirm that the Tailscale tab offers sign-in without credential fields. Cancel once. Then sign in on an authorized test network, approve the controller if required, check one visible desktop and compare the TLS fingerprints. Relaunch, cancel a request and unlink. Check that system VPN settings and saved computers have not changed.

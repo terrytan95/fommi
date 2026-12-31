@@ -7,6 +7,7 @@ struct Packet: Codable, Sendable {
         case lane, burst, cursor, probe, hello, offer, grant, pull, frame, input, unsupported, end, denied, captureFailed, busy
         case pair, paired, cableOffer, availability, availabilityReply
         case codeStart, codeReply, codeProof
+        case relayOpen, relayDeliver, relayReady
     }
     static let port: UInt16 = 49271
     static let maxHeader = 8192
@@ -83,6 +84,15 @@ struct Packet: Codable, Sendable {
     }
 
     private var validSize: Bool {
+        if type == .relayOpen || type == .relayDeliver || type == .relayReady {
+            return (type == .relayReady ? ticket == nil : ticket?.count == 32)
+                && size == nil && input == nil && picture == nil && choices == nil && profile == nil
+                && control == nil && trust == nil && video == nil && parameters == nil && cable == nil
+                && desktopOptions == nil && editingText == nil && acceptsDeviceName == nil && deviceName == nil
+                && adaptive == nil && budget == nil && cursor == nil && probe == nil && encodeMS == nil
+                && datagrams == nil && laneID == nil && burst == nil && resetVideo == nil
+                && refinement == nil && quality == nil && patch == nil
+        }
         if let refinement, !refinement || type != .offer { return false }
         if quality != nil && (type != .pull || budget == nil) { return false }
         if let patch, type != .frame || !patch.valid || parameters != nil || picture == nil ||

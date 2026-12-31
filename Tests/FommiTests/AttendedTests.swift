@@ -67,9 +67,9 @@ private final class LocalPair {
     var record = Computer(name: "Local test", addresses: ["127.0.0.1"], kind: .desktop)
     private let suite = "dev.terrytan.Fommi.integration." + UUID().uuidString
 
-    init() throws {
+    init(snapshotFolder: URL? = nil) throws {
         host = Workspace(storage: try #require(UserDefaults(suiteName: suite + ".host")))
-        client = Workspace(storage: try #require(UserDefaults(suiteName: suite + ".client")))
+        client = Workspace(storage: try #require(UserDefaults(suiteName: suite + ".client")), snapshotFolder: snapshotFolder)
         host.pairingStore = try TemporaryVault()
         client.pairingStore = try TemporaryVault()
         host.library.roles.host = true
@@ -106,6 +106,72 @@ private final class LocalPair {
         try await waitFor { self.client.canvas || self.client.session.problem != nil }
         #expect(client.canvas && client.session.canControl == control)
     }
+}
+
+@MainActor @Test func snapshotOnlyAfterVerifiedPictureAndRemovedOnForget() async throws {
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    let pair = try LocalPair(snapshotFolder: folder)
+    defer { pair.finish(); try? FileManager.default.removeItem(at: folder) }
+    let client = pair.client, snapshots = client.snapshots
+    #expect(!snapshots.enabled)
+    snapshots.setEnabled(true)
+    try await pair.start()
+    #expect(!FileManager.default.fileExists(atPath: folder.path))
+    try await pair.grant(control: false)
+    let id = pair.record.id
+    try await waitFor { snapshots.revisions[id] != nil || snapshots.failed }
+    let revision = try #require(snapshots.revisions[id])
+    let date = try #require(client.library.computer(id)?.lastUsed)
+    let peer = try #require(client.pins[id])
+    let key = SessionSnapshots.Key(device: id, peer: peer.bytes, connected: date)
+    try await waitFor { pair.screen.captures >= 4 }
+    client.disconnect()
+    #expect(snapshots.revisions[id] == revision)
+    let image = try #require(await snapshots.load(key))
+    #expect(image.width <= 384 && image.height <= 384)
+    #expect(try folder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+    #expect(await snapshots.load(.init(device: id, peer: Data(), connected: date)) == nil)
+    await client.forgetPairing(id)
+    #expect(await snapshots.load(key) == nil)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
+}
+
+@MainActor @Test func snapshotReplacesOneFrameAndHonorsOptOut() async throws {
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    let suite = "Fommi.snapshots." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: folder) }
+    let demo = Workspace(demoAt: .now)
+    demo.snapshots.setEnabled(true)
+    #expect(!demo.snapshots.enabled)
+    let model = Workspace(storage: defaults, snapshotFolder: folder)
+    let snapshots = model.snapshots
+    let computer = Computer(name: "Test", addresses: ["localhost"], kind: .desktop)
+    model.saveComputer(computer)
+    let frame = DisplayFrame(try #require(DemoDesktop.render(for: computer, resolution: .hd)))
+    let first = SessionSnapshots.Key(device: computer.id, peer: Data([1]), connected: .now)
+    snapshots.save(frame, for: first)
+    #expect(!FileManager.default.fileExists(atPath: folder.path))
+    snapshots.setEnabled(true)
+    snapshots.save(frame, for: first)
+    try await waitFor { snapshots.revisions[computer.id] != nil }
+    let old = snapshots.revisions[computer.id]
+    let second = SessionSnapshots.Key(device: computer.id, peer: first.peer, connected: first.connected.addingTimeInterval(1))
+    model.library.update(computer.id) { $0.lastUsed = second.connected }
+    snapshots.save(frame, for: second)
+    try await waitFor { snapshots.revisions[computer.id] != old }
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 1)
+    let restored = Workspace(storage: defaults, snapshotFolder: folder)
+    #expect(restored.snapshots.enabled)
+    #expect(restored.library.computer(computer.id)?.lastUsed == second.connected)
+    #expect(await restored.snapshots.load(first) == nil)
+    #expect(await restored.snapshots.load(second) != nil)
+    model.library.clearRecents()
+    #expect(await snapshots.load(second) == nil)
+    snapshots.save(frame, for: second)
+    snapshots.setEnabled(false)
+    #expect(!SessionSnapshots(storage: defaults, folder: folder).enabled)
+    #expect(!FileManager.default.fileExists(atPath: folder.path))
 }
 
 @MainActor @Test func tailnetAvailabilityNeverBecomesAnApproval() async throws {

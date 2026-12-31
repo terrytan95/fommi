@@ -52,13 +52,23 @@ final class Workspace {
         didSet { storage?.set(appearance.rawValue, forKey: Self.appearanceKey) }
     }
     let demo: Bool
+    let snapshots: SessionSnapshots
     let tailnet: TailnetDirectory
     var sections: [SectionID] { SectionID.allCases.filter { !demo || $0 != .tailscale } }
     let session: Session
     private(set) var storageError = false
     var library: Library {
         didSet {
+            #if os(macOS)
+            if oldValue.roles.controller && !library.roles.controller { relayEnabled = false }
+            #endif
             guard let storage, !storageError, library != oldValue else { return }
+            if snapshots.enabled {
+                let retained = Set(library.computers.filter { $0.lastUsed != nil }.map(\.id))
+                for old in oldValue.computers where old.lastUsed != nil && !retained.contains(old.id) {
+                    snapshots.forget(old.id)
+                }
+            }
             let encoder = JSONEncoder()
             encoder.userInfo[Picture.libraryFormat] = true
             guard library.valid, let data = try? encoder.encode(library) else {
@@ -72,17 +82,40 @@ final class Workspace {
     var paths: [UUID: PathStatus] = [:]
     @ObservationIgnored var viewer: Viewer?
     @ObservationIgnored var pairingStore: any PairingStore = DeviceKeychain.shared
-    var pins: [UUID: Fingerprint] = [:]
+    var pins: [UUID: Fingerprint] = [:] {
+        didSet {
+            for (id, previous) in oldValue where pins[id] != previous { snapshots.forget(id) }
+            #if os(macOS)
+            if relayTargets.contains(where: { pins[$0.key] != $0.value }) {
+                relayTargets = relayTargets.filter { pins[$0.key] == $0.value }
+            }
+            #endif
+        }
+    }
     var pairing: Comparison?
     var pairingByCode = false
     var trustChallenge: Comparison?
     var endpoint: String?
+    var viaBridge: String?
     var firstFrameMS: Int?
     #if os(macOS)
     @ObservationIgnored var service: HostService?
     @ObservationIgnored let invitation = PairingInvite()
     @ObservationIgnored var trustStore: any HostTrustStore = KeychainTrustStore()
     var trustedDevices: [TrustedDevice] = []
+    // Relay authority lasts only for this sharing period, never across launches.
+    var relayEnabled = false {
+        didSet {
+            if !relayEnabled { relayTargets = [:] }
+        }
+    }
+    var relayTargets: [UUID: Fingerprint] = [:] {
+        didSet { if relayTargets != oldValue { service?.stopRelay() } }
+    }
+    var acceptRelayed = false {
+        didSet { if !acceptRelayed { service?.stopRelay() } }
+    }
+    var relayActivity: String?
     var incoming: Comparison?
     var controlCode: ControlCode?
     var hostIssue: Problem?
@@ -114,9 +147,10 @@ final class Workspace {
     var waitInDemo = false
 
 
-    init(storage: UserDefaults = .standard) {
+    init(storage: UserDefaults = .standard, snapshotFolder: URL? = nil) {
         demo = false
         self.storage = storage
+        snapshots = SessionSnapshots(storage: storage, folder: snapshotFolder)
         self.tailnet = TailnetDirectory(store: storage)
         language = storage.string(forKey: Self.languageKey).flatMap(AppLanguage.init(rawValue:)) ?? .system
         streamQuality = storage.string(forKey: Self.streamQualityKey).flatMap(StreamQuality.init(rawValue:)) ?? .balanced
@@ -146,6 +180,7 @@ final class Workspace {
          colorTheme: ColorTheme = .mint) {
         self.colorTheme = colorTheme
         demo = true
+        snapshots = SessionSnapshots(storage: nil)
         self.appearance = appearance
         self.language = language
         storage = nil
@@ -171,7 +206,12 @@ final class Workspace {
         selection = sample.computers.first?.id
     }
 
-    var needsQuitConfirmation: Bool { session.target != nil || !host.guests.isEmpty }
+    var needsQuitConfirmation: Bool {
+        #if os(macOS)
+        if relayActivity != nil { return true }
+        #endif
+        return session.target != nil || !host.guests.isEmpty
+    }
     var canvas: Bool { showCanvas && session.established }
     var capabilities: PictureCapabilities { demo ? .demo : .jpeg }
     var steps: [SetupStep] {
@@ -210,7 +250,12 @@ final class Workspace {
     func saveComputer(_ computer: Computer) {
         guard computer.valid else { return }
         if library.computer(computer.id) != nil {
-            if library.computer(computer.id)?.addresses != computer.addresses { paths[computer.id] = nil }
+            if library.computer(computer.id)?.addresses != computer.addresses {
+                paths[computer.id] = nil
+                #if os(macOS)
+                relayTargets[computer.id] = nil
+                #endif
+            }
             library.update(computer.id) {
                 $0.name = computer.name
                 $0.nickname = computer.nickname
@@ -300,6 +345,7 @@ final class Workspace {
         viewer = nil
         pairing = nil
         endpoint = nil
+        viaBridge = nil
         firstFrameMS = nil
         if let target = session.target, !demo {
             paths[target] = [.unreachable, .noRoute, .portClosed, .nameResolution].contains(reason) ? .unreachable : nil

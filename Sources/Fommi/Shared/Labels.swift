@@ -145,6 +145,9 @@ extension Picture.Rate {
 extension Workspace {
     func status(_ computer: Computer) -> (symbol: String, text: String, available: Bool) {
         if session.target == computer.id {
+            if let viaBridge {
+                return ("point.3.connected.trianglepath.dotted", session.phase.title + " · " + String(format: L("Via %@"), viaBridge), session.phase == .connected)
+            }
             return ("rectangle.connected.to.line.below", session.phase.title, session.phase == .connected)
         }
         switch paths[computer.id] {
@@ -153,6 +156,11 @@ extension Workspace {
         case .unreachable: return ("link.badge.plus", L("Not reachable"), false)
         case .checking: return ("hourglass", L("Checking…"), false)
         default:
+            if let path = computer.bridge, pins[computer.id] == path.destination,
+               pins[path.computer] == path.bridgePin, let bridge = library.computer(path.computer) {
+                return ("point.3.connected.trianglepath.dotted",
+                        String(format: path.automatic ? L("Auto via %@") : L("Via %@"), bridge.displayName), false)
+            }
             if pins[computer.id] != nil { return ("lock.shield", L("Paired · Status unknown"), false) }
             return ("questionmark.circle", L("Unpaired · Status unknown"), false)
         }

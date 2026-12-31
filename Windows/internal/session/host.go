@@ -41,6 +41,7 @@ const (
 	CheckTrust TrustAction = iota
 	AskTrust
 	SaveTrust
+	AllowRelay
 )
 
 type TrustPolicy func(ctx context.Context, peer Comparison, action TrustAction, deviceName string) bool
@@ -82,6 +83,38 @@ func ServeWithTrust(ctx context.Context, socket net.Conn, id Identity,
 	h, err := read(conn)
 	if err != nil {
 		return ErrProtocol
+	}
+	if h.Type == "relayDeliver" {
+		// The bridge may introduce one pinned controller, never approve it.
+		if trust == nil || len(h.Ticket) != len(Fingerprint{}) {
+			return ErrDenied
+		}
+		controller := Fingerprint(h.Ticket)
+		if controller == comparison.Controller || controller == comparison.Host {
+			return ErrDenied
+		}
+		request, cancel := context.WithTimeout(ctx, time.Minute)
+		ok := trust(request, comparison, AllowRelay, "") && request.Err() == nil
+		cancel()
+		if !ok {
+			return ErrDenied
+		}
+		conn.SetDeadline(time.Now().Add(10 * time.Second))
+		if err = send(conn, packet{Type: "relayReady"}, nil); err != nil {
+			return err
+		}
+		inner, err := id.config(true, &controller)
+		if err != nil {
+			return err
+		}
+		conn = tls.Server(conn, inner)
+		if err = conn.HandshakeContext(ctx); err != nil {
+			return err
+		}
+		comparison.Controller = controller
+		if h, err = read(conn); err != nil || h.Type != "hello" {
+			return ErrProtocol
+		}
 	}
 	if h.Type == "availability" {
 		// Only report that the host accepts requests. Nothing has been approved.
