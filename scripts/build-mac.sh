@@ -5,16 +5,24 @@ source scripts/sdk.sh
 app_version=$(./scripts/version.sh)
 output=.build/app
 optimized=false
+universal=false
 profile=
 args=(--sdk "$sdk")
-if [[ "$#" == 1 && "$1" == "--optimized" ]]; then
+if [[ "$#" == 1 && ( "$1" == "--optimized" || "$1" == "--universal-internal" ) ]]; then
+    if [[ "$1" == "--universal-internal" ]]; then
+        [[ "$(uname -m)" == arm64 ]] || { echo "Expected the Apple silicon build Mac." >&2; exit 1; }
+        universal=true
+        identity=$(security find-identity -v -p codesigning | awk '/"Apple Development:/ {print $2}')
+        [[ "$identity" =~ ^[[:xdigit:]]{40}$ ]] || { echo "Expected one valid Apple Development identity." >&2; exit 1; }
+        args+=(--disable-automatic-resolution)
+    fi
     optimized=true
     args+=(-c release -debug-info-format none -Xswiftc -file-prefix-map -Xswiftc "$PWD=."
            -Xcc "-ffile-prefix-map=$PWD=." -Xcxx "-ffile-prefix-map=$PWD=.")
 elif [[ "$#" == 2 && "$1" == "--development-profile" && -f "$2" ]]; then
     profile=$2
 elif [[ "$#" != 0 ]]; then
-    echo "Usage: $0 [--optimized | --development-profile PATH]" >&2
+    echo "Usage: $0 [--optimized | --universal-internal | --development-profile PATH]" >&2
     exit 2
 fi
 swift build "${args[@]}" --product Fommi
@@ -26,6 +34,17 @@ app="$stage/Fommi.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin/Fommi" "$app/Contents/MacOS/"
 if [[ "$optimized" == true ]]; then
+    if [[ "$universal" == true ]]; then
+        GOOS=darwin GOARCH=amd64 CC="$(xcrun --sdk macosx --find clang)" \
+            build_pair_archive "$PWD/$stage/intel.a" "-arch x86_64"
+        xcrun lipo -create "$pairlib" "$stage/intel.a" -output "$stage/universal.a"
+        mv "$stage/universal.a" "$pairlib"
+        intel=("${args[@]}" --triple "x86_64-apple-macosx$mac_minimum")
+        swift build "${intel[@]}" --product Fommi
+        intel_bin=$(swift build "${intel[@]}" --show-bin-path)
+        xcrun lipo -create "$app/Contents/MacOS/Fommi" "$intel_bin/Fommi" -output "$stage/Fommi"
+        mv "$stage/Fommi" "$app/Contents/MacOS/Fommi"
+    fi
     xcrun strip -S "$app/Contents/MacOS/Fommi"
     if LC_ALL=C grep -aFq "$HOME/" "$app/Contents/MacOS/Fommi"; then
         echo "The optimized binary still contains a user-specific path." >&2
@@ -75,6 +94,9 @@ plistlib.dump({"com.apple.application-identifier": app, "com.apple.developer.tea
     codesign --force --sign "Apple Development" --entitlements "$stage/entitlements.plist" "$app"
     team=$(plutil -extract 'com\.apple\.developer\.team-identifier' raw "$stage/entitlements.plist")
     codesign -dv "$app" 2>&1 | grep -Fxq "TeamIdentifier=$team"
+elif [[ "$universal" == true ]]; then
+    # Internal installers use the development identity without embedding a device profile.
+    codesign --force --sign "$identity" "$app"
 else
     codesign --force --sign - "$app"
 fi
