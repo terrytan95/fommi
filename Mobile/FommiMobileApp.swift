@@ -50,7 +50,7 @@ private struct PrimaryController: View {
                 MobileSession(model: model)
             } else if model.setup != nil {
                 Welcome(model: model, demo: toggleDemo)
-            } else if sizeClass == .regular {
+            } else if sizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad {
                 split
             } else {
                 tabs
@@ -141,28 +141,21 @@ private struct PrimaryController: View {
                 Tab(value: page) {
                     NavigationStack { content(page) }
                 } label: {
-                    Label { Text(page.title) } icon: { page.icon(size: 25) }
+                    Label { Text(page == .all ? L("Computers") : page.title) } icon: { page.icon(size: 24) }
                 }
             }
         }
+        .tabViewStyle(.tabBarOnly)
+        .tabBarMinimizeBehavior(.onScrollDown)
     }
 
     private var split: some View {
         NavigationSplitView {
-            List {
-                ForEach(model.sections, id: \.self) { page in
-                    Button { model.navigate(page) } label: {
-                        LibrarySectionLabel(section: page, selected: page == model.section)
-                    }
-                    .buttonStyle(.plain)
-                    .listRowInsets(EdgeInsets(top: 3, leading: 0, bottom: 3, trailing: 0))
-                    .listRowBackground(Color.clear)
-                    .accessibilityIdentifier("sidebar." + page.rawValue)
-                    .accessibilityAddTraits(page == model.section ? .isSelected : [])
-                }
+            ScrollView {
+                LibraryNavigation(model: model)
+                    .padding(.horizontal, 12).padding(.vertical, 14)
             }
-            .listStyle(.sidebar)
-            .scrollContentBackground(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
             .background(Mist())
             .navigationTitle("Fommi")
             .navigationSplitViewColumnWidth(min: 210, ideal: 245, max: 310)
@@ -208,8 +201,11 @@ private struct PrimaryController: View {
                         Text(L("Return to session")).fontWeight(.semibold)
                         Spacer()
                         Text(target.displayName).lineLimit(1).foregroundStyle(.secondary)
-                    }.padding(.horizontal).frame(minHeight: 48).background(theme.soft.opacity(0.16))
-                }.accessibilityIdentifier("session.return")
+                    }.frame(maxWidth: .infinity, minHeight: 32)
+                }
+                .buttonStyle(.glass(.regular.tint(theme.soft.opacity(0.22))))
+                .controlSize(.large).padding(.horizontal, 16).padding(.vertical, 6)
+                .accessibilityIdentifier("session.return")
             }
             if model.storageError {
                 Text(L("Saved data couldn’t be read. It is preserved. Changes won’t be saved."))
@@ -253,7 +249,7 @@ private struct Welcome: View {
                     .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 Button(L("Continue")) { model.endSetup() }
                     .buttonStyle(PrimaryButton(wide: true)).accessibilityIdentifier("welcome.continue")
-                Button(L("Explore in Demo"), action: demo).frame(minHeight: 44)
+                Button(L("Explore in Demo"), action: demo).buttonStyle(.glass).controlSize(.large)
                     .accessibilityIdentifier("welcome.demo")
             }
             .padding(26).frame(maxWidth: 470)

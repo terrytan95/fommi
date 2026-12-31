@@ -190,8 +190,8 @@ import Testing
                 let base = luminance(theme.surface(scheme))
                 let text = luminance(theme.accent(scheme))
                 #expect((max(base, text) + 0.05) / (min(base, text) + 0.05) >= 4.5)
-                #expect(1.05 / (luminance(theme.buttonTop) + 0.05) >= 4.5)
             }
+            #expect(1.05 / (luminance(theme.strong) + 0.05) >= 4.5)
         }
         #expect(samples.count == ColorTheme.allCases.count)
     }

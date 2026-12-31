@@ -119,13 +119,32 @@ final class ControllerUITests: XCTestCase {
             }
             if all.exists {
                 let recent = app.buttons["sidebar.recent"].firstMatch
+                XCTAssertGreaterThanOrEqual(recent.frame.height, 44)
+                XCTAssertGreaterThanOrEqual(all.frame.height, 44)
+                XCTAssertLessThanOrEqual(recent.frame.maxY, all.frame.minY)
+                let favorites = app.buttons["sidebar.favorites"].firstMatch
+                let recentBounds = recent.frame
+                favorites.tap()
+                XCTAssertTrue(favorites.isSelected && !recent.isSelected)
+                XCTAssertEqual(recent.frame, recentBounds)
                 recent.tap()
-                XCTAssertTrue(recent.isSelected && !all.isSelected)
+                XCTAssertTrue(recent.isSelected && !all.isSelected && !favorites.isSelected)
                 all.tap()
                 XCTAssertTrue(all.isSelected)
                 XCTAssertFalse(recent.isSelected)
             } else {
-                app.tabBars.buttons.element(boundBy: 1).tap()
+                let bar = app.tabBars.firstMatch
+                XCTAssertTrue(bar.waitForExistence(timeout: 3))
+                XCTAssertEqual(bar.buttons.count, 5)
+                XCTAssertGreaterThan(bar.frame.midY, app.frame.midY)
+                let favorites = bar.buttons.element(boundBy: 2)
+                favorites.tap()
+                XCTAssertTrue(favorites.isSelected)
+                let computers = bar.buttons.element(boundBy: 1)
+                XCTAssertTrue(computers.isHittable)
+                computers.tap()
+                XCTAssertTrue(computers.isSelected)
+                XCTAssertFalse(favorites.isSelected)
             }
             for id in ["empty.scan", "empty.pair", "empty.add", "empty.demo"] {
                 let item = app.buttons[id].firstMatch

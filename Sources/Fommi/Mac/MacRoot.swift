@@ -179,8 +179,6 @@ struct Sidebar: View {
     let model: Workspace
     let app: FommiApp
     @Environment(\.accessibilityReduceTransparency) private var solid
-    @Environment(\.accessibilityReduceMotion) private var noMotion
-    @Namespace private var selection
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -192,26 +190,7 @@ struct Sidebar: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect).gesture(WindowDragGesture())
 
-            VStack(spacing: 5) {
-                ForEach(model.sections, id: \.self) { section in
-                    let selected = model.section == section
-                    Button { model.navigate(section) } label: {
-                        LibrarySectionLabel(section: section, selected: selected)
-                    }
-                    .buttonStyle(.plain)
-                    .background {
-                        if selected {
-                            Capsule().fill(solid ? theme.soft.opacity(0.25) : .clear)
-                                .glassEffect(solid ? .identity : .regular.tint(theme.soft.opacity(0.23)).interactive(),
-                                             in: .capsule)
-                                .matchedGeometryEffect(id: "sidebar.selection", in: selection)
-                                .allowsHitTesting(false)
-                        }
-                    }
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                }
-            }
-            .animation(noMotion ? nil : .snappy(duration: 0.34), value: model.section)
+            LibraryNavigation(model: model)
 
             Spacer(minLength: 0)
             if model.session.established {

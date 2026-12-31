@@ -1,9 +1,51 @@
 import SwiftUI
 
-struct LibrarySectionLabel: View {
+struct LibraryNavigation: View {
+    @Environment(\.fommiTheme) private var theme
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.accessibilityReduceMotion) private var noMotion
+    let model: Workspace
+
+    var body: some View {
+        VStack(spacing: 5) {
+            ForEach(model.sections, id: \.self) { section in
+                let selected = model.section == section
+                Button { model.navigate(section) } label: {
+                    LibrarySectionLabel(section: section, selected: selected)
+                }
+                .buttonStyle(.plain)
+                .anchorPreference(key: SelectionBounds.self, value: .bounds) { selected ? $0 : nil }
+                .accessibilityIdentifier("sidebar." + section.rawValue)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        // Move only the highlight. Each button keeps a stable accessibility frame during a switch.
+        .backgroundPreferenceValue(SelectionBounds.self) { anchor in
+            if let anchor {
+                GeometryReader { proxy in
+                    let bounds = proxy[anchor]
+                    Capsule().fill(solid ? theme.soft.opacity(0.25) : .clear)
+                        .glassEffect(solid ? .identity : .regular.tint(theme.soft.opacity(0.23)), in: .capsule)
+                        .frame(width: bounds.width, height: bounds.height)
+                        .position(x: bounds.midX, y: bounds.midY)
+                        .animation(noMotion ? nil : .snappy(duration: 0.34), value: model.section)
+                }
+                .accessibilityHidden(true).allowsHitTesting(false)
+            }
+        }
+    }
+
+    private struct SelectionBounds: PreferenceKey {
+        static var defaultValue: Anchor<CGRect>? { nil }
+        static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+            value = value ?? nextValue()
+        }
+    }
+}
+
+private struct LibrarySectionLabel: View {
     @Environment(\.fommiTheme) private var theme
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceTransparency) private var solid
     let section: SectionID
     let selected: Bool
 
@@ -25,18 +67,6 @@ struct LibrarySectionLabel: View {
         .padding(.horizontal, 14).padding(.vertical, 8)
         .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
         .contentShape(.capsule)
-        #if os(iOS)
-        .background {
-            if selected {
-                if solid {
-                    Capsule().fill(theme.surface(scheme)).overlay(Capsule().fill(theme.soft.opacity(0.25)))
-                } else {
-                    Capsule().fill(.clear)
-                        .glassEffect(.regular.tint(theme.soft.opacity(0.23)).interactive(), in: .capsule)
-                }
-            }
-        }
-        #endif
     }
 }
 
@@ -105,11 +135,15 @@ struct LibraryWelcome: View {
                         .font(.callout.weight(.medium))
                         .foregroundStyle(theme.accent(scheme))
                         #if os(iOS)
-                        .frame(minHeight: 44).contentShape(.rect)
+                        .frame(minWidth: 152, minHeight: 30)
                         #else
                         .frame(minWidth: 190, minHeight: 27)
                         #endif
-                }.actionStyle()
+                }
+                .buttonStyle(.glass)
+                #if os(iOS)
+                .controlSize(.large)
+                #endif
                     .accessibilityIdentifier("empty.demo")
                     .disabled(!model.canToggleDemo)
             }
