@@ -289,6 +289,7 @@ private struct ControllerSettings: View {
                 }
             }
             Section(L("History")) {
+                if !model.demo { SnapshotSetting(snapshots: model.snapshots) }
                 Button(role: .destructive) { clearing = true } label: {
                     Label(L("Clear recent connections…"), systemImage: "clock.arrow.circlepath")
                 }.disabled(model.library.recent.isEmpty)
@@ -313,6 +314,8 @@ private struct ControllerSettings: View {
         .alert(L("Clear recent connections?"), isPresented: $clearing) {
             Button(L("Cancel"), role: .cancel) {}
             Button(L("Clear"), role: .destructive) { model.library.clearRecents() }
-        } message: { Text(L("Computers, favorites and preferences will be kept.")) }
+        } message: { Text(model.snapshots.enabled
+                ? L("Recent connections and saved snapshots will be cleared. Computers, favorites and preferences will be kept.")
+                : L("Computers, favorites and preferences will be kept.")) }
     }
 }

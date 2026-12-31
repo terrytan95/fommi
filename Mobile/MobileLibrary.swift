@@ -130,7 +130,7 @@ struct MobileLibrary: View {
                 ForEach(computers) { computer in
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
-                            DeviceArt(kind: computer.kind, width: 82)
+                            ComputerArtwork(model: model, computer: computer, width: 82, featured: true)
                             Spacer()
                             DeviceMenu(model: model, computer: computer)
                         }
@@ -156,7 +156,7 @@ struct MobileLibrary: View {
         HStack(spacing: 9) {
             Button { model.performPrimary(computer.id) } label: {
                 HStack(spacing: 11) {
-                    DeviceArt(kind: computer.kind, width: 53)
+                    ComputerArtwork(model: model, computer: computer, width: 53)
                     VStack(alignment: .leading, spacing: 5) {
                         Text(computer.displayName).font(.headline).lineLimit(2)
                         ConnectionLabel(model: model, computer: computer, dot: true).font(.subheadline)

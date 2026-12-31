@@ -581,3 +581,9 @@
 "This device and devices that can’t host a session appear here." = "這裡列出本機和不支援遠端控制的裝置。";
 "Network approval required" = "等待網路管理員核准";
 "No usable Tailscale address" = "沒有可用的 Tailscale 位址";
+"Save session snapshots" = "保留上次畫面";
+"Save one thumbnail per computer on this device after connecting. It may show private content. Turning this off deletes all snapshots." = "連線成功後，在本機為每部電腦保留一張縮圖，可能包含私人資訊。關閉後會刪除所有快照。";
+"Couldn’t save or remove snapshots. Check device storage." = "無法儲存或刪除快照，請檢查本機儲存空間。";
+"Last session" = "上次畫面";
+"Last session snapshot" = "上次連線的畫面快照";
+"Recent connections and saved snapshots will be cleared. Computers, favorites and preferences will be kept." = "將清除最近連線記錄和所有快照，並保留電腦、喜好項目和偏好設定。";

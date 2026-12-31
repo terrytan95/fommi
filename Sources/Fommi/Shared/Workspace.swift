@@ -52,6 +52,7 @@ final class Workspace {
         didSet { storage?.set(appearance.rawValue, forKey: Self.appearanceKey) }
     }
     let demo: Bool
+    let snapshots: SessionSnapshots
     let tailnet: TailnetDirectory
     var sections: [SectionID] { SectionID.allCases.filter { !demo || $0 != .tailscale } }
     let session: Session
@@ -59,6 +60,12 @@ final class Workspace {
     var library: Library {
         didSet {
             guard let storage, !storageError, library != oldValue else { return }
+            if snapshots.enabled {
+                let retained = Set(library.computers.filter { $0.lastUsed != nil }.map(\.id))
+                for old in oldValue.computers where old.lastUsed != nil && !retained.contains(old.id) {
+                    snapshots.forget(old.id)
+                }
+            }
             let encoder = JSONEncoder()
             encoder.userInfo[Picture.libraryFormat] = true
             guard library.valid, let data = try? encoder.encode(library) else {
@@ -72,7 +79,11 @@ final class Workspace {
     var paths: [UUID: PathStatus] = [:]
     @ObservationIgnored var viewer: Viewer?
     @ObservationIgnored var pairingStore: any PairingStore = DeviceKeychain.shared
-    var pins: [UUID: Fingerprint] = [:]
+    var pins: [UUID: Fingerprint] = [:] {
+        didSet {
+            for (id, previous) in oldValue where pins[id] != previous { snapshots.forget(id) }
+        }
+    }
     var pairing: Comparison?
     var pairingByCode = false
     var trustChallenge: Comparison?
@@ -114,9 +125,10 @@ final class Workspace {
     var waitInDemo = false
 
 
-    init(storage: UserDefaults = .standard) {
+    init(storage: UserDefaults = .standard, snapshotFolder: URL? = nil) {
         demo = false
         self.storage = storage
+        snapshots = SessionSnapshots(storage: storage, folder: snapshotFolder)
         self.tailnet = TailnetDirectory(store: storage)
         language = storage.string(forKey: Self.languageKey).flatMap(AppLanguage.init(rawValue:)) ?? .system
         streamQuality = storage.string(forKey: Self.streamQualityKey).flatMap(StreamQuality.init(rawValue:)) ?? .balanced
@@ -146,6 +158,7 @@ final class Workspace {
          colorTheme: ColorTheme = .mint) {
         self.colorTheme = colorTheme
         demo = true
+        snapshots = SessionSnapshots(storage: nil)
         self.appearance = appearance
         self.language = language
         storage = nil

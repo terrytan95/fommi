@@ -90,6 +90,12 @@ final class ControllerUITests: XCTestCase {
         XCTAssertEqual(app.buttons["picture.rate"].value as? String, initialRate)
         XCTAssertEqual(app.buttons["picture.resolution"].value as? String, initialSize)
         select("picture.cancel")
+        let snapshots = app.switches["settings.snapshots"].firstMatch
+        if !snapshots.isHittable || snapshots.frame.maxY > app.frame.maxY - 170 {
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(snapshots.waitForExistence(timeout: 5) && snapshots.isHittable)
+        capture("Snapshot-Settings")
     }
 
     @MainActor

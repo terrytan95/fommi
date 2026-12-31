@@ -294,6 +294,8 @@ struct MacSettings: View {
                     }.accessibilityIdentifier("settings.picture")
                     if !model.demo {
                         Divider()
+                        SnapshotSetting(snapshots: model.snapshots).padding(.vertical, 10)
+                        Divider()
                         LoginItem().padding(.vertical, 10)
                     }
                 }

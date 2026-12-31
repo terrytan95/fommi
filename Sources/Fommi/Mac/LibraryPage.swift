@@ -98,7 +98,9 @@ struct LibraryPage: View {
             .alert(L("Clear recent connections?"), isPresented: $clearing) {
                 Button(L("Cancel"), role: .cancel) {}
                 Button(L("Clear"), role: .destructive) { model.library.clearRecents() }
-            } message: { Text(L("Computers, favorites and preferences will be kept.")) }
+            } message: { Text(model.snapshots.enabled
+                ? L("Recent connections and saved snapshots will be cleared. Computers, favorites and preferences will be kept.")
+                : L("Computers, favorites and preferences will be kept.")) }
         }
     }
 
@@ -191,7 +193,7 @@ private struct FavoriteCard: View {
     var body: some View {
         let selected = model.selection == computer.id
         HStack(spacing: narrow ? 9 : 16) {
-            DeviceArt(kind: computer.kind, width: narrow ? 72 : 108)
+            ComputerArtwork(model: model, computer: computer, width: narrow ? 72 : 108, featured: true)
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 3) {
                     Text(computer.displayName).font(.system(size: narrow ? 16 : 19, weight: .bold))
@@ -233,7 +235,7 @@ private struct ComputerRow: View {
                 HStack(spacing: 8) {
                     Circle().fill(model.status(computer).available ? Color.mintLeaf : .secondary.opacity(0.4))
                         .frame(width: 11, height: 11).frame(width: 26)
-                    DeviceArt(kind: computer.kind, width: narrow ? 46 : 63)
+                    ComputerArtwork(model: model, computer: computer, width: narrow ? 46 : 63)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(computer.displayName).font(.system(size: 16, weight: .semibold))
                             .lineLimit(1).help(computer.displayName)

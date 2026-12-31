@@ -337,7 +337,13 @@ final class Viewer {
                     }
                 }
                 if first {
-                    model.library.update(record.id) { $0.lastUsed = Date() }
+                    let connected = Date()
+                    model.library.update(record.id) { $0.lastUsed = connected }
+                    if model.snapshots.enabled, !model.storageError, model.pins[record.id] == comparison.host,
+                       model.library.computer(record.id)?.lastUsed == connected {
+                        model.snapshots.save(image, for: .init(device: record.id, peer: comparison.host.bytes,
+                                                              connected: connected))
+                    }
                     model.openSession()
                 }
                 requestFrame()
