@@ -50,8 +50,8 @@ If Fommi is already running, end live sessions and stop listening first. Choose 
 <summary><strong>Build notes for Mac, Windows and mobile</strong></summary>
 
 - **Mac** — Use a compatible macOS SDK. Run the script before opening `Package.swift` in Xcode and again after PairCode changes. It prepares the local PairCode archive. SwiftPM fetches Swift Certificates, Swift Crypto and Swift ASN.1 at locked revisions. Use `./scripts/build-mac.sh --optimized` for a smaller build. Both builds replace only the generated bundle at the same path and use ad hoc signing. A rebuild can affect [macOS permissions](docs/PERMISSIONS.md#mac) and Keychain recognition.
-- **Windows** — Use Go 1.26+ on x64 or ARM64. Run `./scripts/build-windows.sh` from Git Bash. Keep the unsigned development executable and notices together in `.build/windows`.
-- **iPhone and iPad** — Use Xcode with an iOS 26 or newer SDK and Go 1.27.4+. Open `FommiMobile.xcodeproj` and select **FommiMobile**. Use a simulator or configure development signing for a physical device.
+- **Windows** — Use Go 1.27.5+ or the patched 1.26 line (1.26.12+) on x64 or ARM64. Run `./scripts/build-windows.sh` from Git Bash. Keep the unsigned development executable and notices together in `.build/windows`.
+- **iPhone and iPad** — Use Xcode with an iOS 26 or newer SDK and Go 1.27.5+. Open `FommiMobile.xcodeproj` and select **FommiMobile**. Use a simulator or configure development signing for a physical device.
 
 </details>
 

@@ -6,7 +6,7 @@ The universal iOS 26 and iPadOS 26 target shares Swift transport, certificate ha
 
 ## Build and run
 
-1. Use Xcode 26.6 or a compatible version with iOS 26 support and Go 1.27.4 or newer. The Xcode build phase compiles the pinned Tailscale and PairCode dependencies into one archive and packages their notices. Open `FommiMobile.xcodeproj` and select **FommiMobile**.
+1. Use Xcode 26.6 or a compatible version with iOS 26 support and Go 1.27.5 or newer. The Xcode build phase compiles the pinned Tailscale and PairCode dependencies into one archive and packages their notices. Open `FommiMobile.xcodeproj` and select **FommiMobile**.
 2. Choose a simulator. A physical device needs your development team, provisioning and an unlocked device. No distribution credentials are included.
 3. Start with an empty library. Choose **Scan QR code** for a two-minute invitation shown by Fommi on your computer. Alternatively add a LAN, Tailscale or routed address. Choose picture limits, connect and wait for host approval. The request shares your device name. Check the request number on both screens, or both fingerprint rows with older hosts and Windows. If iOS asks for local network access, grant or decline on the device.
 4. With control enabled, tap to click, hold for a right click, drag with one finger or scroll with two. The fitted surface excludes the surrounding bars. Use a hardware keyboard or the **Keyboard** panel to send committed Unicode text and specific shortcuts. Device-reserved shortcuts and IME composition remain hardware checks.

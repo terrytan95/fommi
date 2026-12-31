@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../TailnetBridge"
 export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
-command -v go >/dev/null || { echo 'error: Install Go 1.27.4 or newer to build the Tailscale controller.' >&2; exit 1; }
+command -v go >/dev/null || { echo 'error: Install Go 1.27.5 or newer to build the Tailscale controller.' >&2; exit 1; }
 case "${PLATFORM_NAME:?}" in
     iphoneos) suffix= ;;
     iphonesimulator) suffix=-simulator ;;

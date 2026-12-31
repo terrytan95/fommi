@@ -4,7 +4,7 @@ Use a standard user session on a dedicated Windows 11 test computer. The x64 and
 
 ## Build
 
-Install Go 1.26 or later. From Git Bash at the repository root run the following.
+Use Go 1.27.5 or newer. For an offline build with Go 1.26, use 1.26.12 or a later 1.26 patch and set `GOTOOLCHAIN=local` to prevent an automatic toolchain download. From Git Bash at the repository root run the following.
 
 ```sh
 ./scripts/build-windows.sh
