@@ -23,7 +23,7 @@
 - **Find your computer.** Pin favorites, add nicknames and reconnect from the Recent tab. A Mac or PC can share its screen while controlling another computer.
 - **Turn your phone into a trackpad.** Tap the desktop directly or move a pointer, scroll with two fingers and type with the on-screen keyboard. [Explore mobile controls](docs/MOBILE.md#controls)
 - **Tune the picture for the task.** On Apple devices, choose **Fine detail** for reading or **Low latency** for quick interactions. Set resolution and frame rate independently and save them per computer.
-- **Choose who gets control.** Sharing starts off. Approve a view-only session, offer a one-time control code or explicitly trust a controller for future visits. You can revoke trust on the host.
+- **Choose who gets control.** Approve a view-only session, offer a one-time control code or trust a controller for future visits. A Mac host can also allow devices on your own [Tailscale account](#tailscale).
 
 ## Quick start
 
@@ -92,7 +92,7 @@ On Mac, open **Settings → Pair a mobile device**. On iPhone or iPad, choose **
 - **[Apple Account](docs/MOBILE.md#apple-account)** — Fommi redeems one active Mac invitation through iCloud Keychain. Use the same account, a reachable network and matching development signatures. The default ad hoc Mac build and Simulator cannot use this method.
 - **[USB cable](docs/MOBILE.md#usb-cable)** — Attach one iPhone or iPad. Review system trust prompts yourself. If asked, choose **Allow once** on Mac. Compare the Mac fingerprint on both screens before confirming on mobile. Sessions still need a network.
 
-These methods save a computer under **All devices**. Sharing stays off until you enable it. Rescanning the same identity preserves favorites, history and picture settings.
+These methods save a computer under **All devices** without changing sharing settings. Rescanning the same identity preserves favorites, history and picture settings.
 
 </details>
 
@@ -103,7 +103,9 @@ Open **Tailscale** in the sidebar, tab bar or Windows toolbar. Your network poli
 - **iPhone and iPad** — Choose **Sign in to Tailscale** and approve Fommi on Tailscale’s page. Fommi joins as a separate controller through [tsnet](https://tailscale.com/docs/features/tsnet). Your system VPN stays unchanged.
 - **Mac and Windows** — Choose **Link current account** to use the signed-in Tailscale client. Unlink before changing users or networks.
 
-Select a computer and choose **Check Fommi** to see if Fommi responds. The result lasts 30 seconds. To start a session, choose **Request control** or **Request view**.
+On Apple devices, choose **Connect** for a computer owned by your Tailscale account. Fommi checks the selected computer and requests a session in one step. For other computers, choose **Check Fommi**, then **Request control** or **Request view** within 30 seconds.
+
+A Mac set up for hosting with a linked local account allows your own Tailscale devices by default. Both ends verify the account on the live connection. This access covers the selected main display and uses only existing macOS permissions. Turn off **Allow my Tailscale devices** in Sharing to end account access. **Allow other connections** controls ordinary requests separately. Lock or sleep still stops sharing.
 
 <details>
 <summary><strong>Full directory, subnet routes and verification</strong></summary>

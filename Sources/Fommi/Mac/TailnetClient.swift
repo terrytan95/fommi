@@ -1,4 +1,5 @@
 import AppKit
+import Network
 import Security
 
 enum TailnetClient {
@@ -24,11 +25,58 @@ enum TailnetClient {
         _ = try await NSWorkspace.shared.openApplication(at: appURL, configuration: .init())
     }
 
-    @concurrent static func directory() async throws -> TailnetSnapshot {
+    static func directory() async throws -> TailnetSnapshot {
+        try await TailnetSnapshot.client(run(["status", "--json"]))
+    }
+
+    @MainActor static func owns(_ link: Link, binding: String) async -> Bool {
+        guard binding.hasPrefix("local:"), link.circuit == nil,
+              let path = link.connection.currentPath,
+              path.availableInterfaces.contains(where: { $0.name.hasPrefix("utun") }),
+              let local = Link.address(path.localEndpoint), TailnetDevice.address(local) != nil,
+              let remote = link.selectedAddress, TailnetDevice.address(remote) != nil,
+              let port = link.selectedPort, port != 0 else { return false }
+        let endpoint = remote.contains(":") ? "[\(remote)]:\(port)" : "\(remote):\(port)"
+        do {
+            let identity = try await run(["whois", "--json", "--proto=tcp", endpoint])
+            let current = try await directory()
+            return !Task.isCancelled && link.closed == nil && link.connection.currentPath == path &&
+                matches(identity, in: current, binding: binding, local: local, remote: remote)
+        } catch { return false }
+    }
+
+    static func matches(_ identity: Data, in current: TailnetSnapshot, binding: String,
+                        local: String, remote: String) -> Bool {
+        struct Node: Decodable {
+            let StableID: String
+            let User: UInt64
+            let Key: String
+            let Tags: [String]?
+            let Online, Expired: Bool?
+            let MachineAuthorized: Bool?
+            let Addresses: [String]
+        }
+        struct Profile: Decodable { let ID: UInt64 }
+        struct Response: Decodable { let Node: Node; let UserProfile: Profile }
+        guard current.isLocal, current.binding == binding,
+              current.devices.first(where: \.isLocal)?.addresses.contains(local) == true,
+              let peer = current.ownPeer(at: remote),
+              let result = try? JSONDecoder().decode(Response.self, from: identity) else { return false }
+        let node = result.Node
+        // Peer whois on macOS 1.106.7 omits MachineAuthorized. Require the same key in the live
+        // WireGuard engine and control-plane map for this TLS connection, even when it is present.
+        guard node.Online == true, node.Expired != true, node.MachineAuthorized != false,
+              current.activeNodeKeys[peer.id] == node.Key else { return false }
+        return node.StableID == peer.id && node.User == result.UserProfile.ID &&
+            binding.hasSuffix(":\(node.User)") && node.Tags?.isEmpty != false &&
+            node.Addresses.contains(remote + (remote.contains(":") ? "/128" : "/32"))
+    }
+
+    @concurrent private static func run(_ arguments: [String]) async throws -> Data {
         try Task.checkCancellation()
         let process = Process()
         process.executableURL = try verifiedExecutable()
-        process.arguments = ["status", "--json"]
+        process.arguments = arguments
         process.environment = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin", "TAILSCALE_BE_CLI": "1"]
         let pipe = Pipe()
         process.standardOutput = pipe
@@ -52,7 +100,7 @@ enum TailnetClient {
             process.waitUntilExit()
             try Task.checkCancellation()
             guard process.terminationStatus == 0 else { throw TailnetError.signedOut }
-            return try TailnetSnapshot.client(data)
+            return data
         } onCancel: {
             if process.isRunning { process.terminate() }
         }

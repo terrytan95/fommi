@@ -29,10 +29,23 @@ extension HostDesktop {
 }
 
 extension Workspace {
-    func allowConnections(_ enabled: Bool) {
+    var accountListenerBinding: String? {
+        sharedDisplay?.isMain == true && host.permissions[.screen] == .available ? accountBinding : nil
+    }
+
+    func updateAccountSharing() {
+        guard accountListenerBinding != nil else {
+            service?.stopAccountAccess()
+            return
+        }
+        guard !host.listening, !startingHost, sharingInterruption == nil else { return }
+        allowConnections(true, accountOnly: true)
+    }
+
+    func allowConnections(_ enabled: Bool, accountOnly: Bool = false) {
         if demo { host.accepting = enabled; return }
         if !enabled {
-            service?.stopListening()
+            service?.stopListening(keepAccount: true)
             return
         }
         recheck()
@@ -43,7 +56,7 @@ extension Workspace {
         refreshDisplays()
         guard let sharedDisplay, sharedDisplay.isCurrent else { return }
         if service == nil { service = HostService(model: self, desktop: MacDesktop(display: sharedDisplay)) }
-        service?.start()
+        service?.start(accountOnly: accountOnly)
     }
 
     @discardableResult
@@ -141,6 +154,9 @@ final class HostService {
     private weak var model: Workspace?
     private let desktop: any HostDesktop
     private let loopbackOnly: Bool
+    private let ownsConnection: @MainActor (Link, String) async -> Bool
+    private var accountSession = false
+    private var startingAccountOnly = false
     private var listener: Listener?
     private var startID: UUID?
     private var candidates: [ObjectIdentifier: Link] = [:]
@@ -165,7 +181,9 @@ final class HostService {
     private var inputCount = 0
     private var inputWindow = ContinuousClock.now
 
-    init(model: Workspace, desktop: any HostDesktop, loopbackOnly: Bool = false, relayTestPort: UInt16? = nil) {
+    init(model: Workspace, desktop: any HostDesktop, loopbackOnly: Bool = false, relayTestPort: UInt16? = nil,
+         ownsConnection: @escaping @MainActor (Link, String) async -> Bool = TailnetClient.owns) {
+        self.ownsConnection = ownsConnection
         self.relayTestPort = loopbackOnly ? relayTestPort : nil
         self.model = model
         self.desktop = desktop
@@ -178,15 +196,27 @@ final class HostService {
         guard let model, !model.demo else { return }
         guard enabled else { model.sharingPower.stop(); return }
         permissionChanged()
-        guard model.host.accepting, port != nil else { return }
+        guard model.host.listening, port != nil else { return }
         model.sharingPower.start(for: self, acquire: acquire)
     }
 
-    func start() {
+    func start(accountOnly: Bool = false) {
         guard let model, !model.demo, model.library.roles.host, desktop.screenAllowed,
               !model.host.accepting, !model.startingHost else { return }
+        let binding = model.accountListenerBinding
+        if accountOnly && (binding == nil || !desktop.supportsTrust || model.sharingInterruption != nil) { return }
+        if model.host.accountOnly {
+            if !accountOnly {
+                guard checkSharing(model) else { return }
+                model.hostIssue = nil
+                model.host.accepting = true
+                model.host.accountOnly = false
+            }
+            return
+        }
         let id = UUID()
         startID = id
+        startingAccountOnly = accountOnly
         model.sharingInterruption = nil
         model.hostIssue = nil
         model.startingHost = true
@@ -206,10 +236,14 @@ final class HostService {
                         return
                     }
                     guard checkSharing(model) else { return }
+                    guard !accountOnly || (binding == model.accountListenerBinding && desktop.supportsTrust &&
+                        model.sharingInterruption == nil) else { stopListening(); return }
+                    startingAccountOnly = false
                     model.startingHost = false
-                    model.host.accepting = true
+                    model.host.accountOnly = accountOnly
+                    model.host.accepting = !accountOnly
                 } accept: { [weak self] connection in
-                    guard let self, startID == id, model.host.accepting, stream == nil, candidates.count < 3 else {
+                    guard let self, startID == id, model.host.listening, stream == nil, candidates.count < 3 else {
                         connection.cancel()
                         return
                     }
@@ -249,20 +283,32 @@ final class HostService {
         if !loopbackOnly { listener?.advertiseCode(as: nil) }
     }
 
-    func stopListening() {
-        model?.sharingPower.stop()
+    func stopAccountAccess() {
+        if accountSession { end(.end) }
+        if startingAccountOnly || model?.host.accountOnly == true { stopListening() }
+    }
+
+    func stopListening(keepAccount: Bool = false) {
+        // Narrow the existing listener without racing an asynchronous port release.
+        let keep = keepAccount && model?.host.listening == true && model?.accountListenerBinding != nil &&
+            model?.sharingInterruption == nil && desktop.screenAllowed && desktop.supportsTrust && port != nil
         stopRelay()
         model?.relayEnabled = false
         model?.acceptRelayed = false
         closeCode()
-        startID = nil
-        listener?.stop()
-        listener = nil
+        startingAccountOnly = false
+        if !keep {
+            model?.sharingPower.stop()
+            startID = nil
+            listener?.stop()
+            listener = nil
+        }
         let pending = candidates.values
         candidates.removeAll()
         for channel in pending { channel.close() }
         model?.startingHost = false
         model?.host.accepting = false
+        model?.host.accountOnly = keep
         if guest == nil {
             model?.host.sharesClipboard = false
             end(.denied)
@@ -284,8 +330,21 @@ final class HostService {
                 let peer = try await channel.start()
                 guard peer != local else { throw Problem.sameDevice }
                 let first = try await channel.read()
-                guard let self, candidates[id] === channel, stream == nil, model.host.accepting,
+                guard let self, candidates[id] === channel, stream == nil, model.host.listening,
                       model.library.roles.host, desktop.screenAllowed else { throw Problem.busy }
+                let byCode = first.type == .codeStart
+                if byCode && !model.host.accepting { throw Problem.refused }
+                var account: String?
+                let verify = (first.type == .hello && first.trust == true) ||
+                    (first.type == .availability && model.host.accountOnly)
+                if verify,
+                   desktop.supportsTrust, let binding = model.accountListenerBinding,
+                   await ownsConnection(channel, binding), model.accountListenerBinding == binding {
+                    account = binding
+                }
+                guard candidates[id] === channel, channel.closed == nil, stream == nil,
+                      model.host.listening, model.library.roles.host, desktop.screenAllowed,
+                      model.host.accepting || account != nil else { throw Problem.refused }
                 if first.type == .relayOpen || first.type == .relayDeliver {
                     try await self.relay(first, from: channel, peer: peer, local: local, model: model)
                     return
@@ -298,7 +357,6 @@ final class HostService {
                     return
                 }
                 var deviceName: String?
-                let byCode = first.type == .codeStart
                 if byCode {
                     do {
                         guard canShowCode, first.trust != true || desktop.supportsTrust,
@@ -328,7 +386,8 @@ final class HostService {
                 candidates[id] = nil
                 video = first.video.map { VideoEncoder.preferred(for: $0) }
                 beginRequest(channel, local: local, peer: peer, model: model, byCode: byCode,
-                             trust: first.trust == true, deviceName: deviceName, commitment: first.requestCommitment)
+                             trust: first.trust == true, deviceName: deviceName, commitment: first.requestCommitment,
+                             account: account)
             } catch { channel.close() }
         }
     }
@@ -437,7 +496,7 @@ final class HostService {
     }
 
     private func beginRequest(_ channel: Link, local: Fingerprint, peer: Fingerprint, model: Workspace,
-                              byCode: Bool, trust: Bool, deviceName: String?, commitment: Data?) {
+                              byCode: Bool, trust: Bool, deviceName: String?, commitment: Data?, account: String? = nil) {
         stream = channel
         currentController = TrustedDevice(host: local, controller: peer)
         channel.onClose = { [weak self, weak channel] _ in
@@ -447,10 +506,14 @@ final class HostService {
         work = Task { [weak self] in
             guard let self else { return }
             do {
-                guard stream === channel, model.host.accepting else { return }
-                let returning = !byCode && trust && desktop.supportsTrust && !model.storageError && desktop.inputAllowed &&
-                    model.refreshTrust() && model.trusted(host: local, controller: peer) != nil
-                let immediate = returning || (byCode && !trust)
+                guard stream === channel, model.host.listening else { return }
+                let returning = model.host.accepting && !byCode && trust && desktop.supportsTrust &&
+                    !model.storageError && desktop.inputAllowed && model.refreshTrust() &&
+                    model.trusted(host: local, controller: peer) != nil
+                let ownDevice = !returning && !byCode && trust && account != nil &&
+                    account == model.accountListenerBinding && desktop.supportsTrust
+                guard ownDevice || model.host.accepting else { throw Problem.refused }
+                let immediate = ownDevice || returning || (byCode && !trust)
                 var offer = Packet.offer(desktop.choices)
                 offer.systemAudio = true
                 offer.acceptsFiles = true
@@ -464,7 +527,7 @@ final class HostService {
                     offer.requestChallenge = check?.nonce
                 }
                 channel.arm(for: .seconds(immediate || check != nil ? 5 : 60))
-                if returning { offer.trust = true }
+                if returning || ownDevice { offer.trust = true }
                 offer.video = video
                 if video != nil { offer.adaptive = true; offer.datagrams = channel.videoTransport != nil ? true : nil; offer.refinement = true }
                 if offer.datagrams == true {
@@ -473,7 +536,8 @@ final class HostService {
                 }
                 channel.send(offer)
                 if immediate {
-                    admit(peer, allowControl: true, name: deviceName)
+                    accountSession = ownDevice
+                    admit(peer, allowControl: ownDevice ? desktop.inputAllowed : true, name: deviceName)
                     if returning, guest != nil, let deviceName {
                         model.fillMissingName(deviceName, host: local, controller: peer)
                     }
@@ -625,7 +689,7 @@ final class HostService {
 
     private func admit(_ peer: Fingerprint, allowControl: Bool?, name: String?) {
         guard let model, let stream else { return }
-        guard let control = allowControl, model.host.accepting, model.library.roles.host,
+        guard let control = allowControl, model.host.accepting || (accountSession && model.host.accountOnly), model.library.roles.host,
               desktop.screenAllowed, !control || desktop.inputAllowed else { end(.denied); return }
         let admitted = Host.Guest(name: name ?? String(peer.display.prefix(14)), canControl: control, awaitingFrame: true)
         desktop.begin()
@@ -805,6 +869,7 @@ final class HostService {
     }
 
     private func end(_ packet: Packet.Kind?) {
+        accountSession = false
         stopAudio()
         let channel = stream
         stream = nil

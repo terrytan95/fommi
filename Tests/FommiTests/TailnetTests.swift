@@ -189,6 +189,132 @@ private actor TestDirectory: TailnetSecrets {
     #expect(directory.error == nil && !directory.busy)
 }
 
+private let ownStatus = Data(String(decoding: localStatus, as: UTF8.self)
+    .replacingOccurrences(of: #""ID":"work""#, with: #""ID":"work","UserID":2,"InNetworkMap":true,"InEngine":true,"PublicKey":"fixture""#).utf8)
+
+@MainActor @Test func tailnetOwnComputerCanRetryFromConnectWithoutASeparateCheck() async throws {
+    let suite = "Fommi.test.own." + UUID().uuidString
+    let storage = try #require(UserDefaults(suiteName: suite))
+    let model = Workspace(storage: storage)
+    defer { model.shutdown(); storage.removePersistentDomain(forName: suite) }
+    model.pairingStore = try TemporaryVault()
+    model.endSetup()
+    model.navigate(.tailscale)
+    let directory = TailnetDirectory(store: storage, read: { _ in try TailnetSnapshot.client(ownStatus) })
+    await directory.bind()
+    let desktop = try #require(directory.snapshot?.devices.first { $0.id == "work" })
+    var checks = 0
+    for _ in 0..<2 {
+        await directory.act(on: desktop, in: model, connect: true) { _, _ in
+            checks += 1
+            throw Problem.busy
+        }
+    }
+    #expect(checks == 2)
+    #expect(model.library.computers.isEmpty && model.session.target == nil)
+}
+
+@Test func tailnetAccountNeedsAnExactLiveOwnerAndSocket() throws {
+    let view = try TailnetSnapshot.client(ownStatus)
+    let response = #"{"Node":{"StableID":"work","User":2,"Key":"fixture","Online":true,"MachineAuthorized":true,"Addresses":["100.65.0.2/32"]},"UserProfile":{"ID":2}}"#
+    func matches(_ text: String, _ snapshot: TailnetSnapshot = view, binding: String = "local:net1:2") -> Bool {
+        TailnetClient.matches(Data(text.utf8), in: snapshot, binding: binding, local: "100.65.0.1", remote: "100.65.0.2")
+    }
+    #expect(matches(response))
+    let omitted = response.replacingOccurrences(of: #""MachineAuthorized":true,"#, with: "")
+    #expect(matches(omitted))
+    #expect(!matches(omitted.replacingOccurrences(of: "fixture", with: "different")))
+    #expect(!matches(omitted.replacingOccurrences(of: #""Online":true"#, with: #""Online":true,"Expired":true"#)))
+    for flag in ["InNetworkMap", "InEngine"] {
+        let stale = String(decoding: ownStatus, as: UTF8.self)
+            .replacingOccurrences(of: "\"\(flag)\":true", with: "\"\(flag)\":false")
+        #expect(!matches(omitted, try TailnetSnapshot.client(Data(stale.utf8))))
+    }
+    #expect(!matches(response, binding: "local:other:2"))
+    #expect(!matches(response.replacingOccurrences(of: "work", with: "other")))
+    #expect(!matches(response.replacingOccurrences(of: "100.65.0.2", with: "100.65.0.3")))
+    #expect(!matches(response.replacingOccurrences(of: #""User":2"#, with: #""User":3"#)))
+    #expect(!matches(response.replacingOccurrences(of: #""ID":2"#, with: #""ID":3"#)))
+    #expect(!matches(response.replacingOccurrences(of: #""User":2"#, with: #""User":2,"Tags":["tag:shared"]"#)))
+    #expect(!matches(response.replacingOccurrences(of: #""MachineAuthorized":true"#, with: #""MachineAuthorized":false"#)))
+    for field in [#""UserID":3"#, #""UserID":2,"Tags":["tag:shared"]"#, #""UserID":2,"Expired":true"#,
+                  #""UserID":2,"ShareeNode":true"#] {
+        let changed = String(decoding: ownStatus, as: UTF8.self)
+            .replacingOccurrences(of: #""work","UserID":2"#, with: #""work","# + field)
+        #expect(!matches(response, try TailnetSnapshot.client(Data(changed.utf8))))
+    }
+}
+
+@MainActor @Test(arguments: [false, true])
+func tailnetAccountAdmissionIsScopedToTheLiveConnection(input: Bool) async throws {
+    let suite = "Fommi.test.account." + UUID().uuidString
+    let storage = try #require(UserDefaults(suiteName: suite))
+    storage.set("local:net1:2", forKey: "Fommi.tailnet.binding.v1")
+    let model = Workspace(storage: storage)
+    defer { model.shutdown(); storage.removePersistentDomain(forName: suite) }
+    model.library.roles.host = true
+    model.endSetup()
+    model.pairingStore = try TemporaryVault()
+    model.trustStore = TestTrust()
+    let main = HostDisplay(id: 1, name: "Main", isMain: true, bounds: .zero, pixels: .zero,
+                           rotation: 0, modeID: 1, serial: 1)
+    model.updateDisplays([main], singleScreen: true)
+    model.host.permissions[.screen] = .available
+    let screen = TestDesktop()
+    screen.inputAllowed = input
+    let client = try DeviceIdentity()
+    var checks = 0
+    let service = HostService(model: model, desktop: screen, loopbackOnly: true) { _, binding in
+        checks += 1
+        return checks > 1 && binding == "local:net1:2"
+    }
+    model.service = service
+    service.start(accountOnly: true)
+    #expect(model.startingHost)
+    model.allowAccountAccess = false
+    model.updateAccountSharing()
+    #expect(!model.startingHost && !model.host.listening)
+    model.allowAccountAccess = true
+    service.start(accountOnly: true)
+    try await waitFor { model.host.accountOnly }
+    let port = try #require(service.port)
+    service.start()
+    #expect(model.host.accepting && !model.host.accountOnly && service.port == port)
+    var releases = 0
+    service.setKeepAwake(true) { { releases += 1 } }
+    model.allowConnections(false)
+    try #require(model.host.accountOnly && !model.host.accepting && service.port == port)
+    #expect(model.sharingPower.active && releases == 0)
+    service.start()
+    #expect(model.host.accepting && model.sharingPower.active && releases == 0)
+    model.allowConnections(false)
+    func request() async throws -> Link {
+        let link = try Link(address: "127.0.0.1", port: port, device: client)
+        _ = try await link.start()
+        link.send(Packet(type: .hello, trust: true))
+        return link
+    }
+    let denied = try await request()
+    defer { denied.close() }
+    await #expect(throws: (any Error).self) { _ = try await denied.read() }
+    #expect(!model.host.accepting && model.incoming == nil && screen.approvals == 0)
+    let accepted = try await request()
+    defer { accepted.close() }
+    let offer = try await accepted.read()
+    let grant = try await accepted.read()
+    #expect(offer.type == .offer && offer.trust == true && grant.type == .grant && grant.control == input)
+    #expect(model.incoming == nil && model.trustedDevices.isEmpty && screen.captures == 0)
+    if input {
+        model.suspendSessions(for: SharingInterruption.screenLocked)
+        #expect(model.sharingInterruption == .lock && !model.host.listening && model.host.guests.isEmpty)
+    }
+    model.allowAccountAccess = false
+    model.updateAccountSharing()
+    #expect(!model.sharingPower.active && releases == 1)
+    #expect(model.host.guests.isEmpty && !model.host.listening && service.port == nil)
+    #expect(!Workspace(storage: storage).allowAccountAccess)
+}
+
 @MainActor @Test func tailnetChecksOnlyCurrentAddressesAndStopsOnDenial() async throws {
     let suite = "dev.terrytan.Fommi.routes." + UUID().uuidString
     let storage = try #require(UserDefaults(suiteName: suite))
@@ -370,6 +496,11 @@ private func loginStatus(_ url: String) throws -> Data {
     let routes = try await restored.savedRoutes(for: ["100.65.0.2", "fd7a:115c:a1e0::5", "192.168.1.1", "100.65.0.3"])
     #expect(await node.reads == before + 1)
     let route = try #require(routes["100.65.0.2"])
+    #expect(await !restored.ownsRoute(route))
+    await node.change(ownStatus)
+    #expect(await restored.ownsRoute(route))
+    await node.change(localStatus)
+    #expect(await !restored.ownsRoute(route))
     #expect(routes.count == 2 && routes["fd7a:115c:a1e0::5"]?.peer == route.peer)
     let tunnel = try await restored.relay(for: route)
     #expect(tunnel.port == 12001 && tunnel.ticket.count == 32)

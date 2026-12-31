@@ -85,12 +85,7 @@ struct CodeEntry: View {
     @State private var code = ""
     @State private var trust = false
     @State private var issue: String?
-    private struct Attempt: Equatable {
-        let address: String
-        let service: NWEndpoint?
-        let trust: Bool
-    }
-    @State private var attempt: Attempt?
+    private var attempt: CodeAttempt? { model.codeAttempt }
     @FocusState private var focused: Bool
     #if os(iOS)
     @State private var scanning = false
@@ -177,8 +172,12 @@ struct CodeEntry: View {
         }
         .animateLayout(manual)
         .onAppear {
-            address = initial
-            manual = !initial.isEmpty
+            address = attempt?.address ?? initial
+            manual = !address.isEmpty
+            if let attempt {
+                selected = attempt.service
+                trust = attempt.trust
+            }
             if !manual { discovery.start() }
             #if os(macOS)
             focused = true
@@ -195,10 +194,10 @@ struct CodeEntry: View {
         .tint(accent)
         .frame(maxWidth: 440)
         .onChange(of: phase) { _, phase in
-            if phase == .background { reset(); model.panel = nil }
+            if phase == .background, attempt?.trust != true { reset(); model.panel = nil }
         }
         #endif
-        .task(id: attempt) {
+        .task(id: attempt?.result) {
             if let request = attempt { await join(request) }
         }
         .controlSize(.large)
@@ -324,7 +323,9 @@ struct CodeEntry: View {
     }
 
     @ViewBuilder private var target: some View {
-        if !manual && !discovery.hosts.isEmpty {
+        if let name = attempt?.service?.codeName {
+            Label(name, systemImage: "desktopcomputer")
+        } else if !manual && !discovery.hosts.isEmpty {
             Menu {
                 ForEach(discovery.hosts, id: \.self) { entry in
                     Button(entry.codeName ?? "") { selected = entry; code = ""; issue = nil }
@@ -386,7 +387,7 @@ struct CodeEntry: View {
             #if os(iOS)
             editingAddress = false
             #endif
-            attempt = Attempt(address: destination ?? "", service: service, trust: trust)
+            model.submitCode(code, address: destination ?? "", nearby: service, trust: trust)
         } label: {
             Group {
                 if attempt != nil { ProgressView().controlSize(.small) }
@@ -454,23 +455,22 @@ struct CodeEntry: View {
     }
 
     private func reset() {
-        attempt = nil
         code = ""
         discovery.stop()
     }
 
-    private func join(_ request: Attempt) async {
+    private func join(_ request: CodeAttempt) async {
         do {
-            try await model.joinWithCode(code, address: request.address, nearby: request.service, trust: request.trust)
+            try await request.result.value
         } catch {
-            guard attempt == request, !Task.isCancelled else { return }
+            guard attempt?.result == request.result, !Task.isCancelled else { return }
             if request.trust, error as? Problem == .incompatible {
                 issue = L("Update Fommi on the computer or choose This session only.")
             } else {
                 issue = (error as? Problem ?? .invalidCode).message
             }
             code = ""
-            attempt = nil
+            model.codeAttempt = nil
             focused = true
         }
     }

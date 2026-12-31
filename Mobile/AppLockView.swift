@@ -184,7 +184,8 @@ struct ScenePrivacy: UIViewRepresentable {
                 detach()
                 return
             }
-            if shield == nil, let lock = store.model.appLock, lock.protectsPrivacy || lock.operation != nil {
+            if shield == nil, let lock = store.model.appLock,
+               lock.protectsPrivacy || lock.operation != nil || store.model.codeAttempt != nil {
                 let cover = UIWindow(windowScene: scene)
                 cover.windowLevel = .alert + 1
                 cover.backgroundColor = .systemBackground

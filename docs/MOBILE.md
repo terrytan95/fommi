@@ -12,7 +12,9 @@ The universal iOS 26 and iPadOS 26 target shares Swift transport, certificate ha
 4. With control enabled, tap to click, hold for a right click, drag with one finger or scroll with two. The fitted surface excludes the surrounding bars. Use a hardware keyboard or the **Keyboard** panel to send committed Unicode text and specific shortcuts. Device-reserved shortcuts and IME composition remain hardware checks.
 5. Picture appears below the canvas in portrait or beside it in landscape. Returning to the computer list preserves a session. Inactivity releases held input. Moving to the background ends the real session. The temporary Demo remains separate and view-only.
 
-When you return from the background, use **Reconnect** to request a new session with the same computer. Fommi restores the previous view only after verifying the saved identity and receiving a new grant. Switch computers from the session toolbar or full-screen menu. Confirming ends the old session even if the new computer cannot connect.
+If you switch apps while waiting for **Long-term trust** approval, return to Fommi before the request expires. The same request can continue while its connection stays open. If the computer approves while you are away, Fommi waits for you to return and unlock the app before it saves the computer or requests a picture. If the connection ends or the request expires, use a new code.
+
+For a session that was already connected, use **Reconnect** after returning from the background. Fommi restores the previous view only after verifying the saved identity and receiving a new grant. Switch computers from the session toolbar or full-screen menu. Confirming ends the old session even if the new computer cannot connect.
 
 ## Home Screen widgets and App Lock
 
@@ -61,7 +63,9 @@ External presentation uses a read-only scene delegate. The 27-series SDK build s
 
 ## Tailscale
 
-Outside Demo, open **Tailscale** and tap **Sign in to Tailscale**. Approve the independent Fommi device on Tailscale’s page. Some networks also require administrator approval. Once connected, choose a visible computer and tap **Check Fommi**. Only a desktop with sharing enabled can accept a session. Your system VPN is unchanged.
+Outside Demo, open **Tailscale** and tap **Sign in to Tailscale**. Approve the independent Fommi device on Tailscale’s page. Some networks also require administrator approval. For a computer owned by the same account, tap **Connect**. This checks Fommi and requests a session. For other computers, tap **Check Fommi** first. Your system VPN is unchanged.
+
+On the Mac, link the current Tailscale account, enable the host role and select the main display. **Allow my Tailscale devices** defaults to on. Access requires a live connection and the existing Mac screen permission. Input requires its own permission. Tagged nodes, other users on the network and the read-only OAuth directory do not qualify for automatic access. If an existing Fommi identity changes, verify it separately.
 
 The [full directory](../README.md#tailscale) remains available under **Advanced directory access**. It uses an external network route. Existing bindings continue to work. Unlink a directory only if you want to change how Fommi connects.
 

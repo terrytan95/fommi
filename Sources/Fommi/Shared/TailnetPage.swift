@@ -104,7 +104,7 @@ struct TailnetPage: View {
         } message: {
             Text(directory.embedded
                  ? L("This removes Fommi’s local Tailscale identity. Remove its device entry in Tailscale separately. Paired computers stay saved.")
-                 : L("Remove this binding and its saved credential from Fommi. Paired computers, Tailscale and active sessions stay as they are."))
+                 : L("Unlinking ends access through this account. Paired computers stay saved."))
         }
     }
 
@@ -237,6 +237,10 @@ struct TailnetPage: View {
                 Label(L("Use this Mac’s Tailscale account"), systemImage: "laptopcomputer").font(.headline)
                 Text(L("Show devices visible to the Tailscale app on this Mac. Your network policy can limit this list."))
                     .foregroundStyle(.secondary)
+                if model.library.roles.host && model.allowAccountAccess {
+                    Text(L("Devices signed in to your Tailscale account can access the main display without approval. Turn this off to end that access."))
+                        .foregroundStyle(.secondary)
+                }
                 HStack {
                     Button(L("Link current account")) { run { await directory.bind() } }
                         .buttonStyle(PrimaryButton()).accessibilityIdentifier("tailnet.local")
@@ -364,7 +368,7 @@ struct TailnetPage: View {
                         }
                     }
                 }
-                Text(L("Online means connected to Tailscale. Check Fommi on a computer before requesting access."))
+                Text(L("Connect checks Fommi and shares your device name. Your own Macs can allow access without a prompt."))
                     .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 3)
             }
         }
@@ -477,10 +481,11 @@ struct TailnetPage: View {
     }
 
     private func checkButton(_ node: TailnetDevice) -> some View {
-        Button {
-            run { await directory.act(on: node, in: model, connect: false) }
+        let connect = node.sameAccount && directory.fresh(node) == nil
+        return Button {
+            run { await directory.act(on: node, in: model, connect: connect) }
         } label: {
-            Label(L("Check Fommi"), systemImage: "wave.3.right")
+            Label(connect ? L("Connect") : L("Check Fommi"), systemImage: connect ? "desktopcomputer" : "wave.3.right")
                 .font(.subheadline.weight(.semibold))
                 #if os(iOS)
                 .foregroundStyle(scheme == .dark ? Color.white : theme.strong)
@@ -511,10 +516,9 @@ struct TailnetPage: View {
             return state + " · " + (ready.control ? L("Control can be requested") : L("View only"))
         }
         switch directory.outcomes[node.id] {
-        case .failed(.changedPeer): return Problem.changedPeer.message
-        case .failed(.duplicatePeer): return Problem.duplicatePeer.message
-        case .failed(.secureStore): return Problem.secureStore.message
-        case .failed: return L("Fommi unconfirmed · Cannot request a session")
+        case .failed(.lost), .failed(.timeout), .failed(.unreachable), .failed(.portClosed):
+            return L("No reply from Fommi. Check sharing on the computer and Tailscale access.")
+        case .failed(let problem): return problem.message
         case .available: return L("Status expired · Check again")
         case nil: return nil
         }

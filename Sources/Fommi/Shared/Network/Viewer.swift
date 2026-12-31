@@ -157,7 +157,21 @@ final class Viewer {
                 guard peer != client else { throw Problem.sameDevice }
                 guard !pins.contains(where: { $0.key != record.id && $0.value == peer })
                 else { throw Problem.duplicatePeer }
-                try await exchange(channel, comparison: Comparison(host: peer, controller: client), pinned: pins[record.id] == peer)
+                let saved = pins[record.id]
+                if let saved, saved != peer { throw Problem.changedPeer }
+                var verified = saved != nil
+                if saved == nil, let binding = model.tailnet.binding, channel.circuit == nil {
+                    if let route, let address = model.endpoint, channel.embedded {
+                        verified = await model.tailnet.ownsRoute(TailnetRoute(binding: route.binding, peer: route.peer, address: address))
+                    }
+                    #if os(macOS)
+                    if !channel.embedded {
+                        verified = await TailnetClient.owns(channel, binding: binding)
+                    }
+                    #endif
+                    guard active != nil, model.tailnet.binding == binding else { throw Problem.cancelled }
+                }
+                try await exchange(channel, comparison: Comparison(host: peer, controller: client), verified: verified)
             } catch {
                 failed(link?.closed ?? (error as? Problem ?? .identity))
             }
@@ -249,7 +263,7 @@ final class Viewer {
         throw failure
     }
 
-    private func exchange(_ channel: Link, comparison: Comparison, approved: Packet? = nil, pinned: Bool = false) async throws {
+    private func exchange(_ channel: Link, comparison: Comparison, approved: Packet? = nil, verified: Bool = false) async throws {
         let preferred = VideoDecoder.preferred
         let offer: Packet
         let check: RequestCheck?
@@ -258,7 +272,7 @@ final class Viewer {
             let name = PairDigits.localDeviceName
             let request = try RequestCheck(channel.connection, name: name)
             check = request
-            channel.send(Packet(type: .hello, trust: pinned ? true : nil,
+            channel.send(Packet(type: .hello, trust: verified ? true : nil,
                                 requestName: name, requestCommitment: request.commitment(request.nonce), video: preferred))
             offer = try await channel.read()
         }
@@ -285,8 +299,8 @@ final class Viewer {
             grant = true
             beginIfApproved()
         } else if offer.trust == true {
-            guard pinned else { throw Problem.changedPeer }
-            // The matching pin skips comparison only. Still wait for the host's grant.
+            guard verified else { throw Problem.changedPeer }
+            // A pin or a verified account route skips comparison only. Still wait for the host's grant.
             confirmed = true
             channel.arm(for: .seconds(10))
         } else {

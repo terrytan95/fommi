@@ -34,7 +34,7 @@ extension Workspace {
 
     func suspendSessions(for event: Notification.Name) {
         guard !demo, let reason = SharingInterruption(event) else { return }
-        if host.accepting || startingHost || !host.guests.isEmpty { sharingInterruption = reason }
+        if host.listening || startingHost || !host.guests.isEmpty { sharingInterruption = reason }
         hideCode()
         stopSharing()
         if session.target != nil { disconnect() }

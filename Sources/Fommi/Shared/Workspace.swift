@@ -146,6 +146,9 @@ final class Workspace {
     }
     var pairing: Comparison?
     var pairingByCode = false
+    var codeAttempt: CodeAttempt?
+    var controllerInactive = false
+    var holdingCodeGrant = false
     private(set) var deletingDevice: UUID?
     var trustChallenge: Comparison?
     var endpoint: String?
@@ -153,6 +156,15 @@ final class Workspace {
     var firstFrameMS: Int?
     #if os(macOS)
     @ObservationIgnored var service: HostService?
+    private static let denyAccountKey = "Fommi.tailnet.disableAccountAccess"
+    var allowAccountAccess = true {
+        didSet { storage?.set(!allowAccountAccess, forKey: Self.denyAccountKey) }
+    }
+    var accountBinding: String? {
+        guard !demo, !storageError, library.finishedSetup, library.roles.host, allowAccountAccess,
+              let binding = tailnet.binding, binding.hasPrefix("local:") else { return nil }
+        return binding
+    }
     let sharingPower = SharingPower()
     var sharingInterruption: SharingInterruption?
     var guestFiles: FileTransfer?
@@ -160,7 +172,7 @@ final class Workspace {
     private var displayList: [HostDisplay]?
     var hostDisplays: [HostDisplay] { displayList ?? [] }
     private(set) var sharedDisplay: HostDisplay?
-    var displayLocked: Bool { startingHost || host.accepting || !host.guests.isEmpty }
+    var displayLocked: Bool { startingHost || host.listening || !host.guests.isEmpty }
 
     func updateDisplays(_ displays: [HostDisplay], singleScreen: Bool = false) {
         guard !demo, displays != displayList else { return }
@@ -209,6 +221,10 @@ final class Workspace {
     #endif
     var panel: Panel? {
         didSet {
+            if oldValue == .computer(nil), panel != oldValue {
+                codeAttempt?.result.cancel()
+                codeAttempt = nil
+            }
             if oldValue == .keyboard && panel != .keyboard { session.clipboardRead = .idle }
             if reviewingIdentity { pendingSwitch = nil }
             #if os(iOS)
@@ -273,6 +289,7 @@ final class Workspace {
         }
         #if os(macOS)
         setup = library.finishedSetup ? nil : .welcome
+        allowAccountAccess = !storage.bool(forKey: Self.denyAccountKey)
         #endif
         if let data = storage.data(forKey: Self.controlsKey),
            let settings = try? JSONDecoder().decode(ControlPreferences.self, from: data), settings.valid {
@@ -391,7 +408,7 @@ final class Workspace {
     }
 
     var canToggleDemo: Bool {
-        !accessLocked && appLock?.operation == nil && (demo || (!needsQuitConfirmation && !pairingByCode && !host.accepting))
+        !accessLocked && appLock?.operation == nil && (demo || (!needsQuitConfirmation && !pairingByCode && !host.listening))
     }
 
     private var reviewingIdentity: Bool { panel == .pairing || panel == .incoming }
@@ -462,6 +479,7 @@ final class Workspace {
             library.computers.append(computer)
         }
         selection = computer.id
+        codeAttempt = nil
         navigate(.all)
     }
 
@@ -587,6 +605,8 @@ final class Workspace {
     }
 
     func shutdown() {
+        codeAttempt?.result.cancel()
+        codeAttempt = nil
         pathUpdates?.cancel()
         invalidatePaths()
         tailnet.suspend()

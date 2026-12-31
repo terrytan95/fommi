@@ -3,6 +3,15 @@ import Network
 import Testing
 @testable import Fommi
 
+@MainActor @Test func sixDigitsCannotResumeAnExpiredGrantBeforeTheTimerRuns() throws {
+    let device = try DeviceIdentity()
+    let channel = try Link(address: "127.0.0.1", port: Packet.port, device: device)
+    defer { channel.close() }
+    channel.arm(for: .seconds(65))
+    try channel.checkDeadline()
+    #expect(throws: Problem.timeout) { try channel.checkDeadline(at: .now + .seconds(66)) }
+}
+
 @MainActor @Test func sixDigitsPreferIPv4AndRetryOnlyRouteErrors() async throws {
     let device = try DeviceIdentity()
     for failure in [Problem.noRoute, .identity, .changedPeer, .localNetwork, .cancelled, .invalidCode] {
@@ -188,7 +197,9 @@ import Testing
     let suite = "Fommi.test.trust." + UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
     let client = Workspace(storage: defaults)
-    let host = Workspace(storage: try #require(UserDefaults(suiteName: suite + ".host")))
+    let hostStorage = try #require(UserDefaults(suiteName: suite + ".host"))
+    hostStorage.set("local:net1:2", forKey: "Fommi.tailnet.binding.v1")
+    let host = Workspace(storage: hostStorage)
     let store = TestTrust()
     let desktop = TestDesktop()
     host.trustStore = store
@@ -203,17 +214,34 @@ import Testing
     client.endSetup()
     host.endSetup()
     host.library.roles.host = true
-    let service = HostService(model: host, desktop: desktop, loopbackOnly: true)
+    host.updateDisplays([HostDisplay(id: 1, name: "Main", isMain: true, bounds: .zero, pixels: .zero,
+                                     rotation: 0, modeID: 1, serial: 1)], singleScreen: true)
+    host.host.permissions[.screen] = .available
+    #expect(host.accountListenerBinding != nil)
+    let service = HostService(model: host, desktop: desktop, loopbackOnly: true) { _, _ in
+        Issue.record("A code request must never use Tailscale account access")
+        return true
+    }
     host.service = service
     service.start()
     try await waitFor { service.port != nil }
     let port = try #require(service.port)
-    for mode in ["decline", "ordinaryApproval", "writeFailure", "approve"] {
+    @MainActor final class Unlock { var allowed = true }
+    let unlock = Unlock()
+    let lock = AppLock(read: { true }, write: { _ in }, authenticate: { _ in
+        if !unlock.allowed { throw AppLock.Issue.cancelled }
+    })
+    let controller = ControllerStore(model: client, appLock: lock)
+    let scene = UUID()
+    controller.update(scene, phase: .active)
+    await lock.operation?.value
+    for mode in ["cancel", "decline", "ordinaryApproval", "writeFailure", "approve"] {
         host.panel = .controlCode
         service.openCode()
         let digits = try #require(host.controlCode?.digits)
         client.panel = .computer(nil)
-        let task = Task { try await client.joinWithCode(digits, address: "127.0.0.1", trust: true, port: port) }
+        client.submitCode(digits, address: "127.0.0.1", nearby: nil, trust: true, port: port)
+        let task = try #require(client.codeAttempt?.result)
         defer { task.cancel() }
         try await waitFor { host.incoming != nil && client.trustChallenge != nil }
         let request = try #require(host.incoming)
@@ -224,12 +252,41 @@ import Testing
         service.reply(UUID(), allowControl: true, trust: true)
         #expect(store.devices.isEmpty)
         store.failWrites = mode == "writeFailure"
+        if mode == "cancel" {
+            client.panel = nil
+            await #expect(throws: (any Error).self) { try await task.value }
+            try await waitFor { host.incoming == nil }
+            #expect(task.isCancelled && client.codeAttempt == nil && client.pins.isEmpty)
+            continue
+        }
+        if mode == "decline" || mode == "approve" {
+            controller.update(scene, phase: .inactive)
+            controller.update(scene, phase: .background)
+            #expect(client.panel == .computer(nil))
+            #expect(controller.inputOwner == nil)
+            #expect(client.codeAttempt?.result == task && client.accessLocked)
+            if mode == "decline" {
+                controller.update(scene, phase: .active)
+                await lock.operation?.value
+                #expect(host.incoming?.id == request.id)
+            }
+        }
         service.reply(request.id, allowControl: mode == "decline" ? nil : true, trust: mode != "ordinaryApproval")
         if mode == "approve" {
+            try await waitFor { client.holdingCodeGrant }
+            #expect(client.pins.isEmpty && client.session.target == nil && desktop.captures == 0)
+            unlock.allowed = false
+            controller.update(scene, phase: .active)
+            await lock.operation?.value
+            #expect(client.accessLocked && client.holdingCodeGrant && client.session.target == nil)
+            unlock.allowed = true
+            lock.unlock()
             try await task.value
+            #expect(client.codeAttempt == nil && !client.holdingCodeGrant)
         } else {
             await #expect(throws: Problem.refused) { try await task.value }
             #expect(store.devices.isEmpty && desktop.approvals == 0 && client.pins.isEmpty)
+            client.panel = nil
         }
     }
     try await waitFor { client.canvas && client.session.canControl }

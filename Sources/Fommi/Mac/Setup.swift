@@ -198,7 +198,7 @@ struct RolePicker: View {
                 }
             }
             .toggleStyle(.switch)
-            Text(L("This saves your role preference. It does not grant access or start sharing."))
+            Text(L("Hosting allows your own linked Tailscale devices to connect by default. You can turn this off in Sharing."))
                 .font(.callout).foregroundStyle(.secondary)
         }
     }

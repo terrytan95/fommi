@@ -12,6 +12,7 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
     private var demoItem: NSMenuItem!
     private var appearanceObserver: NSKeyValueObservation?
     private var indicatorGeneration = UUID()
+    private var accountMonitor: Task<Void, Never>?
     private lazy var darkIcon = Bundle.main.url(forResource: "Fommi-Dark", withExtension: "icns")
         .flatMap(NSImage.init(contentsOf:))
 
@@ -129,6 +130,19 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
         view.sizingOptions = []
         window.contentView = view
         model.recheck()
+        accountMonitor?.cancel()
+        if let model, !model.demo {
+            accountMonitor = Task {
+                var previous: String?
+                for await binding in Observations({ model.accountListenerBinding }) {
+                    guard !Task.isCancelled else { return }
+                    guard previous != binding else { continue }
+                    if previous != nil, binding != nil { model.service?.stopAccountAccess() }
+                    previous = binding
+                    model.updateAccountSharing()
+                }
+            }
+        }
     }
 
     private func updateIndicator() {
@@ -311,6 +325,7 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         dismissPopover()
         if model.needsQuitConfirmation && !confirmEnd(exitingDemo: false) { return .terminateCancel }
+        accountMonitor?.cancel()
         model.shutdown()
         return .terminateNow
     }
