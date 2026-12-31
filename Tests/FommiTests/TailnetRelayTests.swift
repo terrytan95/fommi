@@ -86,7 +86,13 @@ func tailnetRelayKeepsTLSBetweenTheTwoDevices(bridged: Bool) async throws {
         // A missing datagram must not stall or destroy the inner reliable link.
         let missing = BurstHeader(id: burst.id + 1, bytes: frame.count)
         #expect(await clientLane.read(missing, relayFPS: 60) == nil)
-        #expect(clientLane.stopped)
+        #expect(clientLane.ready && !clientLane.stopped)
+        // Deliver the expired burst late, then verify the next frame still arrives.
+        let late = try #require(serverLane.transmit(frame))
+        #expect(late.id == missing.id)
+        let fresh = Data(repeating: 6, count: frame.count)
+        let next = try #require(serverLane.transmit(fresh))
+        #expect(await clientLane.read(next) == fresh)
         viewer.send(Packet(type: .end))
         #expect(try await server.read().type == .end)
     }

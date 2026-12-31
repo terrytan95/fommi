@@ -1,6 +1,8 @@
 module github.com/terrytan95/fommi/windows
 
-go 1.26.0
+go 1.26.12
+
+toolchain go1.27.5
 
 require (
 	github.com/rodrigocfd/windigo v0.2.7
@@ -21,8 +23,8 @@ require (
 	github.com/gtank/ristretto255 v0.2.0 // indirect
 	github.com/vishvananda/netlink v1.2.1-beta.2 // indirect
 	github.com/vishvananda/netns v0.0.0-20200728191858-db3c7e526aae // indirect
-	golang.org/x/crypto v0.54.0 // indirect
-	golang.org/x/net v0.57.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 )
 
 require (
