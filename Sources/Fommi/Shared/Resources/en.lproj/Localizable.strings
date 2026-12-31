@@ -769,3 +769,14 @@
 "When pairing for long-term trust with 0.0.15, compare both fingerprints." = "When pairing for long-term trust with 0.0.15, compare both fingerprints.";
 "Versions alone can’t confirm compatibility. Follow the prompts on both devices." = "Versions alone can’t confirm compatibility. Follow the prompts on both devices.";
 "The private repository may require access. A newer version doesn’t guarantee a download. Use only approved builds." = "The private repository may require access. A newer version doesn’t guarantee a download. Use only approved builds.";
+"Privacy" = "Privacy";
+"App Lock" = "App Lock";
+"Use Face ID, Touch ID or your device passcode when you open Fommi or return from the background." = "Use Face ID, Touch ID or your device passcode when you open Fommi or return from the background.";
+"Fommi is locked" = "Fommi is locked";
+"Unlock Fommi" = "Unlock Fommi";
+"Turn on App Lock for Fommi" = "Turn on App Lock for Fommi";
+"Turn off App Lock for Fommi" = "Turn off App Lock for Fommi";
+"Authentication cancelled." = "Authentication cancelled.";
+"Authentication failed. Try again." = "Authentication failed. Try again.";
+"Authentication unavailable. Check your device passcode and biometric settings, then try again." = "Authentication unavailable. Check your device passcode and biometric settings, then try again.";
+"Couldn’t access App Lock in Keychain. Unlock your device and try again." = "Couldn’t access App Lock in Keychain. Unlock your device and try again.";

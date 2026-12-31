@@ -29,14 +29,14 @@ final class CableReceiver {
     var port: UInt16? { listener?.port }
 
     func start(_ model: Workspace, port: UInt16 = CableOffer.port) async {
-        guard !model.demo, !model.storageError, !model.pairingByCode, model.session.target == nil,
+        guard !model.accessLocked, !model.demo, !model.storageError, !model.pairingByCode, model.session.target == nil,
               request == nil else { issue = .busy; return }
         let id = UUID()
         request = id
         issue = nil
         do {
             let device = try await model.pairingStore.identity()
-            guard id == request, !Task.isCancelled else { return }
+            guard id == request, !model.accessLocked, !Task.isCancelled else { return }
             let local = try device.credentials().fingerprint
             let server = try Listener(device: device, loopbackOnly: true, port: port)
             listener = server
@@ -47,7 +47,7 @@ final class CableReceiver {
             server.start { [weak self] error in
                 if let error { self?.stop(error) }
             } accept: { [weak self] connection in
-                guard let self, self.request == id, link == nil else { connection.cancel(); return }
+                guard let self, self.request == id, !model.accessLocked, link == nil else { connection.cancel(); return }
                 self.listener?.stop()
                 receive(Link(connection), local: local, model: model)
             }

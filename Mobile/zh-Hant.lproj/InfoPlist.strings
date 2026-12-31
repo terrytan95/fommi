@@ -2,3 +2,4 @@
 "NSMicrophoneUsageDescription" = "用於在本機聽寫草稿。只有點按「傳送」後，Fommi 才會傳送文字。";
 "NSSpeechRecognitionUsageDescription" = "使用裝置端語音辨識，將語音轉為可編輯的文字。";
 "NSCameraUsageDescription" = "掃描你選擇的電腦上顯示的配對 QR 碼。";
+"NSFaceIDUsageDescription" = "使用 Face ID 解鎖 Fommi 並確認 App 鎖定設定的變更。";

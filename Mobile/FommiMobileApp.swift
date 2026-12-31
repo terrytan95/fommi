@@ -16,14 +16,28 @@ struct ControllerRoot: View {
 
     var body: some View {
         ZStack {
-            if store.inputOwner == id {
-                PrimaryController(store: store).modifier(FommiColors(model: store.model))
-                    .environment(\.controllerID, id)
+            if store.inputOwner == id, let lock = store.model.appLock {
+                if lock.isLocked {
+                    AppLockScreen(lock: lock, demo: store.model.demo)
+                        .preferredColorScheme(store.model.appearance.scheme)
+                } else {
+                    PrimaryController(store: store).modifier(FommiColors(model: store.model))
+                        .environment(\.controllerID, id)
+                        .accessibilityHidden(phase != .active && lock.protectsPrivacy)
+                }
             } else if store.inputOwner != nil {
                 ContentUnavailableView(L("Fommi is open in another window"), systemImage: "macwindow.on.rectangle")
             } else { ProgressView() }
         }
+        .background {
+            ScenePrivacy(id: id, concealed: store.inputOwner != id || store.model.accessLocked)
+                .allowsHitTesting(false)
+        }
+        .environment(\.locale, store.model.language.locale)
+        .onChange(of: store.model.language, initial: true) { _, language in Translations.shared.language = language }
+        .modifier(WidgetIntegration(store: store, owner: id))
         .onChange(of: phase, initial: true) { _, state in
+            if state == .background && store.inputOwner == id { WidgetRequest.shared.route = nil }
             store.update(id, phase: state)
             ExternalDisplay.shared.refresh()
         }
@@ -32,6 +46,7 @@ struct ControllerRoot: View {
         }
         .onChange(of: store.externalSource) { _, _ in ExternalDisplay.shared.refresh() }
         .onDisappear {
+            if store.inputOwner == id { WidgetRequest.shared.route = nil }
             store.update(id, phase: phase, disappearing: true)
             ExternalDisplay.shared.refresh()
         }
@@ -58,8 +73,6 @@ private struct PrimaryController: View {
             }
         }
         .id(ObjectIdentifier(model))
-        .environment(\.locale, model.language.locale)
-        .onChange(of: model.language, initial: true) { _, language in Translations.shared.language = language }
         .preferredColorScheme(model.appearance.scheme)
         .sheet(item: $workspace.panel) { panel in
             if panel == .controls {
@@ -345,6 +358,7 @@ private struct ControllerSettings: View {
             } footer: {
                 if !model.demo { Text(SnapshotSetting.explanation).fixedSize(horizontal: false, vertical: true) }
             }
+            if !model.demo, let lock = model.appLock { AppLockSetting(lock: lock) }
             Section {
                 Button(action: toggleDemo) {
                     Label(model.demo ? L("Exit Demo") : L("Open Demo"), systemImage: "play.rectangle")

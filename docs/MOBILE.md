@@ -14,6 +14,14 @@ The universal iOS 26 and iPadOS 26 target shares Swift transport, certificate ha
 
 When you return from the background, use **Reconnect** to request a new session with the same computer. Fommi restores the previous view only after verifying the saved identity and receiving a new grant. Switch computers from the session toolbar or full-screen menu. Confirming ends the old session even if the new computer cannot connect.
 
+## Home Screen widgets and App Lock
+
+Sign both **FommiMobile** and **FommiWidgets** with the same development team. Open Fommi once, then add a small, medium or large Fommi widget for up to one, three or six computers. Choose **Edit Widget** to show recent connections first, show the last connected computer or pick a custom list for that widget. Tapping a computer opens Fommi and requests the usual connection. Removing a saved computer invalidates its shortcut.
+
+Turn on **Settings → Privacy → App Lock** to require Face ID, Touch ID or the device passcode on launch and after backgrounding. Changing this setting also requires authentication. It starts off. A widget tap waits for unlock. Cancelling authentication discards the request.
+
+A separate device-only Keychain group shares the computer IDs, types and filtered display names with the widget. App Lock replaces names with short identifiers. The system may briefly retain a previously rendered widget until it refreshes. Widgets never receive session images or pairing credentials.
+
 ## Add a computer
 
 Paste or type a host name or IP address. Adjust the suggested name and open **More options** for a local nickname, computer type or additional addresses. Saving the address leaves the computer unpaired.

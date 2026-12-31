@@ -145,7 +145,8 @@ extension Workspace {
     func joinWithCode(_ digits: String, address: String, nearby: NWEndpoint? = nil, trust: Bool = false,
                       port: UInt16 = Packet.port) async throws {
         guard PairDigits.valid(digits) else { throw Problem.invalidCode }
-        guard !demo, !pairingByCode, session.target == nil, panel == .computer(nil) else { throw Problem.busy }
+        guard !accessLocked, !demo, !pairingByCode, session.target == nil,
+              panel == .computer(nil) else { throw Problem.busy }
         guard !storageError else { throw Problem.secureStore }
         guard library.roles.controller else { throw Problem.chooseController }
         pairingByCode = true
@@ -163,6 +164,7 @@ extension Workspace {
         if let nearby {
             guard let label = nearby.codeName else { throw Problem.invalidCode }
             (channel, host) = try await PairDigits.dialNearby(device) { parameters in
+                guard !accessLocked else { throw Problem.cancelled }
                 let candidate = Link(NWConnection(to: nearby, using: parameters))
                 return try await (candidate, candidate.startForCode())
             }
@@ -172,13 +174,16 @@ extension Workspace {
             name = Computer.suggestedName(for: address)
             func direct() async throws -> (Link, Fingerprint) {
                 try Task.checkCancellation()
+                guard !accessLocked else { throw Problem.cancelled }
                 let link = try Link(address: address, port: port, device: device)
                 return try await (link, link.startForCode())
             }
             if port == Packet.port, let route = try await tailnet.savedRoutes(for: [address])[address] {
                 (channel, host) = try await PairDigits.dial({
+                    guard !accessLocked else { throw Problem.cancelled }
                     let relay = try await tailnet.relay(for: route)
                     try Task.checkCancellation()
+                    guard !accessLocked else { throw Problem.cancelled }
                     let link = try relay.open(device)
                     let peer = try await link.startForCode()
                     relayAddress = route.address
@@ -243,7 +248,7 @@ extension Workspace {
         guard panel == .computer(nil), library.roles.controller, channel.closed == nil else { throw Problem.cancelled }
         try await saveVerified(peers.host, id: id, name: name, kind: .desktop,
                                addresses: [target], connected: target)
-        guard !Task.isCancelled, channel.closed == nil, library.roles.controller, !storageError,
+        guard !accessLocked, !Task.isCancelled, channel.closed == nil, library.roles.controller, !storageError,
               let computer = library.computer(id),
               let token = session.begin(id, preferences: computer.picture ?? library.defaults) else { throw Problem.cancelled }
         endpoint = relayAddress ?? channel.selectedAddress ?? target

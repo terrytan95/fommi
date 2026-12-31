@@ -2,3 +2,4 @@
 "NSMicrophoneUsageDescription" = "Dictate a draft on this device. Fommi sends text only when you choose Send.";
 "NSSpeechRecognitionUsageDescription" = "Turn your speech into editable text using on-device recognition.";
 "NSCameraUsageDescription" = "Scan the pairing code shown on the computer you choose.";
+"NSFaceIDUsageDescription" = "Use Face ID to unlock Fommi and confirm changes to App Lock.";

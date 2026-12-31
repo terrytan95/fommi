@@ -103,7 +103,7 @@ extension Workspace {
                           open: (String, DeviceIdentity) throws -> Link = {
                               try Link(address: $0, port: PairingCode.port, device: $1)
                           }) async throws {
-        guard !demo, !storageError, session.target == nil, !pairingByCode else { throw Problem.busy }
+        guard !accessLocked, !demo, !storageError, session.target == nil, !pairingByCode else { throw Problem.busy }
         guard exchange.supported else { throw Problem.accountUnavailable }
         let end = ContinuousClock.now + .seconds(PairingCode.lifetime)
         while ContinuousClock.now < end {

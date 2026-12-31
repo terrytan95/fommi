@@ -64,7 +64,7 @@ extension Workspace {
     func pair(_ text: String, open: (String, DeviceIdentity) throws -> Link = {
         try Link(address: $0, port: PairingCode.port, device: $1)
     }) async throws {
-        guard !demo, !pairingByCode, session.target == nil else { throw Problem.busy }
+        guard !accessLocked, !demo, !pairingByCode, session.target == nil else { throw Problem.busy }
         guard !storageError else { throw Problem.secureStore }
         let code = try PairingCode.read(text)
         pairingByCode = true
@@ -77,6 +77,7 @@ extension Workspace {
         let budget = DialBudget()
         for (index, address) in code.addresses.enumerated() {
             try Task.checkCancellation()
+            guard !accessLocked else { throw Problem.cancelled }
             try code.validate(at: .now)
             if let existing = library.computer(id), existing.addresses.count == 8,
                !existing.addresses.contains(address) { failure = .fullAddressList; continue }
@@ -89,6 +90,7 @@ extension Workspace {
                     let verified = try await channel.start(timeout: budget.timeout(remaining: code.addresses.count - index))
                     guard verified.bytes == code.fingerprint else { throw Problem.changedPeer }
                     try Task.checkCancellation()
+                    guard !accessLocked else { throw Problem.cancelled }
                     try code.validate(at: .now)
                     sent = true
                     channel.send(Packet(type: .pair, ticket: code.ticket))
@@ -115,7 +117,7 @@ extension Workspace {
     func saveVerified(_ peer: Fingerprint, id: UUID, name: String, kind: DeviceKind,
                       addresses: [String], connected: String? = nil) async throws {
         try Task.checkCancellation()
-        guard !demo, !storageError, session.target == nil else { throw Problem.busy }
+        guard !accessLocked, !demo, !storageError, session.target == nil else { throw Problem.busy }
         var record = library.computer(id) ?? Computer(id: id, name: name, addresses: addresses, kind: kind)
         if let connected {
             record.addresses = [connected] + record.addresses.filter { $0 != connected }

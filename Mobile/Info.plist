@@ -5,10 +5,14 @@
     <key>NSBonjourServices</key><array><string>_fommi-code._tcp</string></array>
     <key>CADisableMinimumFrameDurationOnPhone</key>
     <true/>
+    <key>NSFaceIDUsageDescription</key>
+    <string>Use Face ID to unlock Fommi and confirm changes to App Lock.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Dictate a draft on this device. Fommi sends text only when you choose Send.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Turn your speech into editable text using on-device recognition.</string>
+    <key>FommiWidgetGroup</key>
+    <string>$(AppIdentifierPrefix)dev.terrytan.Fommi.widget-list</string>
     <key>FommiPairingGroup</key>
     <string>$(AppIdentifierPrefix)dev.terrytan.Fommi.pairing</string>
     <key>UIApplicationSceneManifest</key>
