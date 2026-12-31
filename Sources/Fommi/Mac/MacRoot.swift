@@ -188,14 +188,7 @@ struct Sidebar: View {
             ForEach(model.sections, id: \.self) { section in
                 let selected = model.section == section
                 Button { model.navigate(section) } label: {
-                    HStack(spacing: 13) {
-                        section.icon(size: 23).frame(width: 23).font(.system(size: 18))
-                        Text(section.title).font(.system(size: 16, weight: selected ? .semibold : .regular))
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(maxWidth: .infinity, minHeight: 43, alignment: .leading)
-                    .contentShape(.rect)
-                    .background(theme.soft.opacity(selected ? 0.31 : 0), in: .rect(cornerRadius: 13))
+                    LibrarySectionLabel(section: section, selected: selected)
                 }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
             }
             Spacer()

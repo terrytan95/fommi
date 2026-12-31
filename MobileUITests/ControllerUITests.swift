@@ -4,6 +4,64 @@ import UIKit
 final class ControllerUITests: XCTestCase {
     #if targetEnvironment(simulator)
     @MainActor
+    func testLibraryWelcome() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        let device = XCUIDevice.shared
+        let original = device.orientation
+        defer { app.terminate(); device.orientation = original }
+        device.orientation = .portrait
+        func capture(_ title: String) {
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = title
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        for (language, appearance) in [("en", "dark"), ("zh-Hans", "light")] {
+            app.launchArguments = ["-Fommi.language", language, "-Fommi.appearance", appearance]
+            app.launch()
+            if app.buttons["welcome.continue"].waitForExistence(timeout: 2) {
+                app.buttons["welcome.continue"].tap()
+            }
+            let scan = app.buttons["empty.scan"].firstMatch
+            XCTAssertTrue(scan.waitForExistence(timeout: 6))
+            let all = app.buttons["sidebar.all"].firstMatch
+            if all.exists {
+                let recent = app.buttons["sidebar.recent"].firstMatch
+                recent.tap()
+                XCTAssertTrue(recent.isSelected && !all.isSelected)
+                all.tap()
+                XCTAssertTrue(all.isSelected)
+                XCTAssertFalse(recent.isSelected)
+            } else {
+                app.tabBars.buttons.element(boundBy: 1).tap()
+            }
+            for id in ["empty.scan", "empty.pair", "empty.add", "empty.demo"] {
+                let item = app.buttons[id].firstMatch
+                XCTAssertTrue(item.isHittable, id)
+                XCTAssertGreaterThanOrEqual(item.frame.height, 44)
+            }
+            capture("Library-" + appearance)
+            if all.exists {
+                device.orientation = .landscapeLeft
+                XCTAssertTrue(app.frame.width > app.frame.height)
+                XCTAssertTrue(all.isSelected && scan.isHittable)
+                XCTAssertTrue(app.frame.contains(scan.frame))
+                capture("Library-wide-" + appearance)
+                device.orientation = .portrait
+            }
+            app.buttons["empty.pair"].firstMatch.tap()
+            XCTAssertTrue(app.buttons["pairing.account"].waitForExistence(timeout: 4))
+            XCTAssertTrue(app.buttons["pairing.usb"].exists)
+            app.buttons["pairing.done"].tap()
+            app.buttons["empty.add"].firstMatch.tap()
+            XCTAssertTrue(app.textFields["computer.addresses"].waitForExistence(timeout: 4))
+            app.buttons["computer.cancel"].tap()
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testPinchTargetsInChinese() {
         continueAfterFailure = false
         let app = XCUIApplication()

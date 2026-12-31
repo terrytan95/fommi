@@ -97,9 +97,13 @@ struct CodeEntry: View {
     @FocusState private var editingAddress: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.verticalSizeClass) private var heightClass
+    @Environment(\.horizontalSizeClass) private var widthClass
     private var accent: Color { theme.accent(scheme) }
     private var compact: Bool { focused || editingAddress || heightClass == .compact }
+    private var typingCode: Bool { focused && widthClass == .compact }
     @Environment(\.scenePhase) private var phase
+    #else
+    private let typingCode = false
     #endif
 
     private var destination: String? {
@@ -118,7 +122,7 @@ struct CodeEntry: View {
     }
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: typingCode ? 7 : 14) {
             #if os(macOS)
             HStack(spacing: 22) {
                 PairTickets().frame(width: 194)
@@ -152,11 +156,13 @@ struct CodeEntry: View {
                         .shadow(color: theme.soft.opacity(0.2), radius: 15, y: 8)
                         .padding(.bottom, 4)
                 }
-                Text(L("Pair a computer"))
-                    .font(.system(compact ? .title2 : .largeTitle, design: .rounded, weight: .bold))
-                    .accessibilityAddTraits(.isHeader)
+                if !typingCode {
+                    Text(L("Pair a computer"))
+                        .font(.system(compact ? .title2 : .largeTitle, design: .rounded, weight: .bold))
+                        .accessibilityAddTraits(.isHeader)
+                }
                 Text(explanation)
-                    .font(.body).foregroundStyle(.primary.opacity(0.66))
+                    .font(typingCode ? .subheadline : .body).foregroundStyle(.primary.opacity(0.76))
                     .multilineTextAlignment(.center).frame(maxWidth: 348)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -198,7 +204,7 @@ struct CodeEntry: View {
     }
 
     private var fields: some View {
-        VStack(alignment: .leading, spacing: 13) {
+        VStack(alignment: .leading, spacing: typingCode ? 8 : 13) {
             #if os(macOS)
             Text(L("Add computer")).font(.system(.title, design: .rounded, weight: .bold))
                 .accessibilityAddTraits(.isHeader)
@@ -229,7 +235,7 @@ struct CodeEntry: View {
                 }
                 .frame(minHeight: 44)
                 target
-                    .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 56)
+                    .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: typingCode ? 48 : 56)
                     .background(Color.codeSurface(scheme), in: .rect(cornerRadius: 16))
                     .overlay {
                         RoundedRectangle(cornerRadius: 16)
