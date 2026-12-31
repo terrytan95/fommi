@@ -859,7 +859,16 @@ final class ControllerUITests: XCTestCase {
             _ = button(expected)
             capture(name)
         }
-        button("settings.demo").tap()
+        func toggleDemoFromSettings() {
+            let demo = app.buttons["settings.demo"].firstMatch
+            for _ in 0..<3 {
+                if demo.exists && demo.isHittable { break }
+                app.swipeUp()
+            }
+            XCTAssertTrue(demo.waitForExistence(timeout: 5) && demo.isHittable)
+            demo.tap()
+        }
+        toggleDemoFromSettings()
         _ = button("empty.add")
         XCTAssertFalse(app.buttons["featured.connect.mini"].exists)
         button("Settings").tap()
@@ -873,7 +882,7 @@ final class ControllerUITests: XCTestCase {
         XCTAssertFalse(app.buttons["tailnet.local"].exists || app.buttons["tailnet.unlink"].exists)
         capture("10-Tailscale")
         button("Settings").tap()
-        button("settings.demo").tap()
+        toggleDemoFromSettings()
         _ = button("featured.connect.mini")
         XCTAssertFalse(app.buttons["Tailscale"].exists)
         XCTAssertFalse(app.descendants(matching: .any)["tailnet.login"].firstMatch.exists)

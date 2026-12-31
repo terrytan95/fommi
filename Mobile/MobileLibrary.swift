@@ -179,7 +179,7 @@ struct MobileLibrary: View {
                 LibraryWelcome(model: model, toggleDemo: toggleDemo) { scanning = true }
             } else {
                 Text(section == .favorites ? L("Star a computer to pin it here.") : L("No successful connections yet."))
-                Button(L("All computers")) { model.navigate(.all) }.buttonStyle(.glass).controlSize(.large)
+                Button(L("All devices")) { model.navigate(.all) }.buttonStyle(.glass).controlSize(.large)
             }
         }
         .multilineTextAlignment(.center).padding(.vertical, model.library.computers.isEmpty ? 4 : 30).frame(maxWidth: .infinity)

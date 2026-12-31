@@ -10,7 +10,7 @@
 "Add favorite" = "加入喜好項目";
 "Add your first computer" = "加入第一台電腦";
 "Addresses" = "位址";
-"All computers" = "全部電腦";
+"All devices" = "全部裝置";
 "Allow control" = "允許操控";
 "Allow new connections" = "允許新連線";
 "Allow remote input" = "允許遠端輸入";
@@ -25,6 +25,7 @@
 "Check again" = "重新檢查";
 "Check each host name or IP. Omit URLs, ports and credentials." = "請檢查主機名稱或 IP 位址。請勿填寫網址、連接埠或憑證。";
 "Check screen permission before accepting requests. Input is optional." = "接收請求前請檢查螢幕權限。輸入權限可選。";
+"Review permissions" = "檢查權限";
 "Check this Mac" = "檢查這台 Mac";
 "Checking…" = "正在檢查…";
 "Choose a different device. Fommi cannot connect to its own identity." = "請選擇另一台裝置，無法連線到裝置本身。";
@@ -321,7 +322,7 @@
 "Pair with your Mac, scan a QR code or enter an address. A six-digit code authorizes one control session." = "與 Mac 配對、掃描 QR 碼或輸入位址，也可以使用六位配對碼直接控制一次。";
 "Plug in one iPhone or iPad. Check the Mac’s fingerprint and confirm on the mobile device." = "用傳輸線連接一台 iPhone 或 iPad。核對 Mac 指紋後，於手機或平板上確認。";
 "QR code" = "QR 碼";
-"Request accepted. Check All computers on the mobile device." = "已接受要求。請在手機或平板的「全部電腦」中查看。";
+"Request accepted. Check All devices on the mobile device." = "已接受要求。請在手機或平板的「全部裝置」中查看。";
 "This build needs shared Keychain signing. Use a USB cable or QR code instead." = "目前版本缺少共享鑰匙圈簽章。請改用 USB 連接線或 QR 碼。";
 "This device can control a computer. It can’t share its own screen." = "此裝置可以控制電腦，無法分享自己的螢幕。";
 "USB pairing needs a physical iPhone or iPad connected to the Mac." = "USB 配對需要將 iPhone 或 iPad 實機連接到 Mac。";

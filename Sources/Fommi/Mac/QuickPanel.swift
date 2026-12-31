@@ -79,7 +79,7 @@ struct QuickPanel: View {
                 Text(model.setup != nil ? L("Finish setup or choose Set up later.") :
                         L("Favorites and recent connections will appear here."))
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Button(model.setup != nil ? L("Continue setup") : L("All computers")) {
+                Button(model.setup != nil ? L("Continue setup") : L("All devices")) {
                     if model.setup == nil { model.navigate(.all) }
                     app.showWindow()
                 }.buttonStyle(PrimaryButton(wide: true))

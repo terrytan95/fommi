@@ -113,7 +113,7 @@ struct PairingInviteView: View {
         #if os(macOS)
         if invite.redeemed {
             Label(choice == .qr ? L("Code used. Check the mobile device.") :
-                    L("Request accepted. Check All computers on the mobile device."), systemImage: "checkmark.circle")
+                    L("Request accepted. Check All devices on the mobile device."), systemImage: "checkmark.circle")
         } else if choice == .qr {
             if let code = invite.code {
                 if let image = try? PairingInvite.image(code) {

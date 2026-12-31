@@ -112,11 +112,16 @@ final class Session {
     private(set) var held = Set<Int>()
     private(set) var focused = false
     var transform = PictureTransform()
+    private(set) var receivedSize: CGSize?
     private(set) var receivedVideo: Packet.Video?
     private(set) var frameAspect: CGFloat = 16.0 / 9
     @ObservationIgnored var viewportPixels: CGSize?
     var pointer = RemotePointer()
     var remoteCursor: CursorPosition?
+    #if os(macOS)
+    // The Mac controller already has a native pointer. Viewers still need the host pointer.
+    var canvasCursor: CursorPosition? { canControl ? nil : remoteCursor }
+    #endif
     private(set) var recentFPS: [Double] = []
     var measurements: StreamReport? {
         didSet {
@@ -139,6 +144,7 @@ final class Session {
 
     private func clearInteraction() {
         transform = PictureTransform()
+        receivedSize = nil
         receivedVideo = nil
         remoteCursor = nil
         measurements = nil
@@ -198,7 +204,9 @@ final class Session {
         let first = !established
         if first { established = true }
         if phase != .connected { phase = .connected }
-        let aspect = CGFloat(image.width) / CGFloat(image.height)
+        let size = CGSize(width: image.width, height: image.height)
+        if receivedSize != size { receivedSize = size }
+        let aspect = size.width / size.height
         if abs(aspect - frameAspect) > 0.001 { frameAspect = aspect }
         if !media.demo && receivedVideo != video { receivedVideo = video }
         media.receive(image, at: now)
@@ -243,8 +251,14 @@ final class Session {
         return picture.request(picture.requested) != nil
     }
 
-    func measure(_ fps: Double, token: StreamKey) {
-        if key == token, phase == .connected { picture.measure(fps: fps) }
+    @ObservationIgnored private var lastFPSUpdate: ContinuousClock.Instant?
+
+    func measure(_ fps: Double, token: StreamKey, at now: ContinuousClock.Instant = .now) {
+        guard key == token, phase == .connected else { return }
+        // Limit the readout only. Adaptive streaming still consumes every sample.
+        if picture.measuredFPS != nil, let lastFPSUpdate, now - lastFPSUpdate < .seconds(10) { return }
+        picture.measure(fps: fps)
+        lastFPSUpdate = now
     }
 
     func updateAutomatic(_ value: Picture, for token: StreamKey) {

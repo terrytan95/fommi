@@ -151,7 +151,21 @@ final class Workspace {
             #endif
         }
     }
-    var setup: SetupStep?
+    #if os(macOS)
+    private static let setupProgressKey = "Fommi.setup.reviewPermissions"
+    #endif
+    var setup: SetupStep? {
+        didSet {
+            #if os(macOS)
+            guard !demo, !storageError else { return }
+            switch setup {
+            case .permission, .check, .ready: storage?.set(true, forKey: Self.setupProgressKey)
+            case .welcome: break  // The initial welcome view precedes the launch preflight.
+            case .roles, nil: storage?.removeObject(forKey: Self.setupProgressKey)
+            }
+            #endif
+        }
+    }
     var showCanvas = false
     var pictureOpen = false
     var drawerOpen = false
@@ -260,6 +274,20 @@ final class Workspace {
     var steps: [SetupStep] {
         [.welcome, .roles] + library.roles.permissions.map(SetupStep.permission) + [.check, .ready]
     }
+
+    #if os(macOS)
+    // Remember the stage only. Re-evaluate every grant after any system or manual relaunch.
+    func resumeSetup(recheckingInput: Bool = false, using check: (Capability) -> Access = MacPermissions.preflight) {
+        guard !demo, !storageError else { return }
+        if !library.finishedSetup, setup != nil, storage?.bool(forKey: Self.setupProgressKey) == true {
+            recheck(using: check)
+            setup = library.roles.permissions.first { host.permissions[$0] != .available }
+                .map(SetupStep.permission) ?? .check
+        }
+        // A restart from Input should not send the user back to a skipped screen step.
+        if recheckingInput && setup != .check { restoreInputReview() }
+    }
+    #endif
 
     func endSetup() {
         library.finishedSetup = true
