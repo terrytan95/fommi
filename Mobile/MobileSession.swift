@@ -55,6 +55,25 @@ struct MobileSession: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var phase
     @State private var hardwareKeyboard = GCKeyboard.coalesced != nil
+    @State private var pendingCopy: Int?
+    private var readyCopy: Int? {
+        clipboardSession == nil || model.session.clipboardState == .sending ? nil : pendingCopy
+    }
+    private var clipboardSession: StreamKey? {
+        phase == .active ? model.automaticClipboardSession : nil
+    }
+
+    private func shareCopy(starting: Bool) {
+        guard let key = clipboardSession, UIApplication.shared.applicationState == .active else { return }
+        let board = UIPasteboard.general
+        let count = board.changeCount
+        guard model.session.media.currentDisplay(at: .now) != nil, model.session.clipboardState != .sending,
+              model.newCopy(count, starting: starting), board.numberOfItems == 1, board.hasStrings,
+              !board.contains(pasteboardTypes: ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType"]),
+              let text = board.string, clipboardSession == key, board.changeCount == count,
+              UIApplication.shared.applicationState == .active else { return }
+        model.viewer?.sendClipboard(text)
+    }
     private var deviceChanges: some Publisher<Notification, Never> {
         let events: [Notification.Name] = [.GCKeyboardDidConnect, .GCKeyboardDidDisconnect,
                                          .GCMouseDidConnect, .GCMouseDidDisconnect]
@@ -71,6 +90,24 @@ struct MobileSession: View {
             }
         }
         .statusBarHidden(fullScreen)
+        .onChange(of: clipboardSession, initial: true) { _, key in
+            pendingCopy = nil
+            if key != nil { shareCopy(starting: true) }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { note in
+            guard clipboardSession != nil, let board = note.object as? UIPasteboard,
+                  board === UIPasteboard.general else { return }
+            pendingCopy = board.changeCount
+        }
+        .task(id: readyCopy) {
+            guard let count = readyCopy, let key = clipboardSession else { return }
+            if let deadline = model.session.nextClipboardWrite {
+                try? await Task.sleep(until: deadline, clock: .continuous)
+            }
+            guard !Task.isCancelled, clipboardSession == key, readyCopy == count else { return }
+            pendingCopy = nil
+            shareCopy(starting: false)
+        }
         .persistentSystemOverlays(fullScreen ? .hidden : .automatic)
         .onChange(of: external) { _, _ in setFullScreen(false) }
         .onChange(of: model.session.key) { _, _ in setFullScreen(false) }

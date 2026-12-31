@@ -7,7 +7,7 @@ struct Packet: Codable, Sendable {
         case lane, burst, cursor, probe, hello, offer, grant, pull, frame, input, unsupported, end, denied, captureFailed, busy
         case pair, paired, cableOffer, availability, availabilityReply
         case codeStart, codeReply, codeProof
-        case requestReveal
+        case requestReveal, clipboard, clipboardResult
         case relayOpen, relayDeliver, relayReady
     }
     static let port: UInt16 = 49271
@@ -20,6 +20,11 @@ struct Packet: Codable, Sendable {
     var input: RemoteInput?
     var size: Int?
     var profile: String?
+    var supports480p: Bool?
+    var acceptsClipboard: Bool?
+    var clipboardText: Data?
+    enum ClipboardResult: String, Codable { case copied, disabled, retry }
+    var clipboardResult: ClipboardResult?
     var ticket: Data?
     var trust: Bool?
     var acceptsDeviceName: Bool?
@@ -68,8 +73,9 @@ struct Packet: Codable, Sendable {
 
     // Compact profile keeps the offer within 8 KiB and readable by older controllers.
     static func offer(_ capabilities: PictureCapabilities) -> Packet {
-        if capabilities == .jpeg {
-            return Packet(type: .offer, choices: PictureCapabilities.basicModes, profile: "jpeg-2")
+        if capabilities == .jpeg || capabilities == .jpegV2 {
+            return Packet(type: .offer, choices: PictureCapabilities.basicModes, profile: "jpeg-2",
+                          supports480p: capabilities == .jpeg ? true : nil)
         }
         return Packet(type: .offer, choices: Array(capabilities.pairs))
     }
@@ -78,13 +84,18 @@ struct Packet: Codable, Sendable {
         guard type == .offer, let choices, !choices.isEmpty else { return nil }
         let pairs = Set(choices)
         guard pairs.count == choices.count, pairs.isSubset(of: PictureCapabilities.jpeg.pairs) else { return nil }
-        if profile == "jpeg-2" { return pairs == PictureCapabilities.legacy.pairs ? .jpeg : nil }
+        if profile == "jpeg-2" {
+            guard pairs == PictureCapabilities.legacy.pairs else { return nil }
+            return supports480p == true ? .jpeg : .jpegV2
+        }
         return PictureCapabilities(pairs: pairs)
     }
 
     func encode(body: Data? = nil) throws -> Data {
         guard size == body?.count, validSize else { throw Problem.incompatible }
-        let json = try JSONEncoder().encode(self)
+        let encoder = JSONEncoder()
+        if type == .clipboard { encoder.outputFormatting = .withoutEscapingSlashes }
+        let json = try encoder.encode(self)
         guard json.count <= Self.maxHeader else { throw Problem.incompatible }
         var count = UInt32(json.count).bigEndian
         var data = withUnsafeBytes(of: &count) { Data($0) }
@@ -94,6 +105,12 @@ struct Packet: Codable, Sendable {
     }
 
     private var validSize: Bool {
+        if let supports480p, !supports480p || type != .offer || profile != "jpeg-2" { return false }
+        if let acceptsClipboard, !acceptsClipboard || type != .offer { return false }
+        if (type == .clipboard) != (clipboardText != nil) || (type == .clipboardResult) != (clipboardResult != nil) {
+            return false
+        }
+        if let clipboardText, Self.plainText(clipboardText) == nil { return false }
         if (requestName == nil) != (requestCommitment == nil) { return false }
         if let requestName, type != .hello || !PairDigits.validName(requestName) || requestCommitment?.count != 32 { return false }
         if let requestChallenge, requestChallenge.count != 32 || type != .offer || trust != nil { return false }
@@ -144,6 +161,11 @@ struct Packet: Codable, Sendable {
                 && desktopOptions == nil && editingText == nil
         }
         return type == .frame ? (1...Self.maxImage).contains(size ?? 0) : size == nil
+    }
+
+    static func plainText(_ bytes: Data) -> String? {
+        guard (1...4096).contains(bytes.count), !bytes.contains(0) else { return nil }
+        return String(data: bytes, encoding: .utf8)
     }
 
     static func parse(_ data: Data) throws -> Self {

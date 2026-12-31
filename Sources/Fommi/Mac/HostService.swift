@@ -13,6 +13,7 @@ protocol HostDesktop: AnyObject {
     func updateControls(_ options: DesktopOptions) -> Bool?
     func capture(_ settings: Picture, video: Packet.Video?) async throws -> EncodedFrame
     func inject(_ event: RemoteInput)
+    func writeClipboard(_ text: String) -> Bool
     func release()
     func finish()
 }
@@ -392,6 +393,8 @@ final class HostService {
                     model.refreshTrust() && model.trustedDevices.contains(TrustedDevice(host: local, controller: peer))
                 let immediate = returning || (byCode && !trust)
                 var offer = Packet.offer(desktop.choices)
+                if model.clipboardEnabled { offer.acceptsClipboard = true }
+                var lastClipboard: ContinuousClock.Instant?
                 var check: RequestCheck?
                 if !immediate, !byCode, let deviceName {
                     check = try RequestCheck(channel.connection, name: deviceName)
@@ -455,6 +458,19 @@ final class HostService {
                             model.host.guests[i].awaitingFrame = false
                         }
                         scheduleFrame(packet, channel: channel)
+                    case .clipboard:
+                        guard offer.acceptsClipboard == true, guest.canControl, sentFrame, validScope(),
+                              withinBudget(), let bytes = packet.clipboardText, let text = Packet.plainText(bytes)
+                        else { throw Problem.refused }
+                        let now = ContinuousClock.now
+                        let ready = lastClipboard.map { now - $0 >= .milliseconds(250) } ?? true
+                        let result: Packet.ClipboardResult
+                        if !model.clipboardEnabled { result = .disabled }
+                        else if ready {
+                            lastClipboard = now
+                            result = desktop.writeClipboard(text) ? .copied : .retry
+                        } else { result = .retry }
+                        channel.send(Packet(type: .clipboardResult, clipboardResult: result))
                     case .input:
                         guard guest.canControl, sentFrame, let input = packet.input, input.valid,
                               validScope(), withinBudget() else { throw Problem.refused }

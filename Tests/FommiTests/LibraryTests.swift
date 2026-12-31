@@ -110,6 +110,16 @@ import Testing
     }
 }
 
+@Test func pictureShortcutsInclude480pWithoutChangingLegacyOffers() throws {
+    let sd = try #require(Picture.Resolution(rawValue: "854x480"))
+    #expect(sd.box == CGSize(width: 854, height: 480))
+    let target = Picture(resolution: sd, rate: .sixty)
+    #expect(Packet.offer(.jpeg).pictureOffer?.supports(target) == true)
+    let old = Packet(type: .offer, choices: PictureCapabilities.basicModes, profile: "jpeg-2")
+    #expect(old.pictureOffer?.supports(target) == false)
+    #expect(old.pictureOffer?.supports(Picture(resolution: .fullHD, rate: .sixty)) == true)
+}
+
 @Test func extendedPictureOptionsStayIndependentAndCompatible() throws {
     let sizes = Picture.Resolution.allCases.filter { $0 != .auto }
     let rates = Picture.Rate.allCases.filter { $0 != .auto }

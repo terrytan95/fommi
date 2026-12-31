@@ -1,5 +1,26 @@
 import SwiftUI
 
+// Only the header toggles the section. Its expanded controls remain independent.
+struct FullRowDisclosure: DisclosureGroupStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { configuration.isExpanded.toggle() } label: {
+                HStack(spacing: 9) {
+                    configuration.label
+                    Spacer(minLength: 6)
+                    Image(systemName: configuration.isExpanded ? "chevron.down" : "chevron.right")
+                        .font(.caption.bold()).foregroundStyle(.secondary).accessibilityHidden(true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .settingsRow().contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(configuration.isExpanded ? L("Expanded") : L("Collapsed"))
+            if configuration.isExpanded { configuration.content }
+        }
+    }
+}
+
 struct SettingsCard<Content: View>: View {
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorScheme) private var scheme

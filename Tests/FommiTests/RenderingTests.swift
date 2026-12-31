@@ -126,6 +126,13 @@ import Testing
     #expect(FommiApp.popoverBehavior([], preview: false) == .canJoinAllSpaces)
 }
 
+@MainActor @Test func trustedDevicesHasAFullHeightHeader() {
+    let model = Workspace(demoAt: .now)
+    let row = NSHostingView(rootView: TrustedDevices(model: model).frame(width: 510)
+        .modifier(FommiColors(model: model)))
+    #expect(row.fittingSize == CGSize(width: 510, height: 48))
+}
+
 @MainActor @Test func settingsRowsShareOneHeight() {
     let model = Workspace(demoAt: .now)
     let rows = [

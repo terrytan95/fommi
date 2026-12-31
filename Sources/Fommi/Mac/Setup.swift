@@ -319,6 +319,17 @@ struct MacSettings: View {
                 }
                 sharing
                 if !model.demo && model.library.roles.host {
+                    VStack(alignment: .leading, spacing: 8) {
+                        group(L("Clipboard")) {
+                            Toggle(isOn: $model.clipboardEnabled) {
+                                SettingLabel(title: L("Receive clipboard text"), icon: "doc.on.clipboard")
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }.toggleStyle(.switch).settingsRow().accessibilityIdentifier("settings.clipboard")
+                        }
+                        Text(L("Controllers can replace this Mac’s clipboard with plain text during a control session. Reconnect after enabling. Turning this off stops new writes immediately."))
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 4)
+                    }
                     group(L("Fommi Relay")) { BridgeSettings(model: model) }
                 }
                 if model.library.roles.host { permissions }
@@ -359,7 +370,7 @@ struct MacSettings: View {
                 SharingControls(model: model).padding(.bottom, 10)
                 if !model.demo {
                     Divider()
-                    TrustedDevices(model: model).padding(.vertical, 8).settingsRow()
+                    TrustedDevices(model: model)
                     if model.host.accepting {
                         Divider()
                         VStack(alignment: .leading, spacing: 5) {

@@ -262,7 +262,11 @@ final class ControllerUITests: XCTestCase {
         XCTAssertNotNil(initialSize)
         capture("23-Defaults")
         select("picture.resolution")
-        select("1280 × 720")
+        for preset in ["480p · 854 × 480", "720p · 1280 × 720", "1080p · 1920 × 1080", "4K · 3840 × 2160"] {
+            XCTAssertTrue(app.buttons[preset].firstMatch.waitForExistence(timeout: 3), preset)
+        }
+        select("480p · 854 × 480")
+        XCTAssertEqual(app.buttons["picture.resolution"].value as? String, "480p · 854 × 480")
         select("picture.rate")
         select(tablet ? "30 帧/秒" : "30 fps")
         capture("24-Selected")
@@ -271,6 +275,7 @@ final class ControllerUITests: XCTestCase {
         XCTAssertTrue(app.buttons["controls.direct"].waitForExistence(timeout: 5))
         capture("25-Controls")
         select("controls.done")
+        XCTAssertTrue(app.switches["settings.clipboard"].firstMatch.waitForExistence(timeout: 4))
         select("settings.picture")
         XCTAssertTrue(app.staticTexts["picture.rate.label"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["picture.rate"].value as? String, initialRate)
@@ -648,7 +653,9 @@ final class ControllerUITests: XCTestCase {
             image.name = "Tailscale-" + appearance
             image.lifetime = .keepAlways
             add(image)
-            app.buttons["Advanced directory access"].firstMatch.tap()
+            let advanced = app.buttons["Advanced directory access"].firstMatch
+            XCTAssertGreaterThan(advanced.frame.width, app.windows.firstMatch.frame.width * 0.5)
+            advanced.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)).tap()
             XCTAssertTrue(secret.waitForExistence(timeout: 5))
             XCTAssertFalse(app.buttons["tailnet.bind"].firstMatch.isEnabled)
             app.buttons["Settings"].firstMatch.tap()

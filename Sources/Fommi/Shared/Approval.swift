@@ -176,6 +176,29 @@ struct RemoteKeyboard: View {
                     Button("Ctrl C") { sendKey(6, modifier: 224) }
                     Button("Ctrl V") { sendKey(25, modifier: 224) }
                 }
+                if !model.demo, model.session.acceptsClipboard, let viewer = model.viewer {
+                    Divider()
+                    HStack {
+                        Label(L("Send to Mac clipboard"), systemImage: "doc.on.clipboard")
+                        Spacer()
+                        PasteButton(payloadType: String.self) { items in
+                            guard model.viewer === viewer, model.panel == .keyboard,
+                                  let text = items.first else { return }
+                            viewer.sendClipboard(text)
+                        }
+                        .disabled(model.session.clipboardState == .sending || model.session.clipboardState == .disabled)
+                    }
+                    Group {
+                        switch model.session.clipboardState {
+                        case .idle: Text(L("Plain text only, up to 4 KB. Use ⌘ V to paste on the Mac."))
+                        case .sending: ProgressView()
+                        case .sent: Text(L("Copied to Mac clipboard"))
+                        case .disabled: Text(L("Couldn’t update the Mac clipboard. Check the Mac settings."))
+                        case .retry: Text(L("Clipboard busy. Try copying again."))
+                        case .invalid: Text(L("Use nonempty plain text up to 4 KB."))
+                        }
+                    }.font(.callout).foregroundStyle(.secondary)
+                }
             } else {
                 Label(L("View only"), systemImage: "keyboard").font(.title2.bold())
                 Text(L("Keyboard and pointer input stay on this device. Remote input is unavailable."))

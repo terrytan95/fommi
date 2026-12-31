@@ -15,10 +15,19 @@ final class ControllerStore {
 
     func update(_ id: UUID, phase: ScenePhase, disappearing: Bool = false) {
         if phase == .active, !disappearing, inputOwner == nil { inputOwner = id }
+        if inputOwner == id, phase != .active, let key = model.automaticClipboardSession,
+           model.clipboardMarker?.key == key, model.clipboardMarker?.expires == nil {
+            model.clipboardMarker?.expires = ContinuousClock.now + .seconds(60)
+        }
         // A scanner can cover an active scene. An inactive scene can close before backgrounding.
         guard inputOwner == id, phase == .background || (disappearing && phase != .active) else { return }
         model.session.blur()
-        if !model.demo, model.session.target != nil { model.disconnect() }
+        if !model.demo, model.session.target != nil {
+            let marker = model.clipboardMarker
+            let resume = !disappearing && marker?.expires != nil && model.automaticClipboardSession == marker?.key
+            model.disconnect()
+            if resume { model.clipboardMarker = marker }
+        }
         model.tailnet.suspend()
         if model.panel == .pairingCode || model.pairingByCode { model.panel = nil }
         inputOwner = nil

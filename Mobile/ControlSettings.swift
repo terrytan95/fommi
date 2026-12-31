@@ -27,6 +27,7 @@ struct ControlSettings: View {
                            L("Dictate on Mac"), L("Mac dictation shortcut"), L("Skydive shortcut")) { voice }
             }
             .disabled(model.controlsError)
+            .disclosureGroupStyle(FullRowDisclosure())
             .scrollContentBackground(.hidden).background(Mist())
             .navigationTitle(L("Controls")).navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: L("Search controls"))

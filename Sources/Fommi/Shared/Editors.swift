@@ -287,7 +287,7 @@ struct PictureControls: View {
             SettingsCard {
                 field(L("Resolution"), icon: "display", id: "picture.resolution", text: value.resolution.title) {
                     Picker(L("Resolution"), selection: $value.resolution) {
-                        ForEach(Picture.Resolution.allCases, id: \.self) { item in
+                        ForEach(Picture.Resolution.menuOrder, id: \.self) { item in
                             if item == .auto || item == value.resolution ||
                                 capabilities.supports(Picture(resolution: item)) {
                                 Text(item.title).tag(item)
@@ -542,7 +542,7 @@ struct SessionPicture: View {
                                 Text(address).textSelection(.enabled)
                             }
                         }.font(.callout).monospacedDigit().padding(.vertical, 9)
-                    }.font(.callout.weight(.medium)).padding(.vertical, 10)
+                    }.disclosureGroupStyle(FullRowDisclosure()).font(.callout.weight(.medium))
                     if model.endpoint != nil {
                         Label(L("TLS 1.3 · Route not verified"), systemImage: "lock.shield")
                             .font(.caption).foregroundStyle(.secondary).padding(.bottom, 8)

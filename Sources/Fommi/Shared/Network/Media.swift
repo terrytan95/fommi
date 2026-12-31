@@ -10,6 +10,7 @@ extension Picture.Resolution {
         case .r640x360: CGSize(width: 640, height: 360)
         case .r800x450: CGSize(width: 800, height: 450)
         case .r800x600: CGSize(width: 800, height: 600)
+        case .r854x480: CGSize(width: 854, height: 480)
         case .r960x540: CGSize(width: 960, height: 540)
         case .r1024x576: CGSize(width: 1024, height: 576)
         case .r1024x768: CGSize(width: 1024, height: 768)

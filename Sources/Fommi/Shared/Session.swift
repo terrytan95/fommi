@@ -126,6 +126,10 @@ final class Session {
         }
     }
     var supportsQuality = false
+    var acceptsClipboard = false
+    enum ClipboardState { case idle, sending, sent, disabled, retry, invalid }
+    var clipboardState = ClipboardState.idle
+    @ObservationIgnored var nextClipboardWrite: ContinuousClock.Instant?
     private(set) var editingText = false
 
     func updateTextFocus(_ active: Bool, token: StreamKey) {
@@ -139,6 +143,9 @@ final class Session {
         remoteCursor = nil
         measurements = nil
         supportsQuality = false
+        acceptsClipboard = false
+        clipboardState = .idle
+        nextClipboardWrite = nil
         viewportPixels = nil
         frameAspect = 16.0 / 9
         pointer = RemotePointer()

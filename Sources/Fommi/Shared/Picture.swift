@@ -6,6 +6,7 @@ struct Picture: Codable, Equatable, Hashable {
         case r640x360 = "640x360"
         case r800x450 = "800x450"
         case r800x600 = "800x600"
+        case r854x480 = "854x480"
         case r960x540 = "960x540"
         case r1024x576 = "1024x576"
         case r1024x768 = "1024x768"
@@ -31,6 +32,9 @@ struct Picture: Codable, Equatable, Hashable {
         case r3200x1800 = "3200x1800"
         case r3440x1440 = "3440x1440"
         case r3840x2160 = "3840x2160"
+
+        static let presets: [Self] = [.auto, .r854x480, .hd, .fullHD, .r3840x2160]
+        static let menuOrder = presets + allCases.filter { !presets.contains($0) }
     }
 
     enum Rate: Int, Codable, CaseIterable {
@@ -70,6 +74,7 @@ struct PictureCapabilities: Equatable {
         }
     }()
     static let jpeg = Self(pairs: Set(preferred))
+    static let jpegV2 = Self(pairs: jpeg.pairs.filter { $0.resolution != .r854x480 })
     static let unknown = Self(pairs: [])
     static let demo = jpeg
 
@@ -206,14 +211,15 @@ struct MobilePictureTarget {
 // Keep new settings in optional fields for disk only. Wire values stay exact.
 extension Picture {
     static let libraryFormat = CodingUserInfoKey(rawValue: "Fommi.library.v1")!
-    private enum Field: String, CodingKey { case resolution, rate, limitToFifteen, preferredSize, preferredRate }
+    private enum Field: String, CodingKey { case resolution, rate, limitToFifteen, preferredSize, preferredRate, prefer480p }
 
     func encode(to encoder: Encoder) throws {
         var box = encoder.container(keyedBy: Field.self)
         let library = encoder.userInfo[Self.libraryFormat] as? Bool == true
         if library && ![.auto, .hd, .fullHD, .qhd].contains(resolution) {
             try box.encode(Resolution.auto, forKey: .resolution)
-            try box.encode(resolution, forKey: .preferredSize)
+            if resolution == .r854x480 { try box.encode(true, forKey: .prefer480p) }
+            else { try box.encode(resolution, forKey: .preferredSize) }
         } else { try box.encode(resolution, forKey: .resolution) }
         if library && ![.auto, .thirty, .sixty].contains(rate) {
             try box.encode(Rate.auto, forKey: .rate)
@@ -227,7 +233,10 @@ extension Picture {
         resolution = try box.decode(Resolution.self, forKey: .resolution)
         rate = try box.decode(Rate.self, forKey: .rate)
         guard decoder.userInfo[Self.libraryFormat] as? Bool == true else { return }
-        if resolution == .auto { resolution = try box.decodeIfPresent(Resolution.self, forKey: .preferredSize) ?? .auto }
+        if resolution == .auto {
+            if try box.decodeIfPresent(Bool.self, forKey: .prefer480p) == true { resolution = .r854x480 }
+            else { resolution = try box.decodeIfPresent(Resolution.self, forKey: .preferredSize) ?? .auto }
+        }
         if rate == .auto {
             if try box.decodeIfPresent(Bool.self, forKey: .limitToFifteen) == true { rate = .fifteen }
             else { rate = try box.decodeIfPresent(Rate.self, forKey: .preferredRate) ?? .auto }

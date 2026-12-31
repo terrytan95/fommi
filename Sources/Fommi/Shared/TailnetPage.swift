@@ -263,7 +263,8 @@ struct TailnetPage: View {
             } label: {
                 Label(L("Advanced directory access"), systemImage: "person.2")
             }
-            .padding(18).controlGlass(solid)
+            .disclosureGroupStyle(FullRowDisclosure())
+            .padding(.horizontal, 18).padding(.vertical, 4).controlGlass(solid)
             .onChange(of: advanced) { _, expanded in
                 if !expanded { clientID = ""; secret = "" }
             }
