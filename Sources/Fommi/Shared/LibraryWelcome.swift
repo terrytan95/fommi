@@ -25,6 +25,7 @@ struct LibrarySectionLabel: View {
         .padding(.horizontal, 14).padding(.vertical, 8)
         .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
         .contentShape(.capsule)
+        #if os(iOS)
         .background {
             if selected {
                 if solid {
@@ -35,6 +36,7 @@ struct LibrarySectionLabel: View {
                 }
             }
         }
+        #endif
     }
 }
 

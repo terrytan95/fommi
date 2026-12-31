@@ -13,7 +13,7 @@ struct LibraryPage: View {
             let narrow = proxy.size.width < 730
             let padding: CGFloat = narrow ? 22 : 32
             VStack(spacing: 0) {
-                actions(narrow)
+                actions(narrow, padding: padding)
                 if let problem = model.session.problem {
                     HStack {
                         Image(systemName: "info.circle")
@@ -42,11 +42,6 @@ struct LibraryPage: View {
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: narrow ? 20 : 26) {
-                        if !model.library.computers.isEmpty {
-                            Text(model.section == .recent ? L("Pick up where you left off") : model.section.title)
-                                .font(.system(size: narrow ? 28 : 34, weight: .bold, design: .rounded))
-                                .accessibilityAddTraits(.isHeader)
-                        }
                         if model.section == .recent {
                             let cards = model.filtered(model.library.pinned)
                             if !cards.isEmpty {
@@ -117,17 +112,21 @@ struct LibraryPage: View {
         }
     }
 
-    private func actions(_ narrow: Bool) -> some View {
-        HStack(spacing: 12) {
-            if model.library.computers.isEmpty && !searching {
-                Text(model.section.title).font(.system(.title2, design: .rounded, weight: .bold))
-                    .accessibilityAddTraits(.isHeader)
+    private func actions(_ narrow: Bool, padding: CGFloat) -> some View {
+        let title = model.section == .recent && !model.library.computers.isEmpty
+            ? L("Pick up where you left off") : model.section.title
+        return HStack(spacing: 10) {
+            if !searching {
+                Text(title)
+                    .font(.system(size: narrow ? 25 : 30, weight: .bold, design: .rounded))
+                    .lineLimit(2).minimumScaleFactor(0.82).accessibilityAddTraits(.isHeader)
             }
             Spacer(minLength: 0)
             if !narrow || !searching {
                 Button { model.panel = .picture(nil) } label: {
                     Label(L("Picture settings"), systemImage: "slider.horizontal.3")
                 }
+                .help(L("Picture settings"))
             }
             if searching {
                 TextField(L("Search computers"), text: $model.search)
@@ -139,7 +138,7 @@ struct LibraryPage: View {
                 if searching { focusSearch = true } else { model.search = "" }
             } label: {
                 Image(systemName: searching ? "xmark" : "magnifyingglass").frame(width: 16)
-            }.accessibilityLabel(searching ? L("Close search") : L("Search"))
+            }.buttonBorderShape(.circle).accessibilityLabel(searching ? L("Close search") : L("Search"))
                 .keyboardShortcut("f", modifiers: .command)
             Button { model.panel = .computer(nil) } label: {
                 Label(L("Add"), systemImage: "plus")
@@ -147,7 +146,8 @@ struct LibraryPage: View {
                 .buttonStyle(.glassProminent).tint(theme.strong)
         }
         .buttonStyle(.glass).controlSize(.large)
-        .padding(.horizontal, 22).padding(.vertical, 16)
+        .padding(.horizontal, padding).padding(.top, 24).padding(.bottom, 14)
+        .background(Color.clear.contentShape(.rect).gesture(WindowDragGesture()))
     }
 
     private func rows(_ narrow: Bool) -> some View {
@@ -189,6 +189,7 @@ private struct FavoriteCard: View {
     let model: Workspace
     let computer: Computer
     @Environment(\.accessibilityReduceMotion) var noMotion
+    @FocusState private var focused: Bool
 
     var body: some View {
         let selected = model.selection == computer.id
@@ -210,10 +211,16 @@ private struct FavoriteCard: View {
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, minHeight: 126, alignment: .leading)
-        .background(theme.soft.opacity(selected ? 0.12 : 0.015), in: .rect(cornerRadius: 19))
-        .overlay(RoundedRectangle(cornerRadius: 19).stroke(selected ? theme.soft : .secondary.opacity(0.24)))
+        .glassEffect(.regular.tint(selected ? theme.soft.opacity(0.22) : nil).interactive(),
+                     in: .rect(cornerRadius: 19))
+        .overlay {
+            RoundedRectangle(cornerRadius: 19)
+                .strokeBorder(focused ? theme.strong : selected ? theme.soft : .clear, lineWidth: focused ? 2 : 1)
+                .allowsHitTesting(false)
+        }
         .contentShape(.rect).onTapGesture { model.selection = computer.id }
-        .focusable().onKeyPress(.space) { model.selection = computer.id; return .handled }
+        .focusable().focused($focused).focusEffectDisabled()
+        .onKeyPress(.space) { model.selection = computer.id; return .handled }
         .accessibilityElement(children: .contain).accessibilityLabel(computer.displayName)
         .accessibilityAction(named: L("Select")) { model.selection = computer.id }
         .animation(noMotion ? nil : .easeOut(duration: 0.16), value: selected)

@@ -129,6 +129,20 @@ import Testing
     #expect(size.width >= 26 && size.height >= 26)
 }
 
+@MainActor @Test func quickPanelBoundsLongListsAndSharingRequests() {
+    let model = Workspace(demoAt: .now)
+    for index in 1...2 {
+        let computer = Computer(name: "Computer \(index)", addresses: ["extra-\(index).invalid"], kind: .desktop)
+        model.library.computers.append(computer)
+        model.library.toggleFavorite(computer.id)
+    }
+    model.host.guests = [.init(name: "iPad", canControl: true), .init(name: "Mac", canControl: false)]
+    #expect(model.library.quickList(showing: nil).count == 5)
+    let panel = QuickPanel(model: model, app: FommiApp()).modifier(FommiColors(model: model))
+    let size = NSHostingView(rootView: panel).fittingSize
+    #expect(size.width == 348 && (500...580).contains(size.height))
+}
+
 @MainActor @Test func quickListAndPeekUseActiveWindowGlass() throws {
     let model = Workspace(demoAt: .now)
     let app = FommiApp()
