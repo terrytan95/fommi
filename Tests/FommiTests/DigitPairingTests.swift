@@ -276,13 +276,25 @@ import Testing
     let valid = Packet(type: .codeProof, ticket: proof, deviceName: name)
     let encoded = try valid.encode()
     #expect(try Packet.parse(Data(encoded.dropFirst(4))).deviceName == name)
+    let contribution = Data(repeating: 1, count: 32)
+    let hello = try Packet(type: .hello, requestName: name, requestCommitment: contribution).encode()
+    #expect(try Packet.parse(Data(hello.dropFirst(4))).requestName == name)
     for value in ["", " ", "A\nB", "a\u{202E}b", "a\u{2028}b", "a\0b", String(repeating: "家", count: 33)] {
         #expect(!PairDigits.validName(value))
         let packet = Packet(type: .codeProof, ticket: proof, deviceName: value)
         #expect(throws: Problem.incompatible) { _ = try packet.encode() }
+        #expect(throws: Problem.incompatible) { _ = try Packet(type: .hello, requestName: value, requestCommitment: contribution).encode() }
     }
     for packet in [Packet(type: .codeReply, ticket: proof, acceptsDeviceName: true),
-                   Packet(type: .hello, deviceName: name), Packet(type: .grant, deviceName: name)] {
+                   Packet(type: .hello, deviceName: name), Packet(type: .grant, deviceName: name),
+                   Packet(type: .availability, requestName: name, requestCommitment: contribution),
+                   Packet(type: .offer, requestName: name, requestCommitment: contribution),
+                   Packet(type: .hello, requestName: name), Packet(type: .hello, requestCommitment: contribution),
+                   Packet(type: .hello, requestName: name, requestCommitment: proof),
+                   Packet(type: .offer, trust: true, requestChallenge: contribution),
+                   Packet(type: .offer, requestChallenge: proof), Packet(type: .hello, requestChallenge: contribution),
+                   Packet(type: .requestReveal), Packet(type: .requestReveal, requestNonce: proof),
+                   Packet(type: .grant, requestNonce: contribution)] {
         #expect(throws: Problem.incompatible) { _ = try packet.encode() }
     }
 }

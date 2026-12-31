@@ -61,7 +61,7 @@ The **host** shares its main display. The **controller** is the device you use t
 
 1. **Enable sharing on the host.** On Mac, select the host role in Settings, check screen access and turn on **Allow new connections**. On Windows, choose **Allow requests**. Enable input only if you want to grant control.
 2. **Add the computer.** On the controller, choose **Add computer**. Enter a host name or IP address without a URL scheme or port. Use **More options** for a nickname, device type or additional addresses, up to eight total. Saving an address grants no access.
-3. **Request a session.** Choose **Connect**. For a new manual connection, compare both fingerprint rows over a trusted independent channel. Decline on any difference. The host chooses **View only** or **Allow control**.
+3. **Request a session.** Choose **Connect**. On Apple devices running 0.0.36 or later, a request shows the controller’s name. Confirm the same request number on both devices over a trusted channel. Older peers and Windows still require checking both fingerprint rows. Decline any mismatch. The host chooses **View only** or **Allow control**.
 
 **To end a session**, choose **Disconnect** on the controller. On the host, choose **Stop control** or **Stop guest**. Closing the Mac window or disabling new requests leaves active sessions running. Quitting Fommi ends them.
 

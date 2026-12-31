@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Network
 import Security
@@ -52,6 +53,32 @@ enum FommiTLS {
         }
         guard found, let certificate else { throw Problem.identity }
         return try Fingerprint(certificate: certificate)
+    }
+}
+
+// The controller commits before the host chooses its challenge. Both contributions
+// belong to this inner TLS connection, including when a bridge carries it.
+struct RequestCheck {
+    private let binding: Data
+    let nonce: Data
+
+    init(_ connection: NWConnection, name: String) throws {
+        let label = "EXPORTER-Fommi-Attended-Request-v1"
+        guard let tls = connection.metadata(definition: NWProtocolTLS.definition) as? NWProtocolTLS.Metadata,
+              let data = sec_protocol_metadata_create_secret(tls.securityProtocolMetadata, label.utf8.count, label, 32),
+              (data as DispatchData).count == 32 else { throw Problem.identity }
+        binding = Data(data as DispatchData) + Data(SHA256.hash(data: Data(name.utf8)))
+        nonce = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+    }
+
+    func commitment(_ controller: Data) -> Data {
+        Data(SHA256.hash(data: Data("Fommi commit v1".utf8) + binding + controller))
+    }
+
+    func number(controller: Data, host: Data) -> String {
+        let digest = SHA256.hash(data: Data("Fommi display v1".utf8) + binding + controller + host)
+        let number = digest.prefix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) } % 100_000_000
+        return String(format: "%04d %04d", Int(number / 10_000), Int(number % 10_000))
     }
 }
 

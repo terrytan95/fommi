@@ -135,6 +135,8 @@ func relayRequiresThreeIdentitiesAndFinalApproval(media: RelayMediaCase) async t
     let request = try #require(host.incoming)
     #expect(request.controller == clientPin && request.host == hostPin)
     let confirmation = try #require(client.pairing)
+    #expect(request.deviceName == PairDigits.localDeviceName)
+    #expect(request.requestNumber != nil && request.requestNumber == confirmation.requestNumber)
     #expect(confirmation.host == hostPin && confirmation.controller == clientPin)
     #expect(screen.captures == 0 && !client.canvas)
     target.reply(request.id, allowControl: false)

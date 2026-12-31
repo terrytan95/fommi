@@ -41,13 +41,13 @@ Use three authorized lab devices running 0.0.27 or later. Keep test desktops emp
 
 ## Tailscale directory
 
-- From a fresh iPhone or iPad install, confirm that the Tailscale tab offers sign-in without credential fields. Cancel once. Then sign in on an authorized test network, approve the controller if required, check one visible desktop and compare the TLS fingerprints. Relaunch, cancel a request and unlink. Check that system VPN settings and saved computers have not changed.
+- From a fresh iPhone or iPad install, confirm that the Tailscale tab offers sign-in without credential fields. Cancel once. Then sign in on an authorized test network, approve the controller if required, check one visible desktop and check that the request numbers match on both devices. Relaunch, cancel a request and unlink. Check that system VPN settings and saved computers have not changed.
 - On a Mac, link the signed-in account. Switch to Recent and Settings and back. Repeat during refresh and after hiding and reopening the window. The visible directory should reload automatically or provide a specific error and retry.
 
 1. With a disposable profile and no selected devices, bind the signed-in client. Compare visible rows, including offline and controller-only devices, to the local client. Switch accounts and refresh. Confirm the old binding refuses the new directory. Unlink without changing the paired library or the active VPN.
 2. Use a dedicated read-only OAuth client to compare the full inventory to the same tailnet's console. Check revoked credentials, missing scope, a temporarily locked credential store and a device with no current connectivity signal. Exclude secrets, addresses and names from evidence.
 3. Check one authorized test host. Verify no approval prompt, screenshot, input or history change. Repeat with sharing disabled, a different host certificate, an old app and a pending session. Confirm the availability result expires and a mismatched identity cannot become trusted.
-4. Request a session on a responding host, compare fingerprints, deny once, then approve view only. Check that the first frame still requires confirmation. Repeat with control on a dedicated test machine. A direct request in the UI does not describe whether Tailscale uses a direct or relayed network path.
+4. Request a session on a responding host, compare request numbers on Apple devices or both fingerprint rows with a legacy peer, deny once, then approve view only. Check that the first frame still requires confirmation. Repeat with control on a dedicated test machine. A direct request in the UI does not describe whether Tailscale uses a direct or relayed network path.
 
 ## Invitation checks
 

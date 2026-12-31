@@ -187,7 +187,7 @@
 "Save for this computer" = "为这台电脑保存";
 "Saved data couldn’t be read. It is preserved. Changes won’t be saved." = "无法读取原数据，已保留原件。更改不会保存。";
 "Saved for this computer" = "已为这台电脑保存";
-"Saving an address does not pair it. Verify both fingerprints when you connect." = "保存地址后仍需配对。连接时请核对双方设备指纹。";
+"Saving an address does not pair the device. Connecting shares this device’s name with the computer." = "保存地址不会完成配对。发起连接时，对方会看到本机名称。";
 "Screen & System Audio Recording" = "屏幕与系统音频录制";
 "Screen access lets you share the main display after approving a request." = "批准请求后，Fommi 可使用屏幕权限共享主显示器。";
 "Screen sharing request" = "屏幕共享请求";
@@ -292,7 +292,7 @@
 "Use a name with 1 to 128 characters." = "名称长度应为 1 到 128 个字符。";
 "Use app defaults" = "使用应用默认值";
 "Use this Mac’s host name or IP address. Fommi listens on TCP port 49271." = "使用这台 Mac 的主机名或 IP 地址。Fommi 监听 TCP 端口 49271。";
-"Verify both devices" = "核对两台设备";
+"Confirm connection" = "确认连接";
 "View" = "显示";
 "View only" = "仅查看";
 "Viewing this Mac" = "正在查看这台 Mac";
@@ -384,7 +384,7 @@
 "Start dictation" = "开始听写";
 "Stop dictation" = "停止听写";
 "Tap where you want to click. Slide one finger to drag." = "轻点目标位置即可单击，单指滑动可拖动。";
-"The guest sees the main display. Control also permits typing, pointer input, text field focus detection and fitting windows to this display." = "对方可以看到主显示器。允许操控后，对方还可以输入文字、操作指针、检测文本框焦点并将窗口填满主显示器。";
+"For this session only. Viewing shares the main display. Control also allows typing, pointer input, text field focus detection and fitting windows." = "授权仅本次有效。对方可查看主屏幕。允许操控后，还可输入文字、移动指针、检测输入框焦点和调整窗口大小。";
 "The shortcut runs on the Mac. Its microphone and permissions stay under your control." = "快捷键在 Mac 上执行。Mac 的麦克风和权限由你控制。";
 "Touch" = "触控";
 "Touch and hold" = "长按";
@@ -467,7 +467,7 @@
 "Check Fommi" = "检查 Fommi";
 "Request control" = "请求控制";
 "Request view" = "请求查看";
-"A request adds new computers to your list. Compare fingerprints and wait for approval." = "发起请求时会将新电脑加入列表。请核对指纹并等待批准。";
+"A request adds the computer to your list and shares this device’s name. Wait for approval." = "发起请求会将电脑加入列表，并向对方显示本机名称。请等待对方同意。";
 "This device · Fommi installed" = "本机 · 已安装 Fommi";
 "Fommi unknown · Hosting unsupported" = "Fommi 安装状态未知 · 不支持被控";
 "Fommi unknown · Network approval required" = "Fommi 安装状态未知 · 等待网络批准";
@@ -616,3 +616,6 @@
 "Displayed" = "显示帧率";
 "Recent decode rate" = "近期解码帧率";
 "QUIC frame share" = "QUIC 视频帧占比";
+"Request number" = "请求编号";
+"Only continue if both devices show the same request number." = "请确认两台设备上的请求编号一致。";
+"Numbers match" = "编号一致";

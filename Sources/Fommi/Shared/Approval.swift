@@ -15,21 +15,32 @@ struct PairingCard: View {
 
     var body: some View {
         if let request {
-            let name = incoming && request.requestingTrust ? request.deviceName : nil
+            let name = request.approvalName
+            let canApprove = name != nil || matchedID == request.id
             VStack(alignment: .leading, spacing: 15) {
                 HStack(spacing: 12) {
                     Mascot(size: 42)
-                    Text(request.requestingTrust ? L("Trust this device?") : incoming ? L("Share the main display?") : L("Verify both devices"))
+                    Text(request.requestingTrust ? L("Trust this device?") : incoming ? L("Share the main display?") : L("Confirm connection"))
                         .font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 }
                 if let name {
                     HStack(spacing: 12) {
                         Image(systemName: "laptopcomputer.and.iphone")
                             .font(.title2).foregroundStyle(.tint).accessibilityHidden(true)
-                        Text(verbatim: name)
-                            .font(.system(.title3, design: .rounded, weight: .semibold))
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("trust.deviceName")
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(verbatim: name)
+                                .font(.system(.title3, design: .rounded, weight: .semibold))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier(request.requestingTrust ? "trust.deviceName" : "approval.deviceName")
+                            if let number = request.requestNumber {
+                                HStack(spacing: 8) {
+                                    Text(L("Request number")).foregroundStyle(.secondary)
+                                    Text(verbatim: number).monospacedDigit().fontWeight(.semibold)
+                                        .speechSpellsOutCharacters()
+                                        .accessibilityIdentifier("approval.number")
+                                }.font(.callout)
+                            }
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(16).background(theme.soft.opacity(0.12), in: .rect(cornerRadius: 16))
@@ -46,11 +57,17 @@ struct PairingCard: View {
                 if request.requestingTrust {
                     Text(L("This device can see and control the screen without asking again while sharing is on. Revoke access in Trusted devices."))
                         .fixedSize(horizontal: false, vertical: true)
-                } else if incoming {
-                    Text(L("The guest sees the main display. Control also permits typing, pointer input, text field focus detection and fitting windows to this display."))
-                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                } else if let address = model.endpoint {
-                    Label(address, systemImage: "network").font(.callout).lineLimit(2)
+                } else {
+                    if request.requestNumber != nil {
+                        Text(L("Only continue if both devices show the same request number."))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if incoming {
+                        Text(L("For this session only. Viewing shares the main display. Control also allows typing, pointer input, text field focus detection and fitting windows."))
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    } else if let address = model.endpoint {
+                        Label(address, systemImage: "network").font(.callout).lineLimit(2)
+                    }
                 }
                 if name == nil {
                     Toggle(L("Both fingerprints match"), isOn: Binding(
@@ -64,17 +81,14 @@ struct PairingCard: View {
                         Button(L("Decline"), role: .cancel) { answer(request, nil) }
                         Spacer()
                         if !request.requestingTrust {
-                            Button(L("View only")) { answer(request, false) }.disabled(matchedID != request.id)
+                            Button(L("View only")) { answer(request, false) }.disabled(!canApprove)
                         }
-                        if name != nil {
-                            Button(L("Trust and allow control")) { answer(request, true) }
-                                .buttonStyle(PrimaryButton())
-                                .disabled(model.host.permissions[.input] != .available)
-                                .accessibilityIdentifier("trust.allow")
-                        } else {
-                            Button(request.requestingTrust ? L("Trust and allow control") : L("Allow control")) { answer(request, true) }
-                                .disabled(matchedID != request.id || model.host.permissions[.input] != .available)
+                        Button(request.requestingTrust ? L("Trust and allow control") : L("Allow control")) {
+                            answer(request, true)
                         }
+                        .buttonStyle(PrimaryButton())
+                        .disabled(!canApprove || model.host.permissions[.input] != .available)
+                        .accessibilityIdentifier(request.requestingTrust ? "trust.allow" : "approval.control")
                     }
                 } else { controllerButtons(request) }
                 #else
@@ -100,8 +114,10 @@ struct PairingCard: View {
         HStack {
             Button(L("Cancel"), role: .cancel) { model.disconnect(.cancelled) }
             Spacer()
-            Button(L("Continue")) { model.viewer?.confirm(request.id) }
-                .buttonStyle(PrimaryButton()).disabled(matchedID != request.id)
+            Button(request.requestNumber == nil ? L("Continue") : L("Numbers match")) {
+                model.viewer?.confirm(request.id)
+            }
+            .buttonStyle(PrimaryButton()).disabled(request.approvalName == nil && matchedID != request.id)
         }
     }
 

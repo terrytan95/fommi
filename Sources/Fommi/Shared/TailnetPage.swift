@@ -462,7 +462,7 @@ struct TailnetPage: View {
                             }
                         }
                         if ready != nil {
-                            Text(L("A request adds new computers to your list. Compare fingerprints and wait for approval."))
+                            Text(L("A request adds the computer to your list and shares this device’s name. Wait for approval."))
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
