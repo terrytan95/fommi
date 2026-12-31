@@ -71,6 +71,7 @@ private final class LocalPair {
         host = Workspace(storage: try #require(UserDefaults(suiteName: suite + ".host")))
         client = Workspace(storage: try #require(UserDefaults(suiteName: suite + ".client")), snapshotFolder: snapshotFolder)
         host.pairingStore = try TemporaryVault()
+        host.trustStore = TestTrust()
         client.pairingStore = try TemporaryVault()
         host.library.roles.host = true
         service = HostService(model: host, desktop: screen, loopbackOnly: true)
@@ -441,6 +442,64 @@ private final class LocalPair {
     #expect(pair.client.pairing?.host == pinned && !pair.client.session.established)
     #expect(pair.client.library.recent.map(\.id) == [pair.record.id])
     #expect(pair.host.host.guests.isEmpty)
+}
+
+@MainActor @Test func attendedTrustReconnectsOnlyAfterBothSidesConfirm() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    let host = pair.host, client = pair.client
+    let store = try #require(host.trustStore as? TestTrust)
+    try await pair.start()
+    let first = try #require(host.incoming)
+    host.panel = .incoming
+    pair.service.reply(first.id, allowControl: true, trust: true)
+    #expect(store.devices.isEmpty && pair.screen.captures == 0)
+    client.disconnect()
+    try await waitFor { host.host.guests.isEmpty }
+    #expect(store.devices.isEmpty)
+
+    try await pair.start()
+    let request = try #require(host.incoming)
+    let compare = try #require(client.pairing)
+    host.panel = .incoming
+    pair.service.reply(request.id, allowControl: true, trust: true)
+    client.viewer?.confirm(compare.id)
+    try await waitFor { client.canvas }
+    let saved = try #require(store.devices.first)
+    #expect(saved == TrustedDevice(host: request.host, controller: request.controller))
+    #expect(client.pins[pair.record.id] == saved.host)
+    client.disconnect()
+    try await waitFor { host.host.guests.isEmpty }
+
+    let token = try #require(client.session.begin(pair.record.id, preferences: Picture()))
+    client.startViewer(pair.record, token: token, port: try #require(pair.service.port))
+    try await waitFor { client.canvas || host.incoming != nil || client.session.problem != nil }
+    #expect(client.session.canControl && client.canvas && client.pairing == nil && host.incoming == nil)
+    host.revokeTrust(saved)
+    try await waitFor { client.session.target == nil && host.host.guests.isEmpty }
+    try await pair.start()
+    #expect(host.incoming != nil && client.pairing != nil && !client.canvas)
+}
+
+@MainActor @Test func attendedTrustRejectsStaleOrUnsavedGrants() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    let host = pair.host, client = pair.client
+    let store = try #require(host.trustStore as? TestTrust)
+    for condition in ["hidden", "revoked", "write failure"] {
+        try await pair.start()
+        let request = try #require(host.incoming)
+        let compare = try #require(client.pairing)
+        host.panel = .incoming
+        host.windowPresented = condition != "hidden"
+        store.failWrites = condition == "write failure"
+        pair.service.reply(request.id, allowControl: true, trust: true)
+        if condition == "revoked" { host.revokeTrust(nil) }
+        client.viewer?.confirm(compare.id)
+        try await waitFor { client.session.target == nil && host.host.guests.isEmpty }
+        #expect(!client.canvas && store.devices.isEmpty && client.pins.isEmpty)
+    }
+    #expect(host.hostIssue == .secureStore)
 }
 
 @MainActor @Test func comparisonCardsReflectTheSameEphemeralIdentities() async throws {

@@ -105,30 +105,30 @@ private extension Panel {
 }
 
 struct Incoming: View {
-    @Environment(\.fommiTheme) private var theme
     let model: Workspace
     var openWindow: (() -> Void)? = nil
     var body: some View {
         if let request = model.incoming {
             HStack {
-                Image(systemName: "lock.shield")
+                Image(systemName: "lock.shield").foregroundStyle(.tint)
                 Text(L("Screen sharing request")).font(.headline)
                 Spacer()
                 Button(L("Decline")) { model.service?.reply(request.id, allowControl: nil) }
                 Button(L("Review")) { openWindow?(); model.panel = .incoming }
-                    .buttonStyle(.glass).disabled(model.panel != nil)
-            }.padding(10).background(theme.soft.opacity(0.16))
+                    .disabled(model.panel != nil)
+            }.buttonStyle(.glass).padding(.horizontal, 14).padding(.vertical, 8)
         }
         ForEach(model.host.guests) { guest in
             HStack {
-                Image(systemName: "person.crop.circle")
+                Image(systemName: "person.crop.circle.fill").foregroundStyle(.tint)
                 Text(guest.name).lineLimit(1).fontWeight(.medium)
                 Text(guest.awaitingFrame ? L("Waiting for the first frame") :
                         guest.canControl ? L("Controlling this Mac") : L("Viewing this Mac"))
                     .font(.callout)
                 Spacer()
                 Button(L("Stop control"), role: .destructive) { model.stopGuest(guest.id) }
-            }.padding(.horizontal, 14).padding(.vertical, 8).background(.orange.opacity(0.12))
+                    .buttonStyle(.glass).fixedSize()
+            }.padding(.horizontal, 14).padding(.vertical, 8)
         }
     }
 }

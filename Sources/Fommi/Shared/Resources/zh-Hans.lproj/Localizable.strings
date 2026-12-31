@@ -509,6 +509,8 @@
 "Trust this device?" = "信任这台设备？";
 "This device can see and control the screen without asking again while sharing is on. Revoke access in Trusted devices." = "共享开启时，这台设备以后可直接查看和控制屏幕。可在「受信任的设备」中撤销授权。";
 "Trust and allow control" = "信任并允许控制";
+"Control once" = "仅本次控制";
+"Control includes the main display, keyboard, pointer, text field focus and window sizing. Trusted devices can reconnect while sharing is on. Revoke access in Trusted devices." = "控制权限包括查看主屏幕、操作键盘和指针、检测输入框焦点及调整窗口大小。共享开启时，受信任的设备可直接重连。可在「受信任的设备」中撤销授权。";
 "Trusted devices" = "受信任的设备";
 "No trusted devices" = "暂无受信任的设备";
 "These devices can control this computer without asking while sharing is on." = "开启共享时，以下设备可直接远控这台电脑。";
