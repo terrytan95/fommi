@@ -92,6 +92,110 @@ private func touch(_ controls: ControlPreferences, mode: ControlPreferences.Touc
     #expect(pinch.pinch(by: 0.5, at: .zero, physical: true) == RemoteInput.chord(45, modifiers: [227]))
 }
 
+@Test func twoFingerClicksRequireTwoStationaryFingers() {
+    let second = Finger(id: 2, position: .init(x: 60, y: 30))
+    let moved = Finger(id: 1, position: .init(x: 34, y: 30))
+    var pad = touch(ControlPreferences())
+    #expect(pad.update([moved]).map(\.kind) == [.move])
+    #expect(pad.update([moved, second]).isEmpty)
+    #expect(pad.update([]).isEmpty)
+
+    for tail in [[moved], [firstFinger, second], [Finger(id: 3, position: firstFinger.position)]] {
+        var pair = touch(ControlPreferences())
+        _ = pair.update([firstFinger, second])
+        _ = pair.update([firstFinger])
+        #expect(pair.update(tail).isEmpty)
+        #expect(pair.update([]).isEmpty)
+    }
+
+    var rotate = touch(ControlPreferences())
+    _ = rotate.update([firstFinger, second])
+    #expect(rotate.update([Finger(id: 2, position: .init(x: 60, y: 20)),
+                           Finger(id: 1, position: .init(x: 20, y: 40))]).isEmpty)
+    #expect(rotate.update([]).isEmpty)
+}
+
+@Test func unevenScrollingDoesNotZoomThePicture() {
+    var pad = touch(ControlPreferences())
+    _ = pad.update([firstFinger, Finger(id: 2, position: .init(x: 20, y: 70))])
+    let events = pad.update([Finger(id: 1, position: .init(x: 20, y: 45)),
+                             Finger(id: 2, position: .init(x: 20, y: 93))])
+    #expect(events == [.init(kind: .wheel, code: 19)])
+    #expect(pad.picture == PictureTransform())
+    for span in [50, 52, 54] {
+        let half = CGFloat(span) / 2
+        #expect(pad.update([Finger(id: 1, position: .init(x: 20, y: 69 - half)),
+                            Finger(id: 2, position: .init(x: 20, y: 69 + half))]).isEmpty)
+    }
+    #expect(pad.picture.scale == 54.0 / 48)
+    #expect(pad.update([]).isEmpty)
+}
+
+@Test func liftAppliesLastMotionBeforeHandoffAndRelease() {
+    let other = Finger(id: 2, position: .init(x: 80, y: 30))
+    let last = Finger(id: 1, position: .init(x: 30, y: 30))
+    var pad = touch(ControlPreferences())
+    #expect(pad.update([], ended: [last]).map(\.kind) == [.move])
+    #expect(pad.pointer.point.x == 0.6)
+    for secondary in [false, true] {
+        var settings = ControlPreferences()
+        settings.holdForSecondary = secondary
+        var drag = touch(settings)
+        var events = drag.hold()
+        events += drag.update([other, firstFinger])
+        events += drag.update([other], ended: [last])
+        events += drag.update([], ended: [Finger(id: 2, position: .init(x: 75, y: 30))])
+        #expect(events.map(\.kind) == [.down, .move, .move, .up])
+        #expect(events.last?.code == (secondary ? 1 : 0))
+        #expect(abs(drag.pointer.point.x - 0.55) < 0.00001)
+        var held = HeldInput()
+        for event in events {
+            let accepted = held.accept(event)
+            #expect(accepted)
+        }
+        #expect(held.releases().isEmpty && drag.update([]).isEmpty)
+    }
+}
+
+@Test func mouseDragClampsToTheVisibleCropOnlyAfterPress() {
+    let bounds = CGRect(x: 10, y: 20, width: 101, height: 101)
+    let outside = CGPoint(x: -5, y: 140)
+    #expect(Viewport.normalized(outside, in: bounds) == nil)
+    let edge = Viewport.normalized(outside, in: bounds, dragging: true)
+    #expect(edge == CGPoint(x: 0, y: 1))
+    let picture = PictureTransform().fitting(.init(width: 2, height: 1))
+    #expect(edge.map(picture.imagePoint) == CGPoint(x: 0.25, y: 1))
+    #expect(Viewport.normalized(.init(x: 60.5, y: 70), in: bounds, dragging: true) == .init(x: 0.505, y: 0.5))
+    #expect(Viewport.normalized(.init(x: CGFloat.nan, y: 20), in: bounds, dragging: true) == nil)
+    #expect(Viewport.normalized(outside, in: .zero, dragging: true) == nil)
+}
+
+@Test func directDragStaysAtEdgeUntilFingerReturns() {
+    var drag = touch(ControlPreferences(), mode: .direct)
+    _ = drag.update([Finger(id: 1, position: .init(x: 120, y: 30))])
+    #expect(drag.pointer.point.x == 1)
+    _ = drag.update([Finger(id: 1, position: .init(x: 105, y: 30))])
+    #expect(drag.pointer.point.x == 1)
+    let events = drag.update([], ended: [Finger(id: 1, position: .init(x: 90, y: 30))])
+    #expect(events.map(\.kind) == [.move, .up] && events.last?.x == 0.9)
+}
+
+@Test func liftDoesNotReplayHoldJitterOrScrollRounding() {
+    let jitter = Finger(id: 1, position: .init(x: 23, y: 30))
+    var held = touch(ControlPreferences())
+    _ = held.update([jitter])
+    _ = held.hold()
+    #expect(held.update([], ended: [jitter]).map(\.kind) == [.up])
+
+    var settings = ControlPreferences()
+    settings.scrollingSpeed = 0.25
+    var scroll = touch(settings)
+    _ = scroll.update([firstFinger, Finger(id: 2, position: .init(x: 60, y: 30))])
+    let moved = [Finger(id: 1, position: .init(x: 20, y: 36)), Finger(id: 2, position: .init(x: 60, y: 36))]
+    #expect(scroll.update(moved) == [.init(kind: .wheel, code: 2)])
+    #expect(scroll.update([], ended: moved).isEmpty)
+}
+
 @Test func fullscreenKeepsAspectAndMapsCornersAfterPanningAndRotation() throws {
     let desktop = CGSize(width: 1920, height: 1080)
     for size in [CGSize(width: 390, height: 844), CGSize(width: 844, height: 390),
@@ -231,6 +335,34 @@ private func touch(_ controls: ControlPreferences, mode: ControlPreferences.Touc
     #expect(store.inputOwner == other)
     store.update(other, phase: .background)
     #expect(store.inputOwner == nil)
+}
+
+@Test func keyboardDraftCommitsOnlyFinalText() {
+    #expect(KeyboardDraft().isEmpty)
+    #expect(KeyboardDraft().commit == nil)
+    #expect(!KeyboardDraft(composing: true).isEmpty)
+    #expect(KeyboardDraft(text: "你好 ni", composing: true).commit == nil)
+    for text in ["你好，World！", "繁體中文", "a  b ", "e\u{301}🙂", String(repeating: "好", count: 170) + "OK"] {
+        #expect(KeyboardDraft(text: text).commit == RemoteInput(kind: .text, text: text))
+    }
+    for text in ["a\nb", "\t", String(repeating: "好", count: 171)] {
+        let draft = KeyboardDraft(text: text)
+        #expect(!draft.isEmpty && draft.commit == nil)
+    }
+}
+
+@Test func simultaneousHardwareKeysBracketLettersWithModifiers() {
+    for modifier in 224...231 {
+        let down = RemoteInput.keyEvents([6, 222, modifier], down: true)
+        let up = RemoteInput.keyEvents([modifier, 6, 222], down: false)
+        #expect(down + up == RemoteInput.chord(6, modifiers: [modifier]))
+        var held = HeldInput()
+        for event in down + up {
+            let accepted = held.accept(event)
+            #expect(accepted)
+        }
+        #expect(held.releases().isEmpty)
+    }
 }
 
 @Test func macKeyboardShortcutsPreserveBothModifierSides() throws {

@@ -177,7 +177,20 @@ func TestAttended(t *testing.T) {
 					cancel()
 				}
 			}
-			err = c.Connect(ctx, []string{"127.0.0.1"}, fmt.Sprint(ln.Addr().(*net.TCPAddr).Port), client, &pin)
+			port := fmt.Sprint(ln.Addr().(*net.TCPAddr).Port)
+			// TCP connects, but this candidate never completes TLS.
+			silent, err := net.Listen("tcp6", "[::1]:"+port)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer silent.Close()
+			addresses := []string{"::1", "127.0.0.1"}
+			if mode == "deny" || mode == "mismatch" {
+				addresses = []string{"127.0.0.1", "::1"}
+			} else if mode == "control" {
+				addresses = addresses[1:]
+			}
+			err = c.Connect(ctx, addresses, port, client, &pin)
 			select {
 			case <-done:
 			case <-time.After(time.Second):
@@ -187,6 +200,9 @@ func TestAttended(t *testing.T) {
 				t.Fatal("expected pin refusal", err)
 			}
 			if mode == "deny" || mode == "mismatch" {
+				if ctx.Err() != nil || mode == "deny" && !errors.Is(err, ErrDenied) {
+					t.Fatal("continued after refusal or identity mismatch", err, ctx.Err())
+				}
 				if screen.begin || screen.captured || frames > 0 || len(screen.inputs) > 0 {
 					t.Fatal("unauthorized capture")
 				}

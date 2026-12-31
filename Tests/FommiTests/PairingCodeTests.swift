@@ -59,8 +59,15 @@ import Vision
         try Link(address: "127.0.0.1", port: port, device: identity)
     }
     let other = try DeviceIdentity().credentials().fingerprint
-    let wrong = try PairingCode(name: "Other", kind: .pc, addresses: code.addresses, host: other)
-    await #expect(throws: Problem.changedPeer) { try await client.pair(wrong.text(), open: open) }
+    let wrong = try PairingCode(name: "Other", kind: .pc, addresses: code.addresses + ["100.64.0.9"], host: other)
+    var attempts = [String]()
+    await #expect(throws: Problem.changedPeer) {
+        try await client.pair(wrong.text()) { address, identity in
+            attempts.append(address)
+            return try open(address, identity)
+        }
+    }
+    #expect(attempts == code.addresses)
     #expect(client.library.computers.isEmpty && client.pins.isEmpty && !invite.redeemed)
     try await client.pair(decoded, open: open)
     #expect(invite.redeemed && invite.code == nil && invite.port == nil)

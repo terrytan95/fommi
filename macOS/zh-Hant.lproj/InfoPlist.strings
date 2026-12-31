@@ -1,1 +1,2 @@
 "NSLocalNetworkUsageDescription" = "連線到你選擇的電腦，或在你開啟分享後接收請求。";
+"NSAudioCaptureUsageDescription" = "只有在你同意這次連線的音訊要求後，才會分享這台 Mac 的系統音訊。";

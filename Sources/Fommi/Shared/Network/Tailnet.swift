@@ -25,7 +25,7 @@ struct TailnetDevice: Identifiable, Equatable, Sendable {
     }
 
     var endpoint: String? {
-        guard !isLocal, desktop != nil, online != false, authorized != false else { return nil }
+        guard !isLocal, desktop != nil, online != false, authorized != false, addresses.count <= 8 else { return nil }
         return addresses.first
     }
 
@@ -65,7 +65,8 @@ struct TailnetSnapshot: Sendable {
         guard !id.isEmpty, id.utf8.count <= 128, id == label(id) else { throw TailnetError.invalid }
         let host = label(hostname)
         let domain = label(dns).trimmingCharacters(in: CharacterSet(charactersIn: "."))
-        let valid = (addresses ?? []).compactMap(TailnetDevice.address)
+        var seen = Set<String>()
+        let valid = (addresses ?? []).compactMap(TailnetDevice.address).filter { seen.insert($0).inserted }
         let ordered = valid.filter { !$0.contains(":") } + valid.filter { $0.contains(":") }
         return TailnetDevice(id: id, name: host.isEmpty ? (domain.isEmpty ? id : domain) : host,
                              os: label(os), owner: label(owner), addresses: ordered, online: online,

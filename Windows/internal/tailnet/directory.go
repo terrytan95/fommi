@@ -48,7 +48,7 @@ func (n Node) HasAddress(address string) bool {
 }
 
 func (n Node) CanCheck() bool {
-	return !n.Self && len(n.Addresses) != 0 && (n.Online == nil || *n.Online) &&
+	return !n.Self && len(n.Addresses) > 0 && len(n.Addresses) <= 8 && (n.Online == nil || *n.Online) &&
 		(n.Authorized == nil || *n.Authorized) && n.Desktop()
 }
 
@@ -74,7 +74,7 @@ func endpoints(addresses []string) []netip.Addr {
 			result = append(result, ip)
 		}
 	}
-	// IPv4 sorts first. Retain IPv6 for matching existing pins, not a second connection.
+	// Prefer IPv4 and retain each IPv6 fallback only once.
 	slices.SortFunc(result, netip.Addr.Compare)
 	return slices.Compact(result)
 }

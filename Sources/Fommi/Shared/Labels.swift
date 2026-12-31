@@ -61,6 +61,23 @@ extension Phase {
 }
 
 extension Problem {
+    var connectionTitle: String {
+        switch self {
+        case .nameResolution: L("Name not found")
+        case .noRoute: L("No network route")
+        case .portClosed: L("Connection refused")
+        case .localNetwork: L("Network access blocked")
+        case .unreachable: L("No response")
+        case .timeout: L("Request timed out")
+        case .changedPeer: L("Identity changed")
+        case .identity, .duplicatePeer, .sameDevice: L("Check identity")
+        case .refused: L("Sharing declined")
+        case .busy: L("Host busy")
+        case .lost: L("Connection lost")
+        default: L("Connection failed")
+        }
+    }
+
     var message: String {
         switch self {
         case .cableSimulator: L("USB pairing needs a physical iPhone or iPad connected to the Mac.")
@@ -150,24 +167,56 @@ extension Picture.Rate {
     var title: String { self == .auto ? L("Auto") : String(format: L("%d fps"), rawValue) }
 }
 
+extension PathStatus.Outcome {
+    func guidance(forCheck: Bool) -> String {
+        switch self {
+        case .replied(true): L("The paired computer replied. Connect to request access.")
+        case .replied(false): L("Connect and verify the identity on both devices before approving.")
+        case .failed(.refused): L("Ask the host to allow new connections, then try again.")
+        case .failed(let problem) where forCheck && [.lost, .timeout, .unreachable].contains(problem):
+            L("Open Fommi on the host, allow new connections and check the address.")
+        case .failed(let problem): problem.message
+        }
+    }
+}
+
 extension Workspace {
-    func status(_ computer: Computer) -> (symbol: String, text: String, available: Bool) {
+    var connectionNotice: Problem? {
+        guard let problem = session.problem, problem != .cancelled, problem != .ended else { return nil }
+        if !demo, let id = session.problemTarget, session.recovery?.target != id {
+            guard let result = recentPath(id), result.address == nil, result.outcome == .failed(problem) else { return nil }
+        }
+        return problem
+    }
+
+    func noticeText(_ problem: Problem) -> String {
+        guard let target = library.computer(session.problemTarget) else { return problem.message }
+        return target.displayName + " · " + PathStatus.Outcome.failed(problem).guidance(forCheck: false)
+    }
+
+    func status(_ computer: Computer, at now: ContinuousClock.Instant = .now) -> (symbol: String, text: String, available: Bool) {
         if session.target == computer.id {
             if let viaBridge {
                 return ("point.3.connected.trianglepath.dotted", session.phase.title + " · " + String(format: L("Via %@"), viaBridge), session.phase == .connected)
             }
             return ("rectangle.connected.to.line.below", session.phase.title, session.phase == .connected)
         }
+        switch recentPath(computer.id, at: now)?.outcome {
+        case .replied(true): return ("checkmark.shield", L("Fommi verified"), true)
+        case .replied(false): return ("questionmark.circle", L("Fommi responded · Verify identity"), false)
+        case .failed(let problem): return ("info.circle", problem.connectionTitle, false)
+        case nil: break
+        }
         switch paths[computer.id] {
-        case .available(let route, _):
+        case .available(let route, _) where demo:
             return (route == .lan ? "wifi" : "point.3.connected.trianglepath.dotted", route.title, true)
-        case .unreachable: return ("link.badge.plus", L("Not reachable"), false)
-        case .checking: return ("hourglass", L("Checking…"), false)
+        case .unreachable where demo: return ("link.badge.plus", L("Not reachable"), false)
+        case .probing: return ("hourglass", L("Checking…"), false)
         default:
             if let path = computer.bridge, pins[computer.id] == path.destination,
                pins[path.computer] == path.bridgePin, let bridge = library.computer(path.computer) {
-                return ("point.3.connected.trianglepath.dotted",
-                        String(format: path.automatic ? L("Auto via %@") : L("Via %@"), bridge.displayName), false)
+                let route = String(format: path.automatic ? L("Auto via %@") : L("Via %@"), bridge.displayName)
+                return ("point.3.connected.trianglepath.dotted", L("Status unknown") + " · " + route, false)
             }
             if pins[computer.id] != nil { return ("lock.shield", L("Paired · Status unknown"), false) }
             return ("questionmark.circle", L("Unpaired · Status unknown"), false)

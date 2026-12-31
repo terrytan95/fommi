@@ -25,9 +25,10 @@ final class ControllerStore {
         if !model.demo, model.session.target != nil {
             let marker = model.clipboardMarker
             let resume = !disappearing && marker?.expires != nil && model.automaticClipboardSession == marker?.key
-            model.disconnect()
+            model.disconnect(recovery: disappearing ? nil : model.viewer?.interruptedSession)
             if resume { model.clipboardMarker = marker }
         }
+        model.invalidatePaths()
         model.tailnet.suspend()
         if model.panel == .pairingCode || model.pairingByCode { model.panel = nil }
         inputOwner = nil

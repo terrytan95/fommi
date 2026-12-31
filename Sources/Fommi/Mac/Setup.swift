@@ -334,8 +334,18 @@ struct MacSettings: View {
                                 SettingLabel(title: L("Receive clipboard text"), icon: "doc.on.clipboard")
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }.toggleStyle(.switch).settingsRow().accessibilityIdentifier("settings.clipboard")
+                            Divider()
+                            Toggle(isOn: $model.host.sharesClipboard) {
+                                SettingLabel(title: L("Allow clipboard reads for the next session"), icon: "doc.on.doc")
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .toggleStyle(.switch).settingsRow().accessibilityIdentifier("settings.clipboardRead")
+                            .disabled(!model.host.sharesClipboard && (!model.host.guests.isEmpty || model.incoming != nil))
                         }
                         Text(L("Controllers can replace this Mac’s clipboard with plain text during a control session. Reconnect after enabling. Turning this off stops new writes immediately."))
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 4)
+                        Text(L("Enable before connecting. A controller can request plain text up to 4 KB, including passwords or codes. Turn off anytime to block new requests."))
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 4)
                     }

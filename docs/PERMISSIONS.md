@@ -23,6 +23,8 @@ Use **System Settings → Privacy & Security**. The input guide distinguishes Ac
 
 **Allow new connections** starts a listener on TCP 49271. When enabled, this listener can receive requests on multiple interfaces. Use it only on authorized networks. Check the request number with the person connecting. Names can repeat. If a peer uses the older verification screen, compare both fingerprint rows. Disabling new requests leaves an approved guest visible in the main window and popover. **Stop control** ends that guest. Session loss, display change, screen sleep and failed access checks cause teardown. Test revocation and lock behavior on each supported OS.
 
+**Keep this Mac awake** starts off each time you allow new connections. It asks macOS to prevent idle display and system sleep, even while waiting for a guest. The display stays visible and automatic locking may be delayed. Turn it off at any time or stop accepting requests to release it. Fommi checks screen and input access while waiting. Display sleep, system sleep, locking or switching users ends sharing. After you return to your unlocked desktop, enable **Allow new connections** again to start a new listener.
+
 ## Tailscale directory
 
 The optional iPhone and iPad sign-in uses an app-specific [Tailscale node](https://tailscale.com/docs/features/tsnet). Only a user action opens the Tailscale authorization page in Safari. The node stores its state in non-synchronizing, device-only Keychain items. Fommi binds the network, user and local node together. It never installs a VPN profile. Unlink removes the node state locally. Revoke its entry separately in the Tailscale console if needed.

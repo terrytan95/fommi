@@ -10,28 +10,37 @@ protocol TailnetSecrets: Actor {
 extension DeviceKeychain: TailnetSecrets {}
 
 struct HostAvailability: Sendable {
+    static let lifetime: Duration = .seconds(30)
+    let address: String
     let peer: Fingerprint
     let control: Bool
     let expires: ContinuousClock.Instant
 
     // A one-use identity keeps a status check independent of enrollment and the controller's key.
-    @MainActor static func check(_ address: String, expected: Fingerprint?,
+    @MainActor static func check(_ address: String, expected: Fingerprint?, timeout: Duration = .seconds(7),
                                  open: (String, DeviceIdentity) throws -> Link = {
                                      try Link(address: $0, device: $1)
                                  }) async throws -> Self {
         guard TailnetDevice.address(address) == address else { throw Problem.noRoute }
+        return try await probe(address, expected: expected, timeout: timeout, open: open)
+    }
+
+    @MainActor static func probe(_ address: String, expected: Fingerprint?, timeout: Duration = .seconds(7),
+                                 open: (String, DeviceIdentity) throws -> Link) async throws -> Self {
+        guard Computer.endpoints(address) == [address] else { throw Problem.noRoute }
         try Task.checkCancellation()
         let channel = try open(address, DeviceIdentity())
         defer { channel.close() }
         return try await withTaskCancellationHandler {
-            let peer = try await channel.start()
+            let peer = try await channel.start(timeout: timeout)
             if let expected, expected != peer { throw Problem.changedPeer }
             try Task.checkCancellation()
             channel.arm(for: .seconds(3))
             channel.send(Packet(type: .availability))
             let reply = try await channel.read()
+            if reply.type == .busy { throw Problem.busy }
             guard reply.type == .availabilityReply, let control = reply.control else { throw Problem.incompatible }
-            return Self(peer: peer, control: control, expires: .now + .seconds(30))
+            return Self(address: address, peer: peer, control: control, expires: .now + lifetime)
         } onCancel: {
             Task { @MainActor in channel.close(.cancelled) }
         }
@@ -232,16 +241,28 @@ final class TailnetDirectory {
     }
 
     func fresh(_ node: TailnetDevice, at now: ContinuousClock.Instant = .now) -> HostAvailability? {
-        guard case let .available(result) = outcomes[node.id], result.expires > now else { return nil }
+        guard case let .available(result) = outcomes[node.id], result.expires > now,
+              node.addresses.contains(result.address), snapshot?.devices.contains(node) == true else { return nil }
         return result
     }
 
-    func savedRoute(for address: String) async -> TailnetRoute? {
-        guard embedded, let literal = TailnetDevice.address(address),
-              let latest = try? await current(), binding == latest.binding else { return nil }
-        let eligible = latest.devices.filter { $0.endpoint != nil && $0.addresses.contains(literal) }
-        guard eligible.count == 1, let peer = eligible.first else { return nil }
-        return TailnetRoute(binding: latest.binding, peer: peer.id, address: literal)
+    func savedRoutes(for addresses: [String]) async throws -> [String: TailnetRoute] {
+        guard embedded, addresses.contains(where: { TailnetDevice.address($0) != nil }) else { return [:] }
+        let latest: TailnetSnapshot
+        let account = binding
+        do { latest = try await current() }
+        catch TailnetError.network where binding == account && !Task.isCancelled { return [:] }
+        catch TailnetError.keychain { throw Problem.secureStore }
+        catch { throw Problem.cancelled }
+        guard binding == latest.binding, !Task.isCancelled else { throw Problem.cancelled }
+        var routes = [String: TailnetRoute]()
+        for address in addresses {
+            guard let literal = TailnetDevice.address(address) else { continue }
+            let eligible = latest.devices.filter { $0.endpoint != nil && $0.addresses.contains(literal) }
+            guard eligible.count == 1, let peer = eligible.first else { continue }
+            routes[address] = TailnetRoute(binding: latest.binding, peer: peer.id, address: literal)
+        }
+        return routes
     }
 
     func relay(for route: TailnetRoute) async throws -> TailnetRelay {
@@ -259,10 +280,11 @@ final class TailnetDirectory {
     // Revalidate scope and the selected device before each network action. Never enumerate ports or peers.
     func act(on node: TailnetDevice, in model: Workspace, connect: Bool,
              check: (@MainActor (String, Fingerprint?) async throws -> HostAvailability)? = nil) async {
-        guard !busy, !model.demo, model.canUseDirectory, let address = node.endpoint,
+        guard !busy, !model.demo, model.canUseDirectory, node.endpoint != nil,
               snapshot?.devices.contains(node) == true else { return }
         let previous = fresh(node)
         if connect && previous == nil { return }
+        if !connect { outcomes[node.id] = nil }
         busy = true
         checking = node.id
         error = nil
@@ -282,31 +304,45 @@ final class TailnetDirectory {
             guard generation == page, !Task.isCancelled, model.canUseDirectory else { return }
             model.pins = pins
             let record = try model.tailnetMatch(node, pins: pins, peer: connect ? previous?.peer : nil)
-            let route = latest.isEmbedded ? TailnetRoute(binding: latest.binding, peer: node.id, address: address) : nil
+            func route(_ address: String) -> TailnetRoute? {
+                latest.isEmbedded ? TailnetRoute(binding: latest.binding, peer: node.id, address: address) : nil
+            }
             if connect, let previous {
                 guard previous.expires > .now else { outcomes[node.id] = nil; return }
-                try model.requestTailnet(node, address: address, record: record, expected: previous.peer, route: route)
+                try model.requestTailnet(node, address: previous.address, record: record,
+                                         expected: previous.peer, route: route(previous.address))
                 clear()
                 return
             }
-            outcomes[node.id] = nil
-            let result: HostAvailability
             let expected = record.flatMap { pins[$0.id] }
-            if let check {
-                result = try await check(address, expected)
-            } else if let route {
-                let tunnel = try await relay(for: route)
-                guard generation == page, model.canUseDirectory else { return }
-                result = try await HostAvailability.check(address, expected: expected) { _, identity in
-                    try tunnel.open(identity)
+            let budget = DialBudget()
+            for (index, address) in node.addresses.enumerated() {
+                guard generation == page, !Task.isCancelled, model.canUseDirectory else { return }
+                let remaining = node.addresses.count - index
+                let result: HostAvailability
+                do {
+                    if let check {
+                        result = try await check(address, expected)
+                    } else if let path = route(address) {
+                        let tunnel = try await relay(for: path)
+                        guard generation == page, !Task.isCancelled, model.canUseDirectory else { return }
+                        let timeout = try budget.timeout(remaining: remaining)
+                        result = try await HostAvailability.check(address, expected: expected, timeout: timeout) { _, identity in
+                            try tunnel.open(identity)
+                        }
+                    } else {
+                        result = try await HostAvailability.check(address, expected: expected,
+                                                                  timeout: budget.timeout(remaining: remaining))
+                    }
+                } catch let problem as Problem where remaining > 1 && problem.permitsRelayFallback {
+                    continue
                 }
-            } else {
-                result = try await HostAvailability.check(address, expected: expected)
+                guard generation == page, !Task.isCancelled, model.canUseDirectory,
+                      result.address == address, result.expires > .now else { return }
+                _ = try model.tailnetMatch(node, pins: pins, peer: result.peer)
+                outcomes[node.id] = .available(result)
+                return
             }
-            guard generation == page, !Task.isCancelled, model.canUseDirectory,
-                  snapshot?.devices.contains(node) == true else { return }
-            _ = try model.tailnetMatch(node, pins: pins, peer: result.peer)
-            outcomes[node.id] = .available(result)
         } catch let issue as Problem {
             if generation == page && !Task.isCancelled { outcomes[node.id] = .failed(issue) }
         } catch { if generation == page { fail(error) } }
@@ -333,13 +369,14 @@ extension Workspace {
 
     fileprivate func requestTailnet(_ node: TailnetDevice, address: String, record: Computer?,
                                      expected: Fingerprint, route: TailnetRoute?) throws {
-        guard canUseDirectory, let kind = node.desktop, node.endpoint == address else { throw Problem.busy }
+        guard canUseDirectory, let kind = node.desktop, node.endpoint != nil,
+              node.addresses.contains(address) else { throw Problem.busy }
         var target = record ?? Computer(name: node.name, addresses: [address], kind: kind)
         guard target.valid else { throw Problem.invalidCode }
         if record == nil { saveComputer(target) }
         else { navigate(.all); selection = target.id }
         // Do not overwrite manual routes, favorites or nicknames. This attempt uses only the checked node.
-        target.addresses = [address]
+        target.addresses = [address] + node.addresses.filter { $0 != address }
         guard !storageError, let key = session.begin(target.id, preferences: target.picture ?? library.defaults)
         else { throw Problem.secureStore }
         startViewer(target, token: key, expectedPeer: expected, route: route)

@@ -64,7 +64,7 @@ enum PairDigits {
     @MainActor static func dial(_ primary: () async throws -> (Link, Fingerprint),
                                 fallback: () async throws -> (Link, Fingerprint)) async throws -> (Link, Fingerprint) {
         do { return try await primary() }
-        catch let problem as Problem where [.noRoute, .nameResolution, .unreachable, .portClosed, .timeout].contains(problem) {
+        catch let problem as Problem where problem.permitsRelayFallback {
             try Task.checkCancellation()
             return try await fallback()
         }
@@ -175,7 +175,7 @@ extension Workspace {
                 let link = try Link(address: address, port: port, device: device)
                 return try await (link, link.startForCode())
             }
-            if port == Packet.port, let route = await tailnet.savedRoute(for: address) {
+            if port == Packet.port, let route = try await tailnet.savedRoutes(for: [address])[address] {
                 (channel, host) = try await PairDigits.dial({
                     let relay = try await tailnet.relay(for: route)
                     try Task.checkCancellation()

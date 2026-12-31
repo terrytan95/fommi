@@ -125,6 +125,10 @@ private struct PrimaryController: View {
         case .pairing: PairingCard(model: model)
         case .pairingCode: PairingInviteView(model: model)
         case .keyboard: RemoteKeyboard(model: model)
+        case .files:
+            if let files = model.session.files, let peer = model.library.computer(model.session.target) {
+                FilePanel(files: files, peer: peer.displayName)
+            }
         case .controls, .voice: EmptyView()
         case .permission, .incoming: Text(L("This device is a controller only."))
         }
@@ -205,6 +209,37 @@ private struct PrimaryController: View {
                 .buttonStyle(.glass(.regular.tint(theme.soft.opacity(0.22))))
                 .controlSize(.large).padding(.horizontal, 16).padding(.vertical, 6)
                 .accessibilityIdentifier("session.return")
+            } else if let target = model.library.computer(model.session.recovery?.target) {
+                HStack(spacing: 8) {
+                    Button {
+                        guard phase == .active, model.session.recovery?.target == target.id else { return }
+                        if model.section == .settings || model.section == .tailscale { model.navigate(.recent) }
+                        model.connect(target.id)
+                    } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(String(format: L("Reconnect to %@"), target.displayName))
+                                    .fontWeight(.semibold).lineLimit(2)
+                                Text(model.session.problem == .ended ? L("Session ended in the background.")
+                                     : model.session.problem?.message ?? "")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        } icon: { Image(systemName: "arrow.clockwise") }
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.glass(.regular.tint(theme.soft.opacity(0.22))))
+                    .buttonBorderShape(.roundedRectangle(radius: 18))
+                    .accessibilityIdentifier("session.reconnect")
+                    Button {
+                        model.clipboardMarker = nil
+                        model.session.finish(nil)
+                    } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.glass).accessibilityLabel(L("Dismiss"))
+                        .accessibilityIdentifier("session.reconnect.dismiss")
+                }
+                .controlSize(.large).padding(.horizontal, 16).padding(.vertical, 6)
+                .disabled(phase != .active || model.pairingByCode)
             }
             if model.storageError {
                 Text(L("Saved data couldn’t be read. It is preserved. Changes won’t be saved."))

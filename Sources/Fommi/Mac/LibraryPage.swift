@@ -14,14 +14,14 @@ struct LibraryPage: View {
             let padding: CGFloat = narrow ? 22 : 32
             VStack(spacing: 0) {
                 actions(narrow, padding: padding)
-                if let problem = model.session.problem {
+                if let problem = model.connectionNotice {
                     HStack {
                         Image(systemName: "info.circle")
-                        Text(problem.message).fixedSize(horizontal: false, vertical: true)
+                        Text(model.noticeText(problem)).fixedSize(horizontal: false, vertical: true)
                         Spacer()
                         if problem == .chooseController {
                             Button(L("Settings")) { model.navigate(.settings) }
-                        } else if !model.demo, let id = model.selection {
+                        } else if !model.demo, let id = model.session.recovery?.target ?? model.session.problemTarget {
                             Button(L("Try again")) { model.connect(id) }
                         }
                         Button { model.session.finish(nil) } label: { Image(systemName: "xmark") }

@@ -18,6 +18,7 @@ struct TouchInteraction {
     private var primary: Int
     private var start: CGPoint
     private var previous: CGPoint
+    private var tapFingers: [Finger] = []
     private var separation: CGFloat = 0
     private var zoomRemainder: CGFloat = 1
     private var scrollRemainder: CGFloat = 0
@@ -61,11 +62,16 @@ struct TouchInteraction {
         let button = controls.holdForSecondary ? 1 : 0
         phase = .holding(button)
         guard target(start) else { return [] }
-        previous = start
         return [event(.down, button)]
     }
 
-    mutating func update(_ touches: [Finger], now: ContinuousClock.Instant = .now) -> [RemoteInput] {
+    mutating func update(_ touches: [Finger], ended: [Finger] = [], now: ContinuousClock.Instant = .now) -> [RemoteInput] {
+        // UIKit can deliver the last movement with the lift, including during a handoff.
+        guard !ended.isEmpty else { return sample(touches, now: now) }
+        return sample(touches + ended, now: now) + sample(touches, now: now)
+    }
+
+    private mutating func sample(_ touches: [Finger], now: ContinuousClock.Instant) -> [RemoteInput] {
         if touches.isEmpty {
             defer { phase = .cancelled }
             switch phase {
@@ -74,7 +80,7 @@ struct TouchInteraction {
                 return [event(.down, 0), event(.up, 0)]
             case .holding(let button): return [event(.up, button)]
             case .two, .draining:
-                guard now - began <= .milliseconds(450) else { return [] }
+                guard !tapFingers.isEmpty, now - began <= .milliseconds(450) else { return [] }
                 guard target(start) else { return [] }
                 return [event(.down, 1), event(.up, 1)]
             default: return []
@@ -84,54 +90,69 @@ struct TouchInteraction {
         if case .holding = phase {
             guard let finger = touches.first(where: { $0.id == primary }) else {
                 primary = touches[0].id
-                previous = touches[0].position
+                previous = dragPoint(touches[0].position)
                 return []
             }
             return move(to: finger.position)
         }
         guard touches.count <= 2 else { phase = .cancelled; return [] }
         if case .cancelled = phase { return [] }
-        if case .draining = phase { return [] }
+        if phase == .two || phase == .draining {
+            for finger in touches {
+                guard let origin = tapFingers.first(where: { $0.id == finger.id })?.position,
+                      hypot(finger.position.x - origin.x, finger.position.y - origin.y) < 6 else {
+                    tapFingers = []
+                    break
+                }
+            }
+            if phase == .draining {
+                if touches.count != 1 { phase = .cancelled }
+                return []
+            }
+        }
         if touches.count == 2 {
             let a = touches[0].position, b = touches[1].position
             let middle = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
             let distance = max(1, hypot(b.x - a.x, b.y - a.y))
             switch phase {
             case .tap, .moving:
+                if phase == .tap { tapFingers = touches }
                 phase = .two
                 start = middle
                 previous = middle
                 separation = distance
                 return []
-            case .two:
+            case .two, .pan, .scroll:
                 let drift = hypot(middle.x - start.x, middle.y - start.y)
                 let change = abs(distance - separation)
-                guard max(drift, change) >= 6 else { return [] }
-                let horizontal = abs(middle.x - start.x) >= abs(middle.y - start.y)
-                let pan = picture.scale > 1 || (horizontal && picture.coverage.width > 1)
-                phase = change > drift ? .pinch : pan ? .pan : .scroll
+                if change >= 6, change > drift, phase == .two || controls.pinch == .picture {
+                    phase = .pinch
+                } else if drift >= 6 {
+                    if phase == .two {
+                        let horizontal = abs(middle.x - start.x) >= abs(middle.y - start.y)
+                        let pan = picture.scale > 1 || (horizontal && picture.coverage.width > 1)
+                        phase = pan ? .pan : .scroll
+                    }
+                    // Measure a later pinch from the last intentional translation.
+                    start = middle
+                    separation = distance
+                } else if phase == .two { return [] }
             default: break
             }
             let delta = CGPoint(x: middle.x - previous.x, y: middle.y - previous.y)
             defer { previous = middle }
-            if controls.pinch == .picture {
-                // Keep the initial span while scrolling so a gradual pinch can take over.
-                if case .scroll = phase, abs(distance - separation) >= 6 { phase = .pinch }
-                if phase == .pinch || phase == .pan {
-                    picture.zoom(by: distance / separation, at: unit(previous))
-                    picture.pan(by: unit(delta))
-                    separation = distance
-                    return []
-                }
-            }
             if case .pinch = phase {
                 defer { separation = distance }
-                return pinch(by: distance / separation, at: middle, physical: false)
+                if controls.pinch == .application {
+                    return pinch(by: distance / separation, at: middle, physical: false)
+                }
+                picture.zoom(by: distance / separation, at: unit(previous))
             }
-            if case .pan = phase {
+            if phase == .pan || phase == .pinch {
                 picture.pan(by: unit(delta))
                 return []
             }
+            guard delta.y != 0 else { return [] }
             scrollRemainder += delta.y
             guard let wheel = controls.wheel(scrollRemainder), let pixels = wheel.code else { return [] }
             scrollRemainder -= CGFloat(pixels) / controls.scrollingSpeed * (controls.naturalScrolling ? 1 : -1)
@@ -143,7 +164,11 @@ struct TouchInteraction {
         case .two: phase = .draining
         case .pan, .scroll, .pinch: phase = .cancelled
         case .tap:
-            guard hypot(position.x - start.x, position.y - start.y) >= 5 else { return [] }
+            guard hypot(position.x - start.x, position.y - start.y) >= 5 else {
+                previous = dragPoint(position)
+                return []
+            }
+            previous = start
             if mode == .direct {
                 phase = .holding(0)
                 guard target(start) else { return [] }
@@ -157,7 +182,13 @@ struct TouchInteraction {
         return []
     }
 
-    private mutating func move(to position: CGPoint) -> [RemoteInput] {
+    private func dragPoint(_ point: CGPoint) -> CGPoint {
+        guard mode == .direct else { return point }
+        return CGPoint(x: min(size.width, max(0, point.x)), y: min(size.height, max(0, point.y)))
+    }
+
+    private mutating func move(to point: CGPoint) -> [RemoteInput] {
+        let position = dragPoint(point)
         guard previous != position else { return [] }
         let delta = CGPoint(x: position.x - previous.x, y: position.y - previous.y)
         previous = position

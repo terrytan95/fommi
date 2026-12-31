@@ -105,10 +105,10 @@ struct MobileLibrary: View {
     }
 
     @ViewBuilder private var notice: some View {
-        if let problem = model.session.problem {
+        if let problem = model.connectionNotice, model.session.recovery == nil {
             HStack(alignment: .top) {
                 Image(systemName: "info.circle")
-                Text(problem.message).font(.callout)
+                Text(model.noticeText(problem)).font(.callout)
                 Spacer()
                 Button { model.session.finish(nil) } label: { Image(systemName: "xmark.circle") }
                     .accessibilityLabel(L("Dismiss"))

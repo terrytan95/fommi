@@ -31,6 +31,32 @@ final class MacDesktop: HostDesktop {
         let refinement = ScreenRefinement()
     }
     private var current: Capture?
+    private var audio: (stream: SCStream, feed: SystemAudioFeed)?
+
+    func startAudio() throws -> AsyncStream<Data> {
+        guard audio == nil, scope != nil, let filter, screenAllowed else { throw Problem.capture }
+        let feed = SystemAudioFeed()
+        let stream = SCStream(filter: filter, configuration: SystemAudioFeed.configuration(), delegate: feed)
+        try stream.addStreamOutput(feed, type: .audio, sampleHandlerQueue:
+            DispatchQueue(label: "dev.terrytan.Fommi.audio", qos: .userInitiated))
+        audio = (stream, feed)
+        Task { [weak self] in
+            guard self?.audio?.feed === feed else { return }
+            do {
+                try await stream.startCapture()
+                // Revocation can race the asynchronous start.
+                if self?.audio?.feed !== feed { try? await stream.stopCapture() }
+            } catch { feed.packets.continuation.finish() }
+        }
+        return feed.packets.stream
+    }
+
+    func stopAudio() {
+        audio?.feed.packets.continuation.finish()
+        audio?.stream.stopCapture { _ in }
+        audio = nil
+    }
+
     func restartVideo() {
         // Keep the active capture so a lost datagram does not change display scope.
         resetEncoder = true
@@ -171,6 +197,23 @@ final class MacDesktop: HostDesktop {
         return board.setString(text, forType: .string)
     }
 
+    func readClipboard() -> Data? {
+        guard scope != nil, inputAllowed, screenAllowed else { return nil }
+        let board = NSPasteboard.general
+        let count = board.changeCount
+        guard let items = board.pasteboardItems, let bytes = Self.clipboardText(items),
+              count == board.changeCount else { return nil }
+        return bytes
+    }
+
+    static func clipboardText(_ items: [NSPasteboardItem]) -> Data? {
+        guard items.count == 1, let item = items.first, item.types.contains(.string),
+              !item.types.contains(.fileURL),
+              !item.types.contains(.init("org.nspasteboard.ConcealedType")),
+              !item.types.contains(.init("org.nspasteboard.TransientType")) else { return nil }
+        return item.data(forType: .string)
+    }
+
     func inject(_ event: RemoteInput) {
         guard let scope, inputAllowed, screenAllowed else { release(); return }
         pointer.post(event, bounds: scope.bounds)
@@ -179,6 +222,7 @@ final class MacDesktop: HostDesktop {
     func release() { if let scope { pointer.release(in: scope.bounds) } }
 
     func finish() {
+        stopAudio()
         release()
         generation = UUID()
         current?.feed.close()

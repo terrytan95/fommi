@@ -36,7 +36,7 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
     private var touchesByID: [Int: CGPoint] = [:]
     private var gesture: TouchInteraction?
     private var hold: Task<Void, Never>?
-    private var pointerButton: Int?
+    private var mousePress: (id: ObjectIdentifier, button: Int)?
     private var physicalPinch: TouchInteraction?
     private var acquiredFocus = false
     private var lastSize = CGSize.zero
@@ -100,7 +100,7 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
         gesture = nil
         physicalPinch = nil
         touchesByID.removeAll()
-        pointerButton = nil
+        mousePress = nil
         if let model, stream == model.session.key, model.session.focused { model.session.blur() }
     }
 
@@ -119,13 +119,21 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
         guard model.session.canControl, model.session.focused else { return }
         model.session.pointer = state.pointer
         if !model.session.held.isEmpty && events.contains(where: { $0.kind == .keyDown }) { return }
-        for event in events { model.viewer?.send(event) }
+        for event in events {
+            guard send(event, to: model) else { return }
+        }
     }
 
-    private func update() {
+    @discardableResult
+    private func send(_ event: RemoteInput, to model: Workspace) -> Bool {
+        guard model.viewer?.send(event) == true else { cancelInput(); return false }
+        return true
+    }
+
+    private func update(ended: [TouchInteraction.Finger] = []) {
         guard var state = gesture else { return }
         let fingers = touchesByID.map { TouchInteraction.Finger(id: $0.key, position: $0.value) }
-        let events = state.update(fingers)
+        let events = state.update(fingers, ended: ended)
         gesture = fingers.isEmpty ? nil : state
         apply(events, state: state)
         if fingers.isEmpty { hold?.cancel(); hold = nil }
@@ -137,13 +145,14 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
         for touch in touches {
             let point = touch.location(in: self)
             if touch.type == .indirectPointer {
-                guard gesture == nil, pointerButton == nil, model.session.focused else { continue }
-                let button = event?.buttonMask.contains(.secondary) == true ? 1 : 0
-                pointerButton = button
+                guard gesture == nil, mousePress == nil, model.session.focused,
+                      let mask = event?.buttonMask, mask == .primary || mask == .secondary else { continue }
+                let button = mask == .secondary ? 1 : 0
+                mousePress = (ObjectIdentifier(touch), button)
                 mouse(.down, at: point, button: button)
                 continue
             }
-            guard pointerButton == nil else { continue }
+            guard mousePress == nil else { continue }
             let id = Int(bitPattern: ObjectIdentifier(touch))
             touchesByID[id] = point
             if gesture == nil {
@@ -164,7 +173,7 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
         for touch in touches {
             let point = touch.location(in: self)
             if touch.type == .indirectPointer {
-                if pointerButton != nil { mouse(.move, at: point) }
+                if mousePress?.id == ObjectIdentifier(touch) { mouse(.move, at: point) }
             } else {
                 let id = Int(bitPattern: ObjectIdentifier(touch))
                 if touchesByID[id] != nil { touchesByID[id] = point }
@@ -174,29 +183,35 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        var ended: [TouchInteraction.Finger] = []
         for touch in touches {
-            if touch.type == .indirectPointer, let pointerButton {
-                mouse(.up, at: touch.location(in: self), button: pointerButton)
-                self.pointerButton = nil
+            if touch.type == .indirectPointer {
+                guard let mousePress, mousePress.id == ObjectIdentifier(touch) else { continue }
+                mouse(.up, at: touch.location(in: self), button: mousePress.button)
+                self.mousePress = nil
             } else {
-                touchesByID[Int(bitPattern: ObjectIdentifier(touch))] = nil
+                let id = Int(bitPattern: ObjectIdentifier(touch))
+                if touchesByID.removeValue(forKey: id) != nil {
+                    ended.append(.init(id: id, position: touch.location(in: self)))
+                }
             }
         }
-        update()
+        update(ended: ended)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { cancelInput() }
 
     private func mouse(_ kind: RemoteInput.Kind, at point: CGPoint, button: Int? = nil) {
         guard let model = active, model.session.canControl, model.session.focused,
-              let unit = Viewport.normalized(point, in: bounds) else { cancelInput(); return }
+              let unit = Viewport.normalized(point, in: bounds, dragging: mousePress != nil && kind != .down)
+        else { cancelInput(); return }
         let mapped = model.session.transform.fitting(coverage).imagePoint(unit)
         model.session.pointer.point = mapped
-        model.viewer?.send(.init(kind: kind, x: mapped.x, y: mapped.y, code: button))
+        send(.init(kind: kind, x: mapped.x, y: mapped.y, code: button), to: model)
     }
 
     @objc private func hover(_ recognizer: UIHoverGestureRecognizer) {
-        guard gesture == nil, pointerButton == nil, physicalPinch == nil,
+        guard gesture == nil, mousePress == nil, physicalPinch == nil,
               recognizer.state == .began || recognizer.state == .changed,
               let model = active, model.session.canControl else { return }
         let point = recognizer.location(in: self)
@@ -206,17 +221,22 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
     }
 
     @objc private func wheel(_ recognizer: UIPanGestureRecognizer) {
-        guard let model = active, gesture == nil, physicalPinch == nil else { return }
-        if recognizer.state == .began { focus() }
         let delta = recognizer.translation(in: self).y
-        recognizer.setTranslation(.zero, in: self)
+        var remainder = CGPoint.zero
+        defer { recognizer.setTranslation(remainder, in: self) }
+        guard let model = active, gesture == nil, physicalPinch == nil, delta.isFinite,
+              recognizer.state == .began || recognizer.state == .changed || recognizer.state == .ended else { return }
+        if recognizer.state == .began { focus() }
+        guard model.session.canControl, model.session.focused else { return }
         // UIKit already applies the hardware device's scrolling direction.
-        let pixels = Int(min(1200, max(-1200, delta.rounded())))
-        if pixels != 0 { model.viewer?.send(.init(kind: .wheel, code: pixels)) }
+        let rounded = delta.rounded(.toNearestOrEven)
+        remainder.y = delta - rounded
+        let pixels = Int(min(1200, max(-1200, rounded)))
+        if pixels != 0 { send(.init(kind: .wheel, code: pixels), to: model) }
     }
 
     @objc private func pinch(_ recognizer: UIPinchGestureRecognizer) {
-        guard let model = active, gesture == nil, pointerButton == nil else { return }
+        guard let model = active, gesture == nil, mousePress == nil else { return }
         let point = recognizer.location(in: self)
         if recognizer.state == .began {
             focus()
@@ -232,17 +252,21 @@ final class TouchSurface: UIView, UIGestureRecognizerDelegate {
     }
 
     private func keys(_ presses: Set<UIPress>, down: Bool) -> Bool {
-        guard let model = active, model.session.focused else { return false }
-        var handled = false
-        for press in presses {
-            guard let usage = press.key?.keyCode.rawValue else { continue }
-            let input = RemoteInput(kind: down ? .keyDown : .keyUp, code: usage)
-            guard input.valid else { continue }
-            if down { model.session.press(usage) } else { model.session.release(usage) }
-            model.viewer?.send(input)
-            handled = true
+        guard let model = active, model.session.focused else {
+            if acquiredFocus { cancelInput() }
+            return false
         }
-        return handled
+        let events = RemoteInput.keyEvents(presses.compactMap { $0.key?.keyCode.rawValue }, down: down)
+        for input in events {
+            guard let usage = input.code else { continue }
+            if down { model.session.press(usage) }
+            else {
+                guard model.session.held.contains(usage) else { continue }
+                model.session.release(usage)
+            }
+            guard send(input, to: model) else { return true }
+        }
+        return !events.isEmpty
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {

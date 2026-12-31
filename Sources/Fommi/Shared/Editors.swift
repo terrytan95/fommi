@@ -455,6 +455,25 @@ struct SessionPicture: View {
                         .contentShape(.rect)
                 }.actionStyle(circle: true).accessibilityLabel(L("Close picture settings"))
             }
+            if !model.demo, model.session.audio != .unavailable, let viewer = model.viewer {
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle(isOn: Binding(get: { model.session.audio.id != nil }, set: { viewer.setAudio($0) })) {
+                        Label(L("Play system audio"), systemImage: "speaker.wave.2")
+                    }
+                    .toggleStyle(.switch).accessibilityIdentifier("session.systemAudio")
+                    Group {
+                        switch model.session.audio {
+                        case .waiting:
+                            Text(L("Waiting for audio from the Mac. Remote input pauses until approval."))
+                        case .stopped:
+                            Text(L("System audio stopped. Turn it on to request it again."))
+                        case .off:
+                            Text(L("Requires approval on the Mac for each request."))
+                        default: EmptyView()
+                        }
+                    }.font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
             if model.demo || model.session.supportsQuality {
                 PicturePresetMenu(model: model)
             }
@@ -643,9 +662,14 @@ struct DeviceMenu: View {
     let model: Workspace
     let computer: Computer
     @State private var forgetting = false
+    @State private var showingStatus = false
     var body: some View {
         Menu {
             Button(model.connectLabel(computer.id)) { model.performPrimary(computer.id) }
+            if !model.demo {
+                Button(L("Connection status")) { showingStatus = true }
+                    .accessibilityIdentifier("computer.status")
+            }
             Button(L("Picture settings")) { model.panel = .picture(computer.id) }
             Button(L("Edit computer")) { model.panel = .computer(computer.id) }
                 .disabled(model.session.target == computer.id)
@@ -679,10 +703,80 @@ struct DeviceMenu: View {
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
         #endif
         .accessibilityLabel(L("Computer actions") + " · " + computer.displayName)
+        .popover(isPresented: $showingStatus) {
+            DeviceStatus(model: model, computer: computer)
+        }
         .confirmationDialog(L("Forget this pairing?"), isPresented: $forgetting, titleVisibility: .visible) {
             Button(L("Forget pairing"), role: .destructive) { Task { await model.forgetPairing(computer.id) } }
         } message: {
             Text(L("The next connection will require a new identity check. Addresses and preferences stay saved."))
         }
+    }
+}
+
+private struct DeviceStatus: View {
+    let model: Workspace
+    let computer: Computer
+    @State private var selection: String?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        #if os(iOS)
+        ViewThatFits(in: .vertical) {
+            content.fixedSize(horizontal: false, vertical: true)
+            ScrollView { content }
+        }
+        .frame(idealWidth: 340, maxWidth: 420)
+        .presentationDetents([.medium, .large])
+        #else
+        content.frame(width: 340)
+        #endif
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(computer.displayName).font(.headline).lineLimit(2)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button(L("Done")) { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            ConnectionLabel(model: model, computer: computer)
+            if model.session.target != computer.id {
+                let result = model.recentPath(computer.id)
+                if let result {
+                    if let address = result.address, computer.addresses.count > 1 {
+                        Text(String(format: L("Checked %@"), address)).privacySensitive()
+                    }
+                    Text(result.outcome.guidance(forCheck: result.address != nil))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Divider()
+                if !model.library.roles.controller {
+                    Text(Problem.chooseController.message)
+                } else if computer.bridge?.automatic == false {
+                    Text(L("Relay only. Connect to test the bridge and host together."))
+                } else if let first = computer.addresses.first {
+                    let address = selection.flatMap { computer.addresses.contains($0) ? $0 : nil } ?? result?.address ?? first
+                    if computer.addresses.count > 1 {
+                        Picker(L("Addresses"), selection: Binding(get: { address }, set: { selection = $0 })) {
+                            ForEach(computer.addresses, id: \.self) { Text($0) }
+                        }.privacySensitive().disabled(model.paths[computer.id] == .probing)
+                    } else {
+                        Text(first).font(.callout.monospaced()).privacySensitive()
+                    }
+                    Text(L("Checks this address directly without requesting access. Results expire after 30 seconds."))
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button(L("Check Fommi")) {
+                        selection = address
+                        model.checkDevice(computer.id, address: address)
+                    }
+                    .buttonStyle(PrimaryButton(wide: true))
+                    .disabled(!model.canCheck(computer))
+                    .accessibilityIdentifier("computer.check")
+                }
+            }
+        }
+        .padding(20)
     }
 }

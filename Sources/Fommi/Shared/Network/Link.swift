@@ -82,6 +82,17 @@ struct RequestCheck {
     }
 }
 
+// Reserve time for later addresses without shortening a single-route handshake.
+struct DialBudget {
+    let deadline = ContinuousClock.now + .seconds(14)
+
+    func timeout(remaining: Int) throws -> Duration {
+        let time = deadline - .now
+        guard time > .zero else { throw Problem.unreachable }
+        return min(time / remaining, .seconds(remaining == 1 ? 7 : 3))
+    }
+}
+
 @MainActor
 final class Link {
     let connection: NWConnection
@@ -92,6 +103,7 @@ final class Link {
     private var expiry = Problem.timeout
     private var queued = 0
     private var queuedImages = 0
+    private var queuedAudio = 0
     private(set) var closed: Problem?
     var onClose: ((Problem) -> Void)?
 
@@ -124,9 +136,9 @@ final class Link {
         self.init(NWConnection(host: .init(address), port: port, using: parameters))
     }
 
-    func start() async throws -> Fingerprint {
+    func start(timeout: Duration = .seconds(7)) async throws -> Fingerprint {
         if let closed { throw closed }
-        arm(for: .seconds(7), problem: .unreachable)
+        arm(for: timeout, problem: .unreachable)
         connection.stateUpdateHandler = { [weak self] state in
             Task { @MainActor in self?.stateChanged(state) }
         }
@@ -160,6 +172,8 @@ final class Link {
         case .tls: .identity
         case .dns: .nameResolution
         case .posix(.ECONNREFUSED): .portClosed
+        case .posix(.EACCES), .posix(.EPERM): .localNetwork
+        case .posix(.ECANCELED): .cancelled
         case .posix(.ENETDOWN), .posix(.ENETUNREACH), .posix(.EHOSTUNREACH): .noRoute
         default: .unreachable
         }
@@ -200,17 +214,27 @@ final class Link {
         callback?(reason)
     }
 
+    func sendFile(_ message: FileMessage) -> Bool {
+        guard closed == nil, queued < 64 else { return false }
+        send(Packet(type: .file, file: message))
+        return closed == nil
+    }
+
     func send(_ header: Packet, body: Data? = nil, thenClose: Bool = false) {
         guard closed == nil else { return }
-        guard queued < 96, body == nil || queuedImages < 5,
+        let audio = header.type == .audio
+        let image = header.type == .frame
+        if audio && (queuedAudio >= 3 || queued >= 90) { return }
+        guard queued < 96, !image || queuedImages < 5,
               let data = try? header.encode(body: body) else { close(.lost); return }
-        let image = body != nil
+        if audio { queuedAudio += 1 }
         if image { queuedImages += 1 }
         queued += 1
         connection.send(content: data, completion: .contentProcessed { [weak self] error in
             Task { @MainActor in
                 guard let self else { return }
                 self.queued -= 1
+                if audio { self.queuedAudio -= 1 }
                 if image { self.queuedImages -= 1 }
                 if error != nil { self.close(.lost) }
                 else if thenClose { self.close() }
@@ -227,6 +251,12 @@ final class Link {
     func readImage(_ packet: Packet) async throws -> Data {
         guard packet.type == .frame, let count = packet.size,
               (1...Packet.maxImage).contains(count) else { throw Problem.incompatible }
+        return try await exact(count)
+    }
+
+    func readAudio(_ packet: Packet) async throws -> Data {
+        guard packet.type == .audio, let count = packet.size, count.isMultiple(of: 2),
+              (2...SystemAudioBuffer.maxBytes).contains(count) else { throw Problem.incompatible }
         return try await exact(count)
     }
 

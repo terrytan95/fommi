@@ -83,6 +83,7 @@ struct VoicePanel: View {
                     startTask?.cancel()
                     startTask = Task {
                         guard !Task.isCancelled, usable, model.panel == .voice, phase == .active else { return }
+                        model.viewer?.setAudio(false)
                         await speech.start()
                     }
                 }.disabled(speech.busy)

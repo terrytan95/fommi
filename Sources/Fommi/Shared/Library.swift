@@ -16,7 +16,15 @@ enum DeviceKind: String, CaseIterable, Codable {
 
 enum Route: Equatable { case lan, tailscale, subnetRouter }
 enum PathStatus: Equatable {
-    case unknown, checking, unreachable, available(Route, checkedAt: Date)
+    case unknown, checking, probing
+    case recent(Outcome, address: String?, expires: ContinuousClock.Instant)
+    // Only Demo supplies a simulated route.
+    case unreachable, available(Route, checkedAt: Date)
+
+    enum Outcome: Equatable {
+        case replied(verified: Bool)
+        case failed(Problem)
+    }
 }
 
 struct Computer: Identifiable, Codable, Equatable {
@@ -93,13 +101,20 @@ enum Access: Equatable {
 
 struct Host {
     struct Guest: Identifiable, Equatable {
+        struct AudioRequest: Identifiable, Equatable {
+            let id = UUID()
+            let stream: UUID
+            var allowed = false
+        }
         let id = UUID()
         let name: String
         var canControl: Bool
         var awaitingFrame = false
+        var audio: AudioRequest?
     }
 
     var accepting = false
+    var sharesClipboard = false
     var guests: [Guest] = []
     var permissions: [Capability: Access] = [:]
 

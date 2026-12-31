@@ -82,6 +82,9 @@ struct MacSession: View {
             .buttonStyle(.glass(.regular.tint(model.pictureOpen ? theme.soft.opacity(0.3) : nil)))
             .help(L("Picture"))
             .accessibilityAddTraits(model.pictureOpen ? .isSelected : [])
+            if let files = model.session.files {
+                FileButton(model: model, files: files).labelStyle(.iconOnly)
+            }
             Button { model.panel = .keyboard } label: {
                 Label(L("Keyboard"), systemImage: "keyboard")
             }.help(L("Keyboard"))

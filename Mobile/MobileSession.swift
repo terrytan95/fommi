@@ -139,7 +139,7 @@ struct MobileSession: View {
         }
         .persistentSystemOverlays(fullScreen ? .hidden : .automatic)
         .onChange(of: external) { _, _ in setFullScreen(false) }
-        .onChange(of: model.session.key) { _, _ in setFullScreen(false) }
+        .onChange(of: model.session.key?.attempt) { _, _ in setFullScreen(false) }
         .onDisappear { if fullScreen { setFullScreen(false) } }
         .sheet(isPresented: Binding(get: { fullScreen && model.pictureOpen },
                                      set: { if !$0 { model.pictureOpen = false } })) {
@@ -242,6 +242,9 @@ struct MobileSession: View {
                     keyboardButton(floating: true)
                 }
                 Menu {
+                    if let files = model.session.files {
+                        FileButton(model: model, files: files)
+                    }
                     Button { model.session.blur(); model.pictureOpen = true } label: {
                         Label(L("Picture"), systemImage: "slider.horizontal.3")
                     }.accessibilityIdentifier("session.fullscreen.picture")
@@ -268,7 +271,8 @@ struct MobileSession: View {
                         Label(L("Disconnect"), systemImage: "rectangle.portrait.and.arrow.right")
                     }
                 } label: {
-                    Label(L("More actions"), systemImage: "ellipsis").sessionTool(floating: true)
+                    Label(L("More actions"), systemImage: model.session.files?.phase == .incoming ? "arrow.down.doc.fill" : "ellipsis")
+                        .sessionTool(floating: true)
                 }
                 .accessibilityIdentifier("session.fullscreen.more")
             }
@@ -367,6 +371,9 @@ struct MobileSession: View {
                 }
             }
             Spacer(minLength: 0)
+            if let files = model.session.files {
+                FileButton(model: model, files: files).labelStyle(.iconOnly).controlSize(.large).buttonStyle(.glass)
+            }
             if model.demo { DemoTag() }
         }
     }

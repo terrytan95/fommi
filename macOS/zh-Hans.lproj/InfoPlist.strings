@@ -1,1 +1,2 @@
 "NSLocalNetworkUsageDescription" = "连接到你选择的电脑，或在你开启共享后接收请求。";
+"NSAudioCaptureUsageDescription" = "仅在你同意本次会话的音频请求后，共享这台 Mac 的系统音频。";

@@ -3,6 +3,21 @@ import Foundation
 import Testing
 @testable import Fommi
 
+@MainActor @Test func clipboardReadFiltersMarkedAndMultipleItems() {
+    let item = NSPasteboardItem()
+    #expect(item.setString("文本", forType: .string))
+    #expect(MacDesktop.clipboardText([item]) == Data("文本".utf8))
+    #expect(MacDesktop.clipboardText([item, item]) == nil)
+    #expect(MacDesktop.clipboardText([NSPasteboardItem()]) == nil)
+    for marker in [NSPasteboard.PasteboardType.fileURL, .init("org.nspasteboard.ConcealedType"),
+                   .init("org.nspasteboard.TransientType")] {
+        let marked = NSPasteboardItem()
+        #expect(marked.setString("ignored", forType: .string))
+        #expect(marked.setData(Data(), forType: marker))
+        #expect(MacDesktop.clipboardText([marked]) == nil)
+    }
+}
+
 @Test func localizationKeysAndFormatArguments() throws {
     let root = URL(filePath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().appending(path: "Sources/Fommi")

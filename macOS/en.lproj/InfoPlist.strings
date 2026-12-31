@@ -1,1 +1,2 @@
 "NSLocalNetworkUsageDescription" = "Connect to a computer you choose or accept a request after you enable sharing.";
+"NSAudioCaptureUsageDescription" = "Share this Mac’s system audio only when you approve a request for this session.";

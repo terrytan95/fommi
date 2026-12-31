@@ -1,3 +1,4 @@
+import AVFAudio
 import CoreGraphics
 import Foundation
 import SwiftUI
@@ -24,12 +25,25 @@ final class TestDesktop: HostDesktop {
     var resets = 0
     func restartVideo() { resets += 1 }
     var captures = 0
+    var audio: AsyncStream<Data>.Continuation?
+    func startAudio() throws -> AsyncStream<Data> {
+        let packets = AsyncStream<Data>.makeStream(bufferingPolicy: .bufferingNewest(3))
+        audio = packets.continuation
+        return packets.stream
+    }
+    func stopAudio() { audio?.finish(); audio = nil }
     var stall = false
     var approvals = 0
     var options: [DesktopOptions] = []
     var editing = false
     var events = [RemoteInput]()
     var clipboard: [String] = []
+    var clipboardReads = 0
+    var clipboardBytes: Data?
+    func readClipboard() -> Data? {
+        clipboardReads += 1
+        return clipboardBytes
+    }
     var clipboardBusy = false
     func writeClipboard(_ text: String) -> Bool {
         guard !clipboardBusy else { return false }
@@ -73,7 +87,7 @@ private final class LocalPair {
     let screen = TestDesktop()
     let service: HostService
     var record = Computer(name: "Local test", addresses: ["127.0.0.1"], kind: .desktop)
-    private let suite = "dev.terrytan.Fommi.integration." + UUID().uuidString
+    let suite = "dev.terrytan.Fommi.integration." + UUID().uuidString
 
     init(snapshotFolder: URL? = nil) throws {
         host = Workspace(storage: try #require(UserDefaults(suiteName: suite + ".host")))
@@ -117,6 +131,130 @@ private final class LocalPair {
         try await waitFor { self.client.canvas || self.client.session.problem != nil }
         #expect(client.canvas && client.session.canControl == control)
     }
+}
+
+@MainActor @Test func sharingPowerFollowsTheListener() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    let power = pair.host.sharingPower
+    var acquired = 0, released = 0
+    func enable() {
+        pair.service.setKeepAwake(true) {
+            acquired += 1
+            return { released += 1 }
+        }
+    }
+    enable()
+    #expect(acquired == 0 && !power.active)
+    pair.screen.inputAllowed = false
+    pair.service.start()
+    try await waitFor { pair.service.port != nil }
+    #expect(!power.active && !power.unavailable)
+    pair.service.setKeepAwake(true) { nil }
+    #expect(!power.active && power.unavailable && pair.host.host.accepting)
+    enable()
+    enable()
+    #expect(acquired == 1 && power.active && !power.unavailable)
+    pair.host.windowPresented = false
+    #expect(power.active)
+    pair.service.setKeepAwake(false)
+    #expect(!power.active && released == 1 && pair.host.host.accepting)
+    enable()
+    pair.host.allowConnections(false)
+    #expect(!power.active && released == 2 && !pair.host.host.accepting)
+    pair.service.start()
+    try await waitFor { pair.service.port != nil }
+    #expect(!power.active)
+    pair.screen.screenAllowed = false
+    enable()
+    #expect(acquired == 2 && !power.active && pair.service.port == nil)
+}
+
+@MainActor @Test func sharingInterruptionsRevokeControlAndNeverResume() async throws {
+    let events: [(Notification.Name, SharingInterruption)] = [
+        (NSWorkspace.screensDidSleepNotification, .displaySleep),
+        (NSWorkspace.willSleepNotification, .systemSleep),
+        (Notification.Name("com.apple.screenIsLocked"), .lock),
+        (NSWorkspace.sessionDidResignActiveNotification, .userSwitch)
+    ]
+    for (event, expected) in events {
+        let pair = try LocalPair()
+        defer { pair.finish() }
+        try await pair.start()
+        try await pair.grant(control: true)
+        var releases = 0
+        pair.service.setKeepAwake(true) { { releases += 1 } }
+        pair.client.session.focus()
+        pair.client.viewer?.send(.init(kind: .keyDown, code: 4))
+        try await waitFor { !pair.screen.held.keys.isEmpty }
+        pair.host.suspendSessions(for: event)
+        #expect(pair.screen.held.keys.isEmpty && pair.host.host.guests.isEmpty)
+        #expect(pair.host.sharingInterruption == expected && releases == 1)
+        pair.host.suspendSessions(for: NSWorkspace.screensDidSleepNotification)
+        pair.host.suspendSessions(for: NSWorkspace.didWakeNotification)
+        pair.host.suspendSessions(for: NSWorkspace.sessionDidBecomeActiveNotification)
+        #expect(pair.host.sharingInterruption == expected && releases == 1)
+        #expect(pair.service.port == nil && !pair.host.host.accepting && !pair.host.sharingPower.active)
+        try await waitFor { pair.client.session.target == nil }
+        #expect(!pair.client.session.canControl && pair.client.session.media.frame == nil)
+    }
+}
+
+@MainActor @Test func sharingPowerRechecksWaitingHost() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    pair.service.start()
+    try #require(pair.host.startingHost)
+    pair.screen.screenAllowed = false
+    pair.service.permissionChanged()
+    #expect(!pair.host.startingHost && pair.host.hostIssue == .capture)
+    pair.screen.screenAllowed = true
+    pair.service.start()
+    pair.host.suspendSessions(for: SharingInterruption.screenLocked)
+    #expect(!pair.host.startingHost && pair.host.sharingInterruption == .lock)
+    pair.service.start()
+    try await waitFor { pair.service.port != nil }
+    #expect(pair.host.sharingInterruption == nil && !pair.host.sharingPower.active)
+    pair.host.panel = .controlCode
+    pair.service.openCode()
+    try #require(pair.host.controlCode != nil)
+    pair.service.setKeepAwake(true) { {} }
+    pair.screen.screenAllowed = false
+    try await waitFor { pair.service.port == nil }
+    #expect(!pair.host.sharingPower.active && pair.host.controlCode == nil)
+    #expect(!pair.host.host.accepting && pair.host.hostIssue == .capture && pair.screen.approvals == 0)
+}
+
+@MainActor @Test func sharingPowerCannotExtendInputAccess() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    try await pair.start()
+    try await pair.grant(control: true)
+    pair.service.setKeepAwake(true) { {} }
+    pair.client.session.focus()
+    pair.client.viewer?.send(.init(kind: .keyDown, code: 4))
+    try await waitFor { !pair.screen.held.keys.isEmpty }
+    pair.screen.inputAllowed = false
+    pair.service.permissionChanged()
+    #expect(pair.screen.held.keys.isEmpty && pair.host.host.guests.isEmpty && pair.host.host.accepting)
+    // A lost final packet can instead lead to a new, unapproved request.
+    try await waitFor { pair.client.session.target == nil || pair.host.incoming != nil }
+    #expect(!pair.client.session.canControl && pair.client.session.media.frame == nil)
+    #expect(pair.screen.approvals == 1 && pair.host.host.guests.isEmpty)
+    pair.host.library.roles.host = false
+    pair.service.permissionChanged()
+    #expect(!pair.host.sharingPower.active && pair.service.port == nil)
+    try await waitFor { pair.client.session.target == nil }
+}
+
+@MainActor @Test func sharingPowerLeavesDemoAlone() {
+    let demo = Workspace(demoAt: .now)
+    demo.library.roles.host = true
+    demo.allowConnections(true)
+    let service = HostService(model: demo, desktop: TestDesktop(), loopbackOnly: true)
+    service.setKeepAwake(true) { Issue.record("Demo requested idle sleep prevention"); return nil }
+    demo.suspendSessions(for: SharingInterruption.screenLocked)
+    #expect(demo.host.accepting && !demo.sharingPower.active && demo.sharingInterruption == nil)
 }
 
 @MainActor @Test func snapshotOnlyAfterVerifiedPictureAndRemovedOnForget() async throws {
@@ -183,6 +321,138 @@ private final class LocalPair {
     snapshots.setEnabled(false)
     #expect(!SessionSnapshots(storage: defaults, folder: folder).enabled)
     #expect(!FileManager.default.fileExists(atPath: folder.path))
+}
+
+@MainActor @Test func deviceStatusDistinguishesConnectionFailures() throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    let client = pair.client, record = pair.record
+    let unknown = client.status(record).text
+    let other = Computer(name: "Other", addresses: record.addresses, kind: .mini)
+    client.saveComputer(other)
+    var labels = Set<String>()
+    for reason in [Problem.nameResolution, .noRoute, .portClosed, .localNetwork, .changedPeer, .timeout] {
+        client.connect(record.id)
+        #expect(client.status(record).text == Phase.connecting.title)
+        client.invalidatePaths()
+        client.disconnect(reason)
+        client.selection = other.id
+        let state = client.status(record)
+        #expect(!state.available && state.text != unknown)
+        #expect(client.connectionNotice == reason && client.session.problemTarget == record.id)
+        #expect(client.noticeText(reason).contains(record.displayName))
+        #expect(client.status(other).text == unknown)
+        #expect(client.status(record, at: .now + .seconds(31)).text == unknown)
+        labels.insert(state.text)
+    }
+    #expect(labels.count == 6)
+    client.invalidatePaths()
+    #expect(client.connectionNotice == nil && client.status(record).text == unknown)
+    client.connect(record.id)
+    client.disconnect(.cancelled)
+    #expect(client.connectionNotice == nil && client.status(record).text == unknown)
+}
+
+@MainActor @Test func deviceCheckUsesOneSavedAddressWithoutStartingASession() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    pair.service.start()
+    try await waitFor { pair.service.port != nil }
+    let port = try #require(pair.service.port)
+    let client = pair.client, id = pair.record.id
+    var record = pair.record
+    record.addresses.append("saved.local")
+    client.saveComputer(record)
+    let peer = try await pair.host.pairingStore.identity().credentials().fingerprint
+    var opened = [String]()
+    let open: (String, DeviceIdentity) throws -> Fommi.Link = { address, identity in
+        opened.append(address)
+        return try Fommi.Link(address: "127.0.0.1", port: port, device: identity)
+    }
+    client.checkDevice(id, address: "not-saved.local", open: open)
+    #expect(client.paths.isEmpty)
+    client.checkDevice(id, address: "saved.local", open: open)
+    client.checkDevice(id, address: "127.0.0.1", open: open)
+    #expect(client.paths[id] == .probing && !client.canCheck(record))
+    try await waitFor { client.paths[id] != .probing }
+    #expect(opened == ["saved.local"])
+    #expect(client.recentPath(id)?.outcome == .replied(verified: false))
+    #expect(client.recentPath(id)?.address == "saved.local" && !client.status(record).available)
+    #expect(try await client.pairingStore.pins().isEmpty)
+
+    try await client.pairingStore.remember(peer, for: id)
+    await client.refreshPins()
+    #expect(client.paths[id] == nil)
+    client.checkDevice(id, address: "127.0.0.1", open: open)
+    try await waitFor { client.paths[id] != .probing }
+    #expect(client.status(record).available)
+    guard case let .recent(_, _, expiry) = client.paths[id] else {
+        Issue.record("Missing verified result")
+        return
+    }
+    #expect(!client.status(record, at: expiry).available)
+    #expect(client.recentPath(id, at: expiry) == nil)
+    client.invalidatePaths()
+    #expect(!client.status(record).available && client.paths.isEmpty)
+
+    let wrong = try DeviceIdentity().credentials().fingerprint
+    try await client.pairingStore.remember(wrong, for: id)
+    await client.refreshPins()
+    client.checkDevice(id, address: "saved.local", open: open)
+    try await waitFor { client.paths[id] != .probing }
+    #expect(client.recentPath(id)?.outcome == .failed(.changedPeer))
+    #expect(!client.status(record).available && client.pins[id] == wrong)
+    #expect(client.library.computer(id) == record && client.library.recent.isEmpty)
+    #expect(client.session.key == nil && client.viewer == nil && client.connectionNotice == nil)
+    #expect(pair.host.incoming == nil && pair.screen.approvals == 0 && pair.screen.captures == 0)
+}
+
+@MainActor @Test func deviceCheckDiscardsSupersededResultsAndRespectsRelayOnly() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    let client = pair.client, id = pair.record.id
+    client.recordPath(.failed(.noRoute), for: id, expires: .now)
+    try await waitFor { client.paths[id] == nil }
+    client.checkDevice(id, address: "127.0.0.1") { _, _ in
+        client.invalidatePaths()
+        throw Problem.portClosed
+    }
+    try await waitFor { client.paths[id] != .probing }
+    #expect(client.paths.isEmpty)
+    client.checkDevice(id, address: "127.0.0.1") { _, _ in
+        Issue.record("Check should have been cancelled before opening a socket")
+        throw Problem.noRoute
+    }
+    let pending = try #require(client.probe?.task)
+    client.connect(id)
+    client.disconnect(.nameResolution)
+    await pending.value
+    #expect(client.recentPath(id)?.outcome == .failed(.nameResolution))
+    client.checkDevice(id, address: "127.0.0.1") { _, _ in throw Problem.cancelled }
+    try await waitFor { client.paths[id] == nil }
+    client.checkDevice(id, address: "127.0.0.1") { _, _ in throw Problem.timeout }
+    try await waitFor { client.paths[id] != .probing }
+    let outcome = try #require(client.recentPath(id)?.outcome)
+    #expect(outcome == .failed(.timeout))
+    #expect(client.connectionNotice == nil)
+    #expect(outcome.guidance(forCheck: true) != Problem.timeout.message)
+    var edited = pair.record
+    edited.nickname = "New name"
+    client.saveComputer(edited)
+    #expect(client.recentPath(id)?.outcome == outcome)
+    edited.addresses = ["new.local"]
+    client.saveComputer(edited)
+    #expect(client.paths.isEmpty)
+    let pin = try await pair.host.pairingStore.identity().credentials().fingerprint
+    client.library.update(id) {
+        $0.bridge = BridgeRoute(computer: UUID(), bridgePin: pin, destination: pin, automatic: false)
+    }
+    client.checkDevice(id, address: "new.local") { _, _ in Issue.record("Bypassed relay"); throw Problem.noRoute }
+    #expect(client.paths.isEmpty)
+    let demo = Workspace(demoAt: .distantPast)
+    let sample = try #require(demo.library.pinned.first)
+    demo.invalidatePaths()
+    #expect(!demo.canCheck(sample) && demo.status(sample).available)
 }
 
 @MainActor @Test func tailnetAvailabilityNeverBecomesAnApproval() async throws {
@@ -326,6 +596,7 @@ private final class LocalPair {
     pair.service.reply(request.id, allowControl: nil)
     try await waitFor { client.session.target == nil }
     #expect(client.session.problem == .refused && pair.screen.captures == 0)
+    #expect(client.session.recovery == nil)
     #expect(client.library.recent.isEmpty && client.pins.isEmpty)
     let other = try DeviceIdentity().credentials().fingerprint
     try await client.pairingStore.remember(other, for: pair.record.id)
@@ -349,6 +620,8 @@ private final class LocalPair {
     pair.service.permissionChanged()
     try await waitFor { client.session.target == nil }
     #expect(pair.screen.events.isEmpty && !pair.host.host.accepting && pair.host.host.guests.isEmpty)
+    #expect(client.session.problem == .ended, "Unexpected termination: \(String(describing: client.session.problem))")
+    #expect(client.session.recovery == nil)
     #expect(client.session.preview == nil && client.session.media.frame == nil)
 }
 
@@ -360,6 +633,8 @@ private final class LocalPair {
     let client = pair.client
     let old = try #require(client.session.key)
     let date = client.library.recent.first?.lastUsed
+    client.session.transform.zoom(by: 2, at: .init(x: 0.25, y: 0.75))
+    let transform = client.session.transform
     client.session.focus()
     client.viewer?.send(.init(kind: .keyDown, code: 225))
     try await waitFor { pair.screen.held.keys.contains(225) }
@@ -378,7 +653,86 @@ private final class LocalPair {
     client.viewer?.confirm(confirmation.id)
     try await waitFor { client.session.phase == .connected }
     #expect(client.library.recent.first?.lastUsed == date && !client.session.canControl)
+    #expect(client.session.transform == transform)
     #expect(pair.screen.events.filter { $0.kind == .keyDown }.count == 1)
+    pair.screen.stall = true
+    try await waitFor { client.session.target == nil || client.pairing != nil }
+    #expect(client.viewer == nil && client.session.problem == .lost)
+    #expect(client.session.recovery?.target == pair.record.id && client.session.recovery?.transform == transform)
+    client.invalidatePaths()
+    #expect(client.connectionNotice == .lost)
+    client.session.finish(nil)
+    #expect(client.session.recovery == nil)
+}
+
+@MainActor @Test func backgroundRecoveryStartsOneFreshAttemptAndRestoresOnlyTheView() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    let client = pair.client, scene = UUID(), id = pair.record.id
+    let store = ControllerStore(model: client)
+    store.update(scene, phase: .active)
+    try await pair.start()
+    try await pair.grant(control: true)
+    let session = client.session
+    let old = try #require(session.key)
+    let viewer = try #require(client.viewer)
+    session.transform.zoom(by: 3, at: .init(x: 0.2, y: 0.7))
+    let view = session.transform
+    session.focus()
+    session.press(4)
+    #expect(viewer.send(.init(kind: .keyDown, code: 4)))
+    try await waitFor { pair.screen.held.keys.contains(4) }
+    client.panel = .keyboard
+    store.update(scene, phase: .background)
+    store.update(scene, phase: .active)
+    store.update(scene, phase: .active)
+    try await waitFor { pair.host.host.guests.isEmpty }
+    #expect(client.viewer == nil && session.key == nil && session.recovery?.target == id)
+    #expect(!client.canvas && session.media.frame == nil && !session.canControl && client.panel == nil)
+    #expect(session.held.isEmpty && pair.screen.held.keys.isEmpty && pair.host.incoming == nil)
+    let relaunched = Workspace(storage: try #require(UserDefaults(suiteName: pair.suite + ".client")))
+    #expect(relaunched.library.computer(id) != nil && relaunched.session.recovery == nil)
+
+    client.connect(id)
+    let next = try #require(session.key)
+    client.connect(id)
+    #expect(next.attempt != old.attempt && session.key == next && session.recovery == nil)
+    try await waitFor { client.pairing != nil && pair.host.incoming != nil }
+    #expect(session.transform == PictureTransform() && !session.canControl && !client.canvas)
+    pair.service.reply(try #require(pair.host.incoming?.id), allowControl: false)
+    client.viewer?.confirm(try #require(client.pairing?.id))
+    try await waitFor { client.canvas }
+    #expect(session.transform == view && !session.canControl && !session.focused)
+    #expect(!viewer.send(.init(kind: .keyDown, code: 4)))
+    #expect(pair.screen.events.filter { $0.kind == .keyDown }.count == 1)
+    client.disconnect()
+    store.update(scene, phase: .background)
+    #expect(session.recovery == nil)
+}
+
+@MainActor @Test(arguments: [false, true])
+func backgroundRecoveryRejectsChangedIdentityBeforeDialing(replaceController: Bool) async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    let client = pair.client, scene = UUID(), id = pair.record.id
+    let store = ControllerStore(model: client)
+    store.update(scene, phase: .active)
+    try await pair.start()
+    try await pair.grant(control: false)
+    store.update(scene, phase: .background)
+    try await waitFor { pair.host.host.guests.isEmpty }
+    if replaceController {
+        let pin = try #require(client.pins[id])
+        client.pairingStore = try TemporaryVault()
+        try await client.pairingStore.remember(pin, for: id)
+    } else {
+        try await client.pairingStore.forget(id)
+    }
+    store.update(scene, phase: .active)
+    client.connect(id)
+    try await waitFor { client.session.target == nil || client.pairing != nil }
+    #expect(client.session.problem == .changedPeer && client.session.recovery == nil)
+    #expect(pair.host.incoming == nil && client.viewer == nil && client.session.media.frame == nil)
 }
 
 @MainActor @Test func pendingRequestsAndStaleAnswersCannotShare() async throws {
@@ -434,6 +788,39 @@ private final class LocalPair {
     #expect(pair.client.host.guests.isEmpty && pair.host.host.accepting)
 }
 
+@MainActor @Test(arguments: [false, true])
+func addressFallbackSkipsSilentSocketButStopsAtWrongPeer(silent: Bool) async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    let host = try DeviceIdentity()
+    let listener = try Listener(device: host, loopbackOnly: true)
+    var sockets = [Fommi.Link]()
+    defer { listener.stop(); sockets.forEach { $0.close() } }
+    listener.start { issue in
+        if let issue { Issue.record("Listener failed: \(issue)") }
+    } accept: { connection in
+        let channel = Fommi.Link(connection)
+        sockets.append(channel)
+        if silent && sockets.count == 1 { return }
+        Task {
+            do {
+                _ = try await channel.start()
+                if silent, try await channel.read().type == .hello { channel.send(Packet(type: .busy)) }
+            } catch { if silent { Issue.record(error) } }
+        }
+    }
+    try await waitFor { listener.port != nil }
+    let pin = try (silent ? host : DeviceIdentity()).credentials().fingerprint
+    try await pair.client.pairingStore.remember(pin, for: pair.record.id)
+    pair.record.addresses = ["127.0.0.1", "localhost"]
+    let key = try #require(pair.client.session.begin(pair.record.id, preferences: Picture()))
+    pair.client.startViewer(pair.record, token: key, port: try #require(listener.port))
+    try await waitFor { pair.client.session.problem != nil }
+    #expect(sockets.count == (silent ? 2 : 1))
+    #expect(pair.client.session.problem == (silent ? .busy : .changedPeer))
+    #expect(pair.client.pairing == nil && pair.client.library.recent.isEmpty)
+}
+
 @MainActor @Test func addressFallbackKeepsRecordAndRequiresTheSameIdentity() async throws {
     let pair = try LocalPair()
     defer { pair.finish() }
@@ -483,13 +870,21 @@ private final class LocalPair {
     store.devices = [try JSONDecoder().decode(TrustedDevice.self, from: JSONEncoder().encode(legacy))]
     #expect(store.devices.first?.displayName == L("Unnamed device"))
     #expect(client.pins[pair.record.id] == saved.host)
+    client.viewer?.setAudio(true)
+    try await waitFor { host.host.guests.first?.audio != nil }
+    let audio = try #require(host.host.guests.first?.audio)
+    pair.service.answerAudio(audio.id, allow: true)
+    #expect(pair.screen.audio != nil)
     client.disconnect()
     try await waitFor { host.host.guests.isEmpty }
+    #expect(pair.screen.audio == nil)
 
     let token = try #require(client.session.begin(pair.record.id, preferences: Picture()))
     client.startViewer(pair.record, token: token, port: try #require(pair.service.port))
     try await waitFor { client.canvas || host.incoming != nil || client.session.problem != nil }
     #expect(client.session.canControl && client.canvas && client.pairing == nil && host.incoming == nil)
+    pair.service.answerAudio(audio.id, allow: true)
+    #expect(client.session.audio == .off && host.host.guests.first?.audio == nil && pair.screen.audio == nil)
     #expect(store.devices == [saved])
     host.revokeTrust(legacy)
     try await waitFor { client.session.target == nil && host.host.guests.isEmpty }
@@ -585,13 +980,29 @@ private final class LocalPair {
     let bytes = Data(String(repeating: "?", count: 4096).utf8)
     let wire = try Packet(type: .clipboard, clipboardText: bytes).encode()
     #expect(try Packet.parse(Data(wire.dropFirst(4))).clipboardText == bytes)
+    let id = UUID()
+    let reply = try Packet(type: .clipboardReply, clipboardID: id, clipboardText: bytes).encode()
+    #expect(try Packet.parse(Data(reply.dropFirst(4))).clipboardText == bytes)
     for invalid in [Data(), Data([0]), Data([255]), bytes + Data([1])] {
         #expect(throws: Problem.incompatible) { try Packet(type: .clipboard, clipboardText: invalid).encode() }
+        let data = try JSONEncoder().encode(Packet(type: .clipboardReply, clipboardID: id, clipboardText: invalid))
+        #expect(throws: Problem.incompatible) { try Packet.parse(data) }
     }
     for invalid in [Packet(type: .clipboard), Packet(type: .hello, clipboardText: bytes),
-                    Packet(type: .pull, acceptsClipboard: true), Packet(type: .clipboardResult)] {
+                    Packet(type: .pull, acceptsClipboard: true), Packet(type: .clipboardResult),
+                    Packet(type: .clipboardRead, clipboardID: id, clipboardText: bytes),
+                    Packet(type: .clipboardReply, clipboardID: id, clipboardResult: .copied)] {
         let data = try JSONEncoder().encode(invalid)
         #expect(throws: Problem.incompatible) { try Packet.parse(data) }
+    }
+}
+
+@Test func clipboardReadRejectsMisplacedFields() {
+    for json in [#"{"type":"pull","sharesClipboard":true}"#,
+                 #"{"type":"offer","sharesClipboard":false}"#,
+                 #"{"type":"hello","clipboardID":"519D3710-778B-42A5-A557-20E57079D3A3"}"#,
+                 #"{"type":"clipboardRead"}"#, #"{"type":"clipboardReply","clipboardText":"YQ=="}"#] {
+        #expect(throws: Problem.incompatible) { try Packet.parse(Data(json.utf8)) }
     }
 }
 
@@ -599,9 +1010,89 @@ private final class LocalPair {
     let pair = try LocalPair()
     defer { pair.finish() }
     #expect(!pair.host.clipboardEnabled && !pair.client.clipboardEnabled)
+    #expect(!pair.host.host.sharesClipboard)
     try await pair.start()
     try await pair.grant(control: true)
     #expect(!pair.client.session.acceptsClipboard && pair.client.viewer?.sendClipboard("off") == false)
+    pair.client.panel = .keyboard
+    #expect(!pair.client.session.sharesClipboard && pair.client.viewer?.requestClipboard { _ in true } == false)
+    #expect(pair.screen.clipboardReads == 0)
+}
+
+@MainActor @Test func clipboardReadRequiresOneLiveRequestAndIndependentConsent() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    pair.host.host.sharesClipboard = true
+    let text = "测试\nFommi 🚀"
+    pair.screen.clipboardBytes = Data(text.utf8)
+    try await pair.start()
+    let viewer = try #require(pair.client.viewer)
+    let session = pair.client.session
+    var copies = 0
+    func copy(_ value: String) -> Bool {
+        copies += 1
+        return value == text
+    }
+    #expect(!viewer.requestClipboard(copy: copy))
+    try await pair.grant(control: true)
+    #expect(session.sharesClipboard && !session.acceptsClipboard && !viewer.sendClipboard("off"))
+    #expect(!viewer.requestClipboard(copy: copy))
+    pair.client.panel = .keyboard
+    #expect(pair.screen.clipboardReads == 0 && copies == 0)
+    #expect(viewer.requestClipboard(copy: copy))
+    #expect(!viewer.requestClipboard(copy: copy))
+    try await waitFor { session.clipboardRead.id == nil }
+    guard case .copied = session.clipboardRead else { Issue.record("Copy failed"); return }
+    #expect(pair.screen.clipboardReads == 1 && copies == 1)
+    pair.client.disconnect()
+    #expect(!session.sharesClipboard && !viewer.requestClipboard(copy: copy))
+    try await waitFor { pair.host.host.guests.isEmpty }
+    #expect(!pair.host.host.sharesClipboard)
+}
+
+@MainActor @Test(arguments: [true, false])
+func clipboardReadRefusesRevokedOrOversizedText(revoked: Bool) async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    pair.host.host.sharesClipboard = true
+    pair.screen.clipboardBytes = Data((revoked ? "blocked" : String(repeating: "字", count: 1366)).utf8)
+    try await pair.start()
+    try await pair.grant(control: true)
+    let viewer = try #require(pair.client.viewer)
+    let session = pair.client.session
+    pair.client.panel = .keyboard
+    if revoked { pair.host.host.sharesClipboard = false }
+    #expect(viewer.requestClipboard { _ in Issue.record("Unexpected clipboard write"); return false })
+    try await waitFor { session.clipboardRead.id == nil }
+    guard case .unavailable = session.clipboardRead else { Issue.record("Read accepted"); return }
+    #expect(pair.screen.clipboardReads == (revoked ? 0 : 1) && session.canControl)
+}
+
+@MainActor @Test func clipboardReadDropsLateReplies() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    pair.host.host.sharesClipboard = true
+    pair.screen.clipboardBytes = Data("ignored".utf8)
+    try await pair.start()
+    try await pair.grant(control: true)
+    let viewer = try #require(pair.client.viewer)
+    pair.client.panel = .keyboard
+    #expect(viewer.requestClipboard { _ in Issue.record("Late reply copied"); return false })
+    pair.client.panel = nil
+    pair.client.panel = .keyboard
+    #expect(pair.client.session.clipboardRead.id == nil)
+    // A late reply must not consume a subsequent request with a different ID.
+    let id = UUID()
+    pair.client.session.clipboardRead = .waiting(id, .now + .seconds(5)) { _ in
+        Issue.record("Mismatched reply copied")
+        return false
+    }
+    try await waitFor { pair.screen.clipboardReads == 1 }
+    let captures = pair.screen.captures
+    try await waitFor { pair.screen.captures > captures + 1 }
+    #expect(pair.client.session.canControl && pair.client.session.clipboardRead.id == id)
+    pair.client.session.blur()
+    #expect(pair.client.session.clipboardRead.id == nil)
 }
 
 @MainActor @Test func clipboardResumesOnlyForRecentCopiesOnTheSameMac() async throws {
@@ -614,8 +1105,11 @@ private final class LocalPair {
     client.clipboardEnabled = true
     try await pair.start()
     try await pair.grant(control: true)
-    #expect(!client.newCopy(12, starting: true))
-    #expect(client.newCopy(13, starting: false))
+    #expect(!client.newCopy(11, starting: true))
+    #expect(client.newCopy(12, starting: false))
+    #expect(!client.newCopy(12, starting: false))
+    // A copy from the Mac advances the baseline before iOS delivers its change notification.
+    #expect(!client.newCopy(13, starting: true))
     #expect(!client.newCopy(13, starting: false))
     store.update(id, phase: .inactive)
     store.update(id, phase: .active)
@@ -642,6 +1136,144 @@ private final class LocalPair {
     #expect(client.clipboardMarker == nil)
 }
 
+@MainActor @Test func systemAudioRequiresFreshHostConsentAndStopsWithSession() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    let session = pair.client.session
+    var engine = AVAudioEngine()
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+    session.audioPlayer = SystemAudioPlayer {
+        engine = AVAudioEngine()
+        try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 512)
+        return engine
+    }
+    try await pair.start()
+    let viewer = try #require(pair.client.viewer)
+    viewer.setAudio(true)
+    #expect(session.audio == .off && pair.screen.audio == nil)
+    try await pair.grant(control: false)
+    #expect(session.audio == .off && !engine.isRunning)
+    func request() async throws -> Fommi.Host.Guest.AudioRequest {
+        viewer.setAudio(true)
+        try await waitFor { pair.host.host.guests.first?.audio?.stream == session.audio.id && session.audio.id != nil }
+        return try #require(pair.host.host.guests.first?.audio)
+    }
+    let denied = try await request()
+    #expect(!denied.allowed && pair.screen.audio == nil)
+    pair.service.answerAudio(denied.id, allow: false)
+    try await waitFor { session.audio == .stopped }
+    let pending = try await request()
+    pair.service.answerAudio(denied.id, allow: true)
+    #expect(pair.screen.audio == nil)
+    pair.service.answerAudio(pending.id, allow: true)
+    let feed = try #require(pair.screen.audio)
+    #expect(session.audio == .waiting(pending.stream) && !engine.isRunning)
+    feed.yield(try #require(try testAudioPCM(0.5, frames: 1440)))
+    try await waitFor { session.audio == .receiving(pending.stream) }
+    let output = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 512))
+    let status = try engine.renderOffline(512, to: output)
+    #expect(status == .success && output.frameLength == 512)
+    let samples = try #require(output.floatChannelData)
+    #expect((0.45...0.55).contains(samples[0][256]))
+    viewer.setAudio(false)
+    #expect(!engine.isRunning && session.audio == .off)
+    try await waitFor { pair.screen.audio == nil }
+    let next = try await request()
+    pair.service.answerAudio(next.id, allow: true)
+    feed.yield(try #require(try testAudioPCM(1)))
+    pair.screen.audio?.yield(try #require(try testAudioPCM(0)))
+    try await waitFor { session.audio == .receiving(next.stream) }
+    #expect(try engine.renderOffline(512, to: output) == .success)
+    #expect(samples[0][256] == 0)
+    pair.service.answerAudio(next.id, allow: false)
+    try await waitFor { session.audio == .stopped }
+    #expect(!engine.isRunning && pair.screen.audio == nil && session.phase == .connected)
+    let final = try await request()
+    pair.service.answerAudio(final.id, allow: true)
+    pair.screen.audio?.yield(try #require(try testAudioPCM(1)))
+    try await waitFor { engine.isRunning }
+    pair.client.disconnect()
+    #expect(session.audio == .unavailable && !engine.isRunning)
+    try await waitFor { pair.screen.audio == nil && pair.host.host.guests.isEmpty }
+}
+
+@MainActor @Test func systemAudioApprovalBlocksRemoteInputAndRechecksScope() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    try await pair.start()
+    try await pair.grant(control: true)
+    let viewer = try #require(pair.client.viewer)
+    #expect(pair.screen.audio == nil)
+    viewer.setAudio(true)
+    try await waitFor { pair.host.host.guests.first?.audio != nil }
+    let request = try #require(pair.host.host.guests.first?.audio)
+    #expect(pair.client.sendControlKeys(RemoteInput.chord(40)))
+    let before = pair.screen.captures
+    try await waitFor { pair.screen.captures > before + 5 }
+    #expect(pair.screen.events.isEmpty)
+    viewer.setAudio(false)
+    #expect(pair.client.sendControlKeys(RemoteInput.chord(41)))
+    try await waitFor { pair.screen.events.count == 2 }
+    #expect(pair.screen.events == RemoteInput.chord(41))
+    viewer.setAudio(true)
+    try await waitFor { pair.host.host.guests.first?.audio != nil }
+    let retry = try #require(pair.host.host.guests.first?.audio)
+    #expect(retry.id != request.id)
+    pair.screen.screenAllowed = false
+    pair.service.answerAudio(retry.id, allow: true)
+    #expect(pair.screen.audio == nil)
+    pair.service.permissionChanged()
+    try await waitFor { pair.client.session.audio == .unavailable }
+}
+
+@MainActor @Test(arguments: [true, false])
+func hostReviewProtectsBothClipboardDirections(audio: Bool) async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    pair.host.host.sharesClipboard = true
+    pair.host.clipboardEnabled = true
+    pair.screen.clipboardBytes = Data("local".utf8)
+    try await pair.start()
+    try await pair.grant(control: true)
+    let viewer = try #require(pair.client.viewer)
+    let session = pair.client.session
+    if audio {
+        viewer.setAudio(true)
+        try await waitFor { pair.host.host.guests.first?.audio != nil }
+    } else {
+        try await waitFor { pair.host.guestFiles != nil }
+        pair.host.panel = .guestFiles
+    }
+    pair.client.panel = .keyboard
+    #expect(viewer.requestClipboard { _ in Issue.record("Read during host review"); return false })
+    #expect(viewer.sendClipboard("remote"))
+    try await waitFor { session.clipboardRead.id == nil && session.clipboardState != .sending }
+    #expect(pair.screen.clipboardReads == 0 && pair.screen.clipboard.isEmpty)
+    #expect(session.clipboardState == .retry && session.canControl)
+}
+
+@MainActor @Test func systemAudioFailuresLeaveVideoConnected() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    let session = pair.client.session
+    session.audioPlayer = SystemAudioPlayer { throw Problem.rendering }
+    try await pair.start()
+    try await pair.grant(control: true)
+    for captureFailure in [true, false] {
+        pair.client.viewer?.setAudio(true)
+        try await waitFor { pair.host.host.guests.first?.audio != nil }
+        let request = try #require(pair.host.host.guests.first?.audio)
+        pair.service.answerAudio(request.id, allow: true)
+        let feed = try #require(pair.screen.audio)
+        if captureFailure { feed.finish() }
+        else { feed.yield(Data(count: 960)) }
+        try await waitFor { session.audio == .stopped && pair.screen.audio == nil }
+        let before = pair.screen.captures
+        try await waitFor { pair.screen.captures > before }
+        #expect(session.phase == .connected && session.canControl)
+    }
+}
+
 @MainActor @Test func clipboardWritesRequireLiveControlAndHostConsent() async throws {
     let pair = try LocalPair()
     defer { pair.finish() }
@@ -650,6 +1282,7 @@ private final class LocalPair {
     try await pair.start()
     let viewer = try #require(pair.client.viewer)
     pair.client.clipboardEnabled = true
+    #expect(!session.sharesClipboard)
     #expect(pair.client.automaticClipboardSession == nil)
     #expect(!viewer.sendClipboard("pending"))
     try await pair.grant(control: true)
@@ -697,11 +1330,12 @@ func clipboardResetsOnReconnect(state: Session.ClipboardState) async throws {
     #expect(session.clipboardState == .idle && !session.acceptsClipboard && session.nextClipboardWrite == nil)
 }
 
-@MainActor @Test(arguments: [false, true])
-func hostRejectsOutOfScopeInputIndependentlyOfControllerUI(clipboard: Bool) async throws {
+@MainActor @Test(arguments: [Packet.Kind.input, .clipboard, .clipboardRead], [false, true])
+func hostRejectsOutOfScopeInputIndependentlyOfControllerUI(kind: Packet.Kind, beforeFrame: Bool) async throws {
     let pair = try LocalPair()
     defer { pair.finish() }
-    pair.host.clipboardEnabled = clipboard
+    pair.host.clipboardEnabled = kind == .clipboard
+    pair.host.host.sharesClipboard = kind == .clipboardRead
     pair.service.start()
     try await waitFor { pair.service.port != nil }
     let port = try #require(pair.service.port)
@@ -714,22 +1348,27 @@ func hostRejectsOutOfScopeInputIndependentlyOfControllerUI(clipboard: Bool) asyn
     #expect(offer.requestChallenge == nil)
     let request = try #require(pair.host.incoming)
     #expect(request.approvalName == nil)
-    pair.service.reply(request.id, allowControl: false)
+    pair.service.reply(request.id, allowControl: beforeFrame)
     let grant = try await client.read()
-    #expect(grant.control == false)
-    client.send(.init(type: .pull, picture: Picture()))
-    let frame = try await client.read()
-    _ = try await client.readImage(frame)
-    let applied = try #require(frame.picture)
-    #expect(offer.video == nil && frame.parameters == nil)
-    #expect(offer.choices?.contains(applied) == true)
-    if clipboard {
+    #expect(grant.control == beforeFrame)
+    if !beforeFrame {
+        client.send(.init(type: .pull, picture: Picture()))
+        let frame = try await client.read()
+        _ = try await client.readImage(frame)
+        let applied = try #require(frame.picture)
+        #expect(offer.video == nil && frame.parameters == nil)
+        #expect(offer.choices?.contains(applied) == true)
+    }
+    if kind == .clipboardRead {
+        client.send(.init(type: .clipboardRead, clipboardID: UUID()))
+    } else if kind == .clipboard {
         client.send(.init(type: .clipboard, clipboardText: Data("view only".utf8)))
     } else {
         client.send(.init(type: .input, input: RemoteInput(kind: .keyDown, code: 4)))
     }
     try await waitFor { pair.host.host.guests.isEmpty }
     #expect(pair.screen.events.isEmpty && pair.screen.held.keys.isEmpty && pair.screen.clipboard.isEmpty)
+    #expect(pair.screen.clipboardReads == 0)
 }
 
 @MainActor @Test func mobileWindowTracksAutoAndDrainsBeforeManualChanges() async throws {
@@ -743,6 +1382,9 @@ func hostRejectsOutOfScopeInputIndependentlyOfControllerUI(clipboard: Bool) asyn
     session.viewportPixels = CGSize(width: 1179, height: 663)
     try await waitFor { session.picture.applied?.resolution == .hd }
     #expect(session.picture.requested == Picture() && session.media.frame?.width == 1280)
+    pair.client.streamQuality = .detail
+    try await waitFor { session.picture.applied?.resolution == .r1600x900 }
+    #expect(session.picture.requested == Picture() && session.media.frame?.width == 1600)
     let manual = Picture(resolution: .r800x600, rate: .twenty)
     pair.client.applyPicture(manual)
     session.viewportPixels = CGSize(width: 2532, height: 1170)
@@ -970,4 +1612,129 @@ func tileStreamAutoResizeKeepsItsBaseAcrossPendingManualChange() async throws {
     #expect(pair.screen.held.buttons.isEmpty && client.session.canControl)
     client.session.blur()
     #expect(!viewer.send(down))
+}
+
+@MainActor @Test func fileTransferRequiresControlAndKeepsFramesMoving() async throws {
+    let pair = try LocalPair()
+    let root = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    let folder = root.appending(path: "inbox")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { pair.finish(); try? FileManager.default.removeItem(at: root) }
+    try await pair.start()
+    let client = pair.client
+    #expect(client.session.files == nil && pair.host.guestFiles == nil)
+    try await pair.grant(control: true)
+    try await waitFor { pair.host.guestFiles != nil }
+    let host = try #require(pair.host.guestFiles)
+    let controller = try #require(client.session.files)
+    let source = root.appending(path: "测试.bin")
+    let target = folder.appending(path: source.lastPathComponent)
+    let payload = Data(repeating: 255, count: 128 * 1024 + 7)
+    try payload.write(to: source)
+    controller.pick(source, selection: controller.selection)
+    try await waitFor { host.phase == .incoming }
+    #expect(host.name == source.lastPathComponent && host.count == payload.count)
+    #expect(controller.phase == .waiting && !FileManager.default.fileExists(atPath: target.path))
+    host.cancel()
+    try await waitFor { controller.phase == .cancelled }
+
+    client.session.focus()
+    client.viewer?.send(.init(kind: .keyDown, code: 4))
+    try await waitFor { pair.screen.held.keys.contains(4) }
+    pair.host.panel = .guestFiles
+    #expect(pair.screen.held.keys.isEmpty)
+    client.viewer?.send(.init(kind: .text, text: "blocked"))
+    controller.pick(source, selection: controller.selection)
+    try await waitFor { host.phase == .incoming }
+    #expect(!pair.screen.events.contains { $0.text == "blocked" })
+    host.pick(folder, selection: host.selection)
+    try await waitFor { host.offset > 0 }
+    let frames = pair.screen.captures
+    pair.host.panel = nil
+    client.viewer?.send(.init(kind: .text, text: "live"))
+    try await waitFor { controller.phase == .sent }
+    #expect(pair.screen.captures > frames && pair.screen.events.contains { $0.text == "live" })
+    #expect(host.phase == .saved && client.session.canControl)
+    #expect(try Data(contentsOf: target) == payload)
+
+    try Data([7]).write(to: source)
+    controller.pick(source, selection: controller.selection)
+    try await waitFor { host.phase == .incoming }
+    host.pick(folder, selection: host.selection)
+    try await waitFor { controller.phase == .failed }
+    #expect(host.phase == .exists && client.session.canControl)
+    #expect(try Data(contentsOf: target) == payload)
+
+    let empty = root.appending(path: "empty")
+    try Data().write(to: empty)
+    host.pick(empty, selection: host.selection)
+    try await waitFor { controller.phase == .incoming }
+    controller.pick(folder, selection: controller.selection)
+    try await waitFor { host.phase == .sent }
+    #expect(try Data(contentsOf: folder.appending(path: "empty")).isEmpty)
+
+    host.pick(target, selection: host.selection)
+    try await waitFor { controller.phase == .incoming }
+    controller.pick(root, selection: controller.selection)
+    try await waitFor { controller.offset > 0 }
+    host.cancel()
+    try await waitFor { controller.phase == .cancelled }
+    #expect(try Data(contentsOf: source) == Data([7]))
+    host.pick(target, selection: host.selection)
+    try await waitFor { controller.phase == .incoming }
+    let pending = controller.selection
+    client.disconnect()
+    controller.pick(folder, selection: pending)
+    try await waitFor { pair.host.guestFiles == nil }
+    #expect(client.session.files == nil && !host.busy && !controller.busy)
+}
+
+@MainActor @Test func stoppingViewerClosesPendingTransfersImmediately() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    pair.host.host.sharesClipboard = true
+    try await pair.start()
+    try await pair.grant(control: true)
+    let client = pair.client
+    let files = try #require(client.session.files)
+    files.receive(.init(id: UUID(), action: .offer(name: "pending", count: 2)))
+    try #require(files.busy)
+    client.panel = .files
+    client.viewer?.stop()
+    #expect(!files.busy && client.session.files == nil && client.panel == nil)
+    #expect(!client.session.sharesClipboard)
+}
+
+@MainActor @Test func fileTransferUnavailableForViewOnly() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    try await pair.start()
+    try await pair.grant(control: false)
+    #expect(pair.client.session.files == nil && pair.host.guestFiles == nil)
+}
+
+@MainActor @Test func fileTransferWaitsForControllerOptIn() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    pair.service.start()
+    try await waitFor { pair.service.port != nil }
+    let port = try #require(pair.service.port)
+    let link = try Link(address: "127.0.0.1", port: port, device: DeviceIdentity())
+    defer { link.close() }
+    _ = try await link.start()
+    link.send(.init(type: .hello))
+    let offer = try await link.read()
+    #expect(offer.acceptsFiles == true)
+    pair.service.reply(try #require(pair.host.incoming?.id), allowControl: true)
+    #expect(try await link.read().control == true)
+    for _ in 0..<2 {
+        link.send(.init(type: .pull, picture: Picture()))
+        let frame = try await link.read()
+        _ = try await link.readImage(frame)
+        #expect(pair.host.guestFiles == nil)
+    }
+    let message = FileMessage(id: UUID(), action: .offer(name: "unnegotiated", count: 1))
+    link.send(.init(type: .file, file: message))
+    try await waitFor { pair.host.host.guests.isEmpty }
+    #expect(pair.host.guestFiles == nil)
 }

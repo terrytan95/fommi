@@ -54,7 +54,7 @@ Apple device identity and controller bindings use separate Keychain records. App
 
 ## Wire protocol
 
-TCP port 49271 carries one ordered TLS stream. Headers are UTF-8 JSON preceded by a four-byte unsigned big-endian byte length in 1…8192. Only a frame may have a body. Its declared byte length is in 1…4194304. Decoders check JPEG, H.264 and HEVC dimensions against the approved setting before allocating the decoded image.
+TCP port 49271 carries one ordered TLS stream. Headers are UTF-8 JSON preceded by a four-byte unsigned big-endian byte length in 1…8192. A frame body contains 1…4194304 bytes. An audio body contains an even number of bytes in 2…3840. Decoders check JPEG, H.264 and HEVC dimensions against the approved setting before allocating the decoded image.
 
 | Direction | Message | Effect |
 | --- | --- | --- |
@@ -72,6 +72,13 @@ TCP port 49271 carries one ordered TLS stream. Headers are UTF-8 JSON preceded b
 | Controller → host | input | Sends a bounded pointer, wheel, USB keyboard usage, Unicode commit or release. |
 | Controller → host | clipboard | Sends up to 4096 bytes of UTF-8 plain text on the approved control link after the first frame. |
 | Host → controller | clipboardResult | Reports whether the host wrote the text locally. |
+| Controller → host | clipboardRead | Requests plain text once with a fresh clipboardID after an offer with sharesClipboard and the first controlled frame. |
+| Host → controller | clipboardReply | Echoes clipboardID with up to 4096 bytes of UTF-8 text. Missing text means the request failed. |
+| Controller → host | audioRequest | Requests system sound after the first frame, only if the offer included `systemAudio: true`. |
+| Host → controller | audio | Sends 48 kHz mono signed 16-bit little-endian PCM with the approved request’s audioID. |
+| Controller → host | filesReady | Opts into file transfer after the first controlled frame and an offer with acceptsFiles. |
+| Either | file | Exchanges one file offer, receiver credits, chunks or a terminal status for the selected transfer ID. |
+| Either | audioStop | Declines, cancels or stops one audioID. Video continues. |
 | Either | end | Ends the attempt without automatically reconnecting. |
 | Host → controller | denied or captureFailed | Ends the scope and clears media. |
 
@@ -89,9 +96,15 @@ Direct input uses the inverse of the local image transform. Trackpad gestures ac
 
 ## Media and input
 
-One ScreenCaptureKit stream belongs to one approved main-display scope and picture configuration. Its single-slot buffer drops superseded images. On quiet desktops the Mac requests a fresh still after 450 ms without a new frame. Blank, suspended or stopped capture invalidates the buffer. Permission, geometry and generation checks also run around capture and before sending. Windows uses GDI on the current interactive desktop and JPEG on the wire. HDR, virtual displays, multiple source displays, audio and file transfer have no advertised support.
+One ScreenCaptureKit video stream belongs to one approved main-display scope and picture configuration. Its single-slot buffer drops superseded images. On quiet desktops the Mac requests a fresh still after 450 ms without a new frame. Blank, suspended or stopped capture invalidates the buffer. Permission, geometry and generation checks also run around capture and before sending. Windows uses GDI on the current interactive desktop and JPEG on the wire. HDR, virtual displays and multiple source displays have no advertised support.
 
-Mac hosts opt into receiving clipboard text per device. The offer advertises acceptsClipboard only when enabled. The host checks control permission again on every write and confines the pasteboard change to this Mac. There is no remote pasteboard read or automatic paste. The iOS sender can opt into foreground copy notifications. A brief app switch keeps only a change counter bound to the computer and its pin for up to 60 seconds. Backgrounding ends control as usual. On return to an authorized session with the same Mac, a changed counter can send the latest text. The manual Paste button is independent of automatic sending. Windows peers omit this feature.
+File transfer requires control and opt-in from both peers. The sender selects one regular file up to 8 MiB. The receiver explicitly chooses a folder before requesting data in chunks of up to 4096 bytes. Saving rechecks permission and uses an exclusive rename to avoid overwriting an existing file. Cancellation, disconnection and 60 seconds without progress release the pending transfer.
+
+System audio starts off. In Picture, a Mac, iPhone or iPad viewer can request audio even in view-only mode. The Mac pauses remote input while it waits for local approval in the guest banner. Each approval starts a separate ScreenCaptureKit stream for system sound, excluding Fommi and the microphone. Capture and pending writes each hold up to three packets. Playback holds up to 100 ms. Audio never renews the picture lease. Muting and disconnecting discard buffered samples. Trust and reconnects do not restore audio.
+
+Mac hosts opt into receiving clipboard text per device. The offer advertises acceptsClipboard only when enabled. The host checks control permission again on every write and confines the pasteboard change to this Mac. The iOS sender can opt into foreground copy notifications. A brief app switch keeps only a change counter bound to the computer and its pin for up to 60 seconds. Backgrounding ends control as usual. On return to an authorized session with the same Mac, a changed counter can send the latest text. The manual Paste button is independent of automatic sending. Windows peers omit this feature.
+
+Reading the Mac clipboard requires separate consent for the next session. The host rechecks consent and control scope on each request. Only an explicit action in the session keyboard requests a read. A matching reply can replace the controller’s unchanged local clipboard once while the keyboard is active. Fommi keeps no text history, never pastes automatically and suppresses automatic forwarding of the returned copy.
 
 The Apple preview reuses the decoded CGImage. While visible it publishes at most once per 200 ms and expires after three seconds without current media. It owns no socket or capture source. Cancellations and new stream scopes discard old callbacks. A lost active session permits one fresh connection attempt with new consent. Queued input never crosses that boundary.
 

@@ -12,8 +12,11 @@ protocol HostDesktop: AnyObject {
     func begin()
     func updateControls(_ options: DesktopOptions) -> Bool?
     func capture(_ settings: Picture, video: Packet.Video?) async throws -> EncodedFrame
+    func startAudio() throws -> AsyncStream<Data>
+    func stopAudio()
     func inject(_ event: RemoteInput)
     func writeClipboard(_ text: String) -> Bool
+    func readClipboard() -> Data?
     func release()
     func finish()
 }
@@ -107,6 +110,7 @@ extension Workspace {
 
     func stopSharing() {
         service?.shutdown()
+        host.sharesClipboard = false
         host.guests.removeAll()
         host.accepting = false
     }
@@ -132,6 +136,7 @@ final class HostService {
     private var pendingTrust: TrustedDevice?
     private var work: Task<Void, Never>?
     private var capture: Task<Void, Never>?
+    private var audioTask: Task<Void, Never>?
     private var queuedPulls: [Packet] = []
     private(set) var lane: VideoLane?
     private var cursorTask: Task<Void, Never>?
@@ -150,28 +155,40 @@ final class HostService {
 
     var port: UInt16? { listener?.port }
 
+    func setKeepAwake(_ enabled: Bool, acquire: @MainActor () -> (() -> Void)? = SharingPower.preventIdleSleep) {
+        guard let model, !model.demo else { return }
+        guard enabled else { model.sharingPower.stop(); return }
+        permissionChanged()
+        guard model.host.accepting, port != nil else { return }
+        model.sharingPower.start(for: self, acquire: acquire)
+    }
+
     func start() {
         guard let model, !model.demo, model.library.roles.host, desktop.screenAllowed,
               !model.host.accepting, !model.startingHost else { return }
         let id = UUID()
         startID = id
+        model.sharingInterruption = nil
         model.hostIssue = nil
         model.startingHost = true
         Task { [weak self] in
             do {
                 let identity = try await model.pairingStore.identity()
-                guard let self, startID == id, model.library.roles.host, desktop.screenAllowed else {
-                    if self?.startID == id { self?.stopListening() }
-                    return
-                }
+                guard let self, startID == id else { return }
+                guard checkSharing(model) else { return }
                 let local = try identity.credentials().fingerprint
                 let current = try Listener(device: identity, loopbackOnly: loopbackOnly)
                 listener = current
                 current.start { [weak self] error in
                     guard let self, startID == id else { return }
+                    if let error {
+                        stopListening()
+                        model.hostIssue = error
+                        return
+                    }
+                    guard checkSharing(model) else { return }
                     model.startingHost = false
-                    model.host.accepting = error == nil
-                    model.hostIssue = error
+                    model.host.accepting = true
                 } accept: { [weak self] connection in
                     guard let self, startID == id, model.host.accepting, stream == nil, candidates.count < 3 else {
                         connection.cancel()
@@ -214,6 +231,7 @@ final class HostService {
     }
 
     func stopListening() {
+        model?.sharingPower.stop()
         stopRelay()
         model?.relayEnabled = false
         model?.acceptRelayed = false
@@ -226,7 +244,10 @@ final class HostService {
         for channel in pending { channel.close() }
         model?.startingHost = false
         model?.host.accepting = false
-        if guest == nil { end(.denied) }
+        if guest == nil {
+            model?.host.sharesClipboard = false
+            end(.denied)
+        }
     }
 
     private func accept(_ connection: NWConnection, local: Fingerprint) {
@@ -411,8 +432,12 @@ final class HostService {
                     model.refreshTrust() && model.trusted(host: local, controller: peer) != nil
                 let immediate = returning || (byCode && !trust)
                 var offer = Packet.offer(desktop.choices)
+                offer.systemAudio = true
+                offer.acceptsFiles = true
                 if model.clipboardEnabled { offer.acceptsClipboard = true }
+                if model.host.sharesClipboard { offer.sharesClipboard = true }
                 var lastClipboard: ContinuousClock.Instant?
+                var lastRead: ContinuousClock.Instant?
                 var check: RequestCheck?
                 if !immediate, !byCode, let deviceName {
                     check = try RequestCheck(channel.connection, name: deviceName)
@@ -452,6 +477,15 @@ final class HostService {
                     if packet.type == .end { end(nil); return }
                     guard let guest else { throw Problem.refused }
                     switch packet.type {
+                    case .audioRequest:
+                        guard sentFrame, validScope(), withinBudget(), let id = packet.audioID,
+                              audioRequest == nil else { throw Problem.refused }
+                        // Remote input must never be able to press the local approval button.
+                        desktop.release()
+                        audioRequest = .init(stream: id)
+                    case .audioStop:
+                        guard sentFrame, withinBudget() else { throw Problem.refused }
+                        if audioRequest?.stream == packet.audioID { stopAudio() }
                     case .probe:
                         guard sentFrame, video != nil, withinBudget() else { throw Problem.incompatible }
                         channel.send(Packet(type: .probe, probe: packet.probe))
@@ -487,6 +521,31 @@ final class HostService {
                             model.host.guests[i].awaitingFrame = false
                         }
                         scheduleFrame(packet, channel: channel)
+                    case .clipboardRead:
+                        guard offer.sharesClipboard == true, !model.demo, guest.canControl, sentFrame, channel.closed == nil,
+                              validScope(), withinBudget(), let id = packet.clipboardID else { throw Problem.refused }
+                        var reply = Packet(type: .clipboardReply, clipboardID: id)
+                        let now = ContinuousClock.now
+                        if model.host.sharesClipboard, !model.reviewingFiles, audioRequest?.allowed != false,
+                           lastRead.map({ now - $0 >= .milliseconds(250) }) ?? true {
+                            lastRead = now
+                            let bytes = desktop.readClipboard()
+                            guard stream === channel, channel.closed == nil, validScope() else { throw Problem.refused }
+                            if model.host.sharesClipboard, let bytes, Packet.plainText(bytes) != nil {
+                                reply.clipboardText = bytes
+                            }
+                        }
+                        channel.send(reply)
+                    case .filesReady:
+                        guard guest.canControl, sentFrame, validScope(), model.guestFiles == nil else { throw Problem.refused }
+                        model.guestFiles = FileTransfer(allowed: { [weak self] in
+                            guard let self else { return false }
+                            return stream === channel && channel.closed == nil && sentFrame && validScope() && self.guest?.canControl == true
+                        }, send: channel.sendFile)
+                    case .file:
+                        guard guest.canControl, sentFrame, validScope(), withinBudget(),
+                              let files = model.guestFiles, let message = packet.file else { throw Problem.refused }
+                        files.receive(message)
                     case .clipboard:
                         guard offer.acceptsClipboard == true, guest.canControl, sentFrame, validScope(),
                               withinBudget(), let bytes = packet.clipboardText, let text = Packet.plainText(bytes)
@@ -495,7 +554,7 @@ final class HostService {
                         let ready = lastClipboard.map { now - $0 >= .milliseconds(250) } ?? true
                         let result: Packet.ClipboardResult
                         if !model.clipboardEnabled { result = .disabled }
-                        else if ready {
+                        else if ready && !model.reviewingFiles && audioRequest?.allowed != false {
                             lastClipboard = now
                             result = desktop.writeClipboard(text) ? .copied : .retry
                         } else { result = .retry }
@@ -503,8 +562,9 @@ final class HostService {
                     case .input:
                         guard guest.canControl, sentFrame, let input = packet.input, input.valid,
                               validScope(), withinBudget() else { throw Problem.refused }
+                        if audioRequest?.allowed == false { continue }
                         if input.kind == .release { desktop.release() }
-                        else { desktop.inject(input) }
+                        else if !model.reviewingFiles { desktop.inject(input) }
                     default: throw Problem.incompatible
                     }
                 }
@@ -556,9 +616,47 @@ final class HostService {
         stream.send(Packet(type: .grant, control: control))
     }
 
+    func releaseInput() { desktop.release() }
+
     private func validScope() -> Bool {
         guard let guest, model?.library.roles.host == true, desktop.screenAllowed else { return false }
         return !guest.canControl || desktop.inputAllowed
+    }
+
+    private var audioRequest: Host.Guest.AudioRequest? {
+        get { model?.host.guests.first?.audio }
+        set {
+            guard let model, let guest, model.host.guests.first?.id == guest.id else { return }
+            model.host.guests[0].audio = newValue
+        }
+    }
+
+    func answerAudio(_ id: UUID, allow: Bool) {
+        guard let request = audioRequest, request.id == id, let channel = stream else { return }
+        if allow && request.allowed { return }
+        guard allow, sentFrame, channel.closed == nil, validScope(), model?.demo == false,
+              let packets = try? desktop.startAudio() else {
+            stopAudio(notify: true)
+            return
+        }
+        audioRequest?.allowed = true
+        audioTask = Task { [weak self] in
+            for await bytes in packets {
+                guard let self, !Task.isCancelled, self.stream === channel, self.audioRequest?.id == id,
+                      channel.closed == nil, self.validScope() else { break }
+                channel.send(Packet(type: .audio, size: bytes.count, audioID: request.stream), body: bytes)
+            }
+            if self?.audioRequest?.id == id { self?.stopAudio(notify: true) }
+        }
+    }
+
+    private func stopAudio(notify: Bool = false) {
+        guard let request = audioRequest else { return }
+        audioRequest = nil
+        audioTask?.cancel()
+        audioTask = nil
+        desktop.stopAudio()
+        if notify { stream?.send(Packet(type: .audioStop, audioID: request.stream)) }
     }
 
     private func withinBudget() -> Bool {
@@ -618,7 +716,7 @@ final class HostService {
                       !Task.isCancelled else { throw Problem.capture }
                 // Recheck before any desktop action and immediately before every send.
                 if options != nil && !validScope() { throw Problem.capture }
-                let editing = options.flatMap { desktop.updateControls($0) }
+                let editing = model?.reviewingFiles == true || audioRequest?.allowed == false ? nil : options.flatMap { desktop.updateControls($0) }
                 // Absorb small scheduler overruns without catching up after a stall.
                 let now = ContinuousClock.now
                 lastCapture = max(deadline ?? now, now - interval / 8)
@@ -668,16 +766,26 @@ final class HostService {
         }
     }
 
+    private func checkSharing(_ model: Workspace) -> Bool {
+        guard model.library.roles.host else { shutdown(); return false }
+        guard desktop.screenAllowed else {
+            if model.host.accepting || model.startingHost { model.hostIssue = .capture }
+            shutdown()
+            return false
+        }
+        return true
+    }
+
     func permissionChanged() {
-        guard let model, !model.demo else { return }
-        if !model.library.roles.host || !desktop.screenAllowed { shutdown() }
-        else if !desktop.inputAllowed {
+        guard let model, !model.demo, checkSharing(model) else { return }
+        if !desktop.inputAllowed {
             closeCode()
             if guest?.canControl == true { end(.denied) }
         }
     }
 
     private func end(_ packet: Packet.Kind?) {
+        stopAudio()
         let channel = stream
         stream = nil
         currentController = nil
@@ -694,16 +802,22 @@ final class HostService {
         work?.cancel()
         work = nil
         desktop.finish()
+        model?.guestFiles?.stop()
+        model?.guestFiles = nil
+        if model?.panel == .guestFiles { model?.panel = nil }
         model?.incoming = nil
         if model?.panel == .incoming { model?.panel = nil }
-        if let guest { model?.host.stop(guest.id) }
+        if let guest {
+            model?.host.sharesClipboard = false
+            model?.host.stop(guest.id)
+        }
         guest = nil
         lastCapture = nil
         sentFrame = false
         if let packet {
             channel?.arm(for: .seconds(1))
-            // A loopback write can finish before the relay has forwarded the final packet.
-            channel?.send(Packet(type: packet), thenClose: channel?.circuit == nil)
+            // Cancelling with unread pulls can reset TCP before the viewer reads the revocation.
+            channel?.send(Packet(type: packet))
         } else { channel?.close() }
     }
 

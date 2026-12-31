@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import Network
 import Observation
 
 enum AppearanceMode: String, CaseIterable { case system, light, dark }
@@ -7,9 +8,9 @@ enum SectionID: String, CaseIterable { case recent, all, favorites, tailscale, s
 enum SetupStep: Hashable { case welcome, roles, permission(Capability), check, ready }
 enum Panel: Identifiable, Hashable {
     case computer(UUID?), picture(UUID?), permission(Capability), keyboard, pairing, incoming
-    case pairingCode
+    case pairingCode, files
     #if os(macOS)
-    case controlCode
+    case controlCode, guestFiles
     #endif
     #if os(iOS)
     case controls, voice
@@ -74,6 +75,21 @@ final class Workspace {
     private(set) var storageError = false
     var library: Library {
         didSet {
+            if let recovery = session.recovery,
+               !library.roles.controller || library.computer(recovery.target)?.lastUsed == nil {
+                session.recovery = nil
+            }
+            if !demo, !library.roles.controller { invalidatePaths() }
+            if !demo, !paths.isEmpty, oldValue.computers != library.computers {
+                for id in paths.keys {
+                    let before = oldValue.computer(id), after = library.computer(id)
+                    let bridge = before?.bridge?.computer
+                    if before?.addresses != after?.addresses || before?.bridge != after?.bridge ||
+                        (bridge != nil && oldValue.computer(bridge)?.addresses != library.computer(bridge)?.addresses) {
+                        paths[id] = nil
+                    }
+                }
+            }
             #if os(macOS)
             if oldValue.roles.controller && !library.roles.controller { relayEnabled = false }
             #endif
@@ -94,12 +110,30 @@ final class Workspace {
         }
     }
     var host = Host()
-    var paths: [UUID: PathStatus] = [:]
+    @ObservationIgnored private var pathUpdates: Task<Void, Never>?
+    @ObservationIgnored var probe: (id: UUID, task: Task<Void, Never>)?
+    var paths: [UUID: PathStatus] = [:] {
+        didSet {
+            if let probe, paths[probe.id] != .probing {
+                probe.task.cancel()
+                self.probe = nil
+            }
+        }
+    }
     @ObservationIgnored var viewer: Viewer?
     @ObservationIgnored var pairingStore: any PairingStore = DeviceKeychain.shared
     var pins: [UUID: Fingerprint] = [:] {
         didSet {
+            if let recovery = session.recovery, pins[recovery.target] != recovery.host {
+                session.recovery = nil
+            }
             if let marker = clipboardMarker, pins[marker.target] != marker.pin { clipboardMarker = nil }
+            for id in paths.keys where paths[id] != .checking {
+                if oldValue[id] != pins[id] { paths[id] = nil }
+                else if let bridge = library.computer(id)?.bridge?.computer, oldValue[bridge] != pins[bridge] {
+                    paths[id] = nil
+                }
+            }
             for (id, previous) in oldValue where pins[id] != previous { snapshots.forget(id) }
             #if os(macOS)
             if relayTargets.contains(where: { pins[$0.key] != $0.value }) {
@@ -116,6 +150,10 @@ final class Workspace {
     var firstFrameMS: Int?
     #if os(macOS)
     @ObservationIgnored var service: HostService?
+    let sharingPower = SharingPower()
+    var sharingInterruption: SharingInterruption?
+    var guestFiles: FileTransfer?
+    var reviewingFiles: Bool { panel == .guestFiles || panel == .files }
     @ObservationIgnored let invitation = PairingInvite()
     @ObservationIgnored var trustStore: any HostTrustStore = KeychainTrustStore()
     var trustedDevices: [TrustedDevice] = []
@@ -146,12 +184,14 @@ final class Workspace {
     #endif
     var panel: Panel? {
         didSet {
+            if oldValue == .keyboard && panel != .keyboard { session.clipboardRead = .idle }
             #if os(iOS)
             if panel != .keyboard { automaticKeyboard = false }
             #endif
             #if os(macOS)
             if oldValue == .pairingCode && panel != .pairingCode { invitation.stop() }
             if oldValue == .controlCode && panel != .controlCode { service?.closeCode() }
+            if reviewingFiles { service?.releaseInput() }
             #endif
         }
     }
@@ -206,6 +246,19 @@ final class Workspace {
         } else {
             controlsError = storage.object(forKey: Self.controlsKey) != nil
         }
+        // The initial path is a baseline, never proof that a computer is reachable.
+        pathUpdates = Task { [weak self] in
+            for await _ in NWPathMonitor().dropFirst() {
+                guard let self, !Task.isCancelled else { return }
+                self.invalidatePaths()
+            }
+        }
+    }
+
+    deinit { pathUpdates?.cancel(); probe?.task.cancel() }
+
+    func invalidatePaths() {
+        if !demo && !paths.isEmpty { paths.removeAll() }
     }
 
     // This initializer has no persistent store, even when entered from a normal launch.
@@ -364,8 +417,9 @@ final class Workspace {
         guard library.roles.controller else { session.finish(nil, reason: .chooseController); return }
         guard demo else {
             guard !storageError else { session.finish(nil, reason: .secureStore); return }
+            let recovery = session.recovery?.target == id ? session.recovery : nil
             guard let token = session.begin(id, preferences: computer.picture ?? library.defaults) else { return }
-            startViewer(computer, token: token)
+            startViewer(computer, token: token, port: recovery?.port ?? Packet.port, recovering: recovery)
             return
         }
         guard let path = paths[id] else { session.finish(nil, reason: .pairFirst); return }
@@ -416,30 +470,41 @@ final class Workspace {
         connect(id)
     }
 
-    func disconnect(_ reason: Problem = .ended) {
+    func stopViewer() {
         clipboardMarker = nil
         viewer?.stop()
         viewer = nil
+        session.onBlur = nil
         pairing = nil
         endpoint = nil
         viaBridge = nil
         firstFrameMS = nil
-        if let target = session.target, !demo {
-            paths[target] = [.unreachable, .noRoute, .portClosed, .nameResolution].contains(reason) ? .unreachable : nil
-        }
-        session.onBlur = nil
-        session.finish(session.key, reason: reason)
         pictureOpen = false
-        showCanvas = false
-        drawerOpen = false
-        switchTarget = nil
-        if panel == .pairing || panel == .keyboard { panel = nil }
+        if panel == .pairing || panel == .keyboard || panel == .files { panel = nil }
         #if os(iOS)
         if panel == .voice { panel = nil }
         #endif
     }
 
+    func disconnect(_ reason: Problem = .ended, recovery: SessionRecovery? = nil) {
+        stopViewer()
+        if let target = session.target, !demo {
+            if reason != .ended, reason != .cancelled, library.computer(target) != nil {
+                recordPath(.failed(reason), for: target)
+            } else {
+                paths[target] = nil
+            }
+        }
+        session.finish(session.key, reason: reason)
+        session.recovery = recovery
+        showCanvas = false
+        drawerOpen = false
+        switchTarget = nil
+    }
+
     func shutdown() {
+        pathUpdates?.cancel()
+        invalidatePaths()
         tailnet.suspend()
         disconnect()
         session.showPreview(false)
