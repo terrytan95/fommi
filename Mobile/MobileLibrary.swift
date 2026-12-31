@@ -128,31 +128,23 @@ struct MobileLibrary: View {
     }
 
     private func featured(_ computers: [Computer]) -> some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 14) {
-                ForEach(computers) { computer in
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            ComputerArtwork(model: model, computer: computer, width: 82, featured: true)
-                            Spacer()
-                            DeviceMenu(model: model, computer: computer)
-                        }
-                        Text(computer.displayName).font(.title3.bold()).lineLimit(1)
-                        ConnectionLabel(model: model, computer: computer, dot: true).font(.subheadline)
-                        Button(model.connectLabel(computer.id)) { model.performPrimary(computer.id) }
-                            .buttonStyle(PrimaryButton(wide: true))
-                            .accessibilityIdentifier("featured.connect." + computer.kind.rawValue)
-                    }
-                    .padding(17)
-                    .containerRelativeFrame(.horizontal) { width, _ in
-                        if computers.count == 1 { return min(width, 445) }
-                        return width >= 480 ? (width - 16) / 2 : max(205, width - 46)
-                    }
-                    .background(theme.soft.opacity(0.12), in: .rect(cornerRadius: 24))
-                    .overlay(RoundedRectangle(cornerRadius: 24).stroke(theme.soft.opacity(0.56)))
+        FeaturedComputers(computers: computers) { computer in
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    ComputerArtwork(model: model, computer: computer, width: 82, featured: true)
+                    Spacer()
+                    DeviceMenu(model: model, computer: computer)
                 }
-            }.scrollTargetLayout().padding(1)
-        }.scrollIndicators(.hidden).scrollTargetBehavior(.viewAligned)
+                Text(computer.displayName).font(.title3.bold()).lineLimit(1)
+                ConnectionLabel(model: model, computer: computer, dot: true).font(.subheadline)
+                Button(model.connectLabel(computer.id)) { model.performPrimary(computer.id) }
+                    .buttonStyle(PrimaryButton(wide: true))
+                    .accessibilityIdentifier("featured.connect." + computer.kind.rawValue)
+            }
+            .padding(17)
+            .background(theme.soft.opacity(0.12), in: .rect(cornerRadius: 24))
+            .overlay(RoundedRectangle(cornerRadius: 24).stroke(theme.soft.opacity(0.56)))
+        }
     }
 
     private func row(_ computer: Computer) -> some View {

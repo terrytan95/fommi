@@ -50,10 +50,8 @@ struct LibraryPage: View {
                         if model.section == .recent {
                             let cards = model.filtered(model.library.pinned)
                             if !cards.isEmpty {
-                                HStack(spacing: 15) {
-                                    ForEach(cards.prefix(2)) { computer in
-                                        FavoriteCard(model: model, computer: computer, narrow: narrow)
-                                    }
+                                FeaturedComputers(computers: Array(cards.prefix(2))) { computer in
+                                    FavoriteCard(model: model, computer: computer)
                                 }
                             }
                         }
@@ -187,16 +185,15 @@ private struct FavoriteCard: View {
     @Environment(\.fommiTheme) private var theme
     let model: Workspace
     let computer: Computer
-    let narrow: Bool
     @Environment(\.accessibilityReduceMotion) var noMotion
 
     var body: some View {
         let selected = model.selection == computer.id
-        HStack(spacing: narrow ? 9 : 16) {
-            ComputerArtwork(model: model, computer: computer, width: narrow ? 72 : 108, featured: true)
+        HStack(spacing: 9) {
+            ComputerArtwork(model: model, computer: computer, width: 64, featured: true)
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 3) {
-                    Text(computer.displayName).font(.system(size: narrow ? 16 : 19, weight: .bold))
+                    Text(computer.displayName).font(.system(size: 16, weight: .bold))
                         .lineLimit(1).help(computer.displayName)
                     Spacer(minLength: 0)
                     DeviceMenu(model: model, computer: computer)
@@ -208,8 +205,8 @@ private struct FavoriteCard: View {
                 }
             }
         }
-        .padding(.horizontal, narrow ? 12 : 18)
-        .frame(maxWidth: .infinity, minHeight: narrow ? 126 : 135, alignment: .leading)
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, minHeight: 126, alignment: .leading)
         .background(theme.soft.opacity(selected ? 0.12 : 0.015), in: .rect(cornerRadius: 19))
         .overlay(RoundedRectangle(cornerRadius: 19).stroke(selected ? theme.soft : .secondary.opacity(0.24)))
         .contentShape(.rect).onTapGesture { model.selection = computer.id }

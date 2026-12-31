@@ -80,6 +80,7 @@ private final class VideoView: MTKView {
         let fitted = source.transformed(by: scale)
         renderer.context.render(fitted, to: target.texture, commandBuffer: command,
                                 bounds: fitted.extent, colorSpace: CGColorSpaceCreateDeviceRGB())
+        #if !targetEnvironment(simulator)
         if picture.onPresented != nil {
             target.addPresentedHandler { drawable in
                 let time = drawable.presentedTime
@@ -90,6 +91,7 @@ private final class VideoView: MTKView {
                 }
             }
         }
+        #endif
         inFlight += 1
         command.addCompletedHandler { [weak self] _ in
             Task { @MainActor [weak self] in

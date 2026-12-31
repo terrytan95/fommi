@@ -4,6 +4,52 @@ import UIKit
 final class ControllerUITests: XCTestCase {
     #if targetEnvironment(simulator)
     @MainActor
+    func testFeaturedTileSizing() {
+        continueAfterFailure = false
+        let device = XCUIDevice.shared
+        let original = device.orientation
+        let app = XCUIApplication()
+        defer { app.terminate(); device.orientation = original }
+        device.orientation = .portrait
+        app.launchArguments = ["--demo", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let first = app.buttons["featured.connect.mini"].firstMatch
+        let next = app.buttons["featured.connect.pc"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 8) && next.waitForExistence(timeout: 3))
+        let buttonWidth = first.frame.width
+        let width = buttonWidth + 2 * 17
+        let step = next.frame.minX - first.frame.minX
+        XCTAssertEqual(step, width + 14, accuracy: 1)
+        XCTAssertEqual(next.frame.width, first.frame.width, accuracy: 1)
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCTAssertEqual((app.frame.width - 40 - 15) / width, 1.5, accuracy: 0.03)
+        } else {
+            XCTAssertEqual(width, 256, accuracy: 1)
+        }
+        func capture(_ name: String) {
+            let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            shot.name = name
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        capture("Featured")
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            first.swipeLeft()
+            XCTAssertTrue(next.isHittable)
+            XCTAssertLessThanOrEqual(next.frame.maxX, app.frame.maxX - 20)
+        }
+        let menu = app.buttons.matching(NSPredicate(format: "label == %@", "电脑操作 · Windows PC")).firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 3))
+        menu.tap()
+        let remove = app.buttons["取消收藏"].firstMatch
+        XCTAssertTrue(remove.waitForExistence(timeout: 3))
+        remove.tap()
+        XCTAssertTrue(next.waitForNonExistence(timeout: 3))
+        XCTAssertEqual(first.frame.width, buttonWidth, accuracy: 1)
+        capture("Single")
+    }
+
+    @MainActor
     func testManualEntrySurvivesRotation() {
         continueAfterFailure = false
         let device = XCUIDevice.shared
