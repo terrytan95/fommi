@@ -20,6 +20,8 @@ enum Panel: Identifiable, Hashable {
 
 @MainActor @Observable
 final class Workspace {
+    var appLock: AppLock?
+    var accessLocked: Bool { appLock?.isLocked == true }
     static let storageKey = "Fommi.library.v1"
     static let controlsKey = "Fommi.controls.v1"
     private static let appearanceKey = "Fommi.appearance"
@@ -387,7 +389,9 @@ final class Workspace {
         navigate(.recent)
     }
 
-    var canToggleDemo: Bool { demo || (!needsQuitConfirmation && !pairingByCode && !host.accepting) }
+    var canToggleDemo: Bool {
+        !accessLocked && appLock?.operation == nil && (demo || (!needsQuitConfirmation && !pairingByCode && !host.accepting))
+    }
 
     private var reviewingIdentity: Bool { panel == .pairing || panel == .incoming }
 
@@ -449,7 +453,7 @@ final class Workspace {
     }
 
     func connect(_ id: UUID) {
-        guard pendingSwitch == nil, !pairingByCode, !reviewingIdentity,
+        guard !accessLocked, pendingSwitch == nil, !pairingByCode, !reviewingIdentity,
               let computer = library.computer(id) else { return }
         session.blur()
         if let current = session.target {
@@ -512,7 +516,7 @@ final class Workspace {
     }
 
     func confirmSwitch(_ request: SwitchRequest) {
-        guard pendingSwitch?.id == request.id else { return }
+        guard !accessLocked, pendingSwitch?.id == request.id else { return }
         pendingSwitch = nil
         let id = request.target.id
         guard session.key == request.stream, session.target != id, !pairingByCode, !reviewingIdentity,

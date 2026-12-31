@@ -6,6 +6,7 @@
     <array>
         <string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
         <string>$(AppIdentifierPrefix)dev.terrytan.Fommi.pairing</string>
+        <string>$(AppIdentifierPrefix)dev.terrytan.Fommi.widget-list</string>
     </array>
 </dict>
 </plist>

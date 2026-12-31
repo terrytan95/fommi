@@ -2,7 +2,7 @@ import Foundation
 
 extension Workspace {
     func canCheck(_ computer: Computer) -> Bool {
-        !demo && !storageError && library.roles.controller && !pairingByCode && session.target == nil &&
+        !accessLocked && !demo && !storageError && library.roles.controller && !pairingByCode && session.target == nil &&
             computer.bridge?.automatic != false && !paths.values.contains(.probing)
     }
 

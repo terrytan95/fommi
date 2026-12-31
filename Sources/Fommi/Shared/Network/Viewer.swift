@@ -21,7 +21,7 @@ extension Workspace {
     func startViewer(_ computer: Computer, token: StreamKey, port: UInt16 = Packet.port,
                      retryAvailable: Bool = true, expectedPeer: Fingerprint? = nil, route: TailnetRoute? = nil,
                      authorized: CodeGrant? = nil, recovering: SessionRecovery? = nil) {
-        guard !demo, viewer == nil, session.key == token, session.target == computer.id else { return }
+        guard !accessLocked, !demo, viewer == nil, session.key == token, session.target == computer.id else { return }
         let current = Viewer(workspace: self, record: computer, token: token,
                              port: port, retryAvailable: retryAvailable, expectedPeer: expectedPeer, route: route)
         viewer = current

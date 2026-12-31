@@ -384,6 +384,11 @@ final class ControllerUITests: XCTestCase {
         }
         XCTAssertTrue(snapshots.waitForExistence(timeout: 5) && snapshots.isHittable)
         capture("Snapshot-Settings")
+        let lock = app.switches["settings.appLock"].firstMatch
+        if !lock.isHittable { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(lock.waitForExistence(timeout: 4) && lock.isHittable)
+        XCTAssertGreaterThanOrEqual(lock.frame.height, 44)
+        capture("App-Lock-Settings")
     }
 
     @MainActor

@@ -352,7 +352,7 @@ final class TailnetDirectory {
 
 extension Workspace {
     var canUseDirectory: Bool {
-        !demo && section == .tailscale && library.roles.controller && !storageError &&
+        !accessLocked && !demo && section == .tailscale && library.roles.controller && !storageError &&
             !pairingByCode && session.target == nil && panel == nil
     }
 

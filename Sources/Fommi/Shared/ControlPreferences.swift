@@ -6,11 +6,11 @@ import enum SwiftUI.ScenePhase
 // Multiple display scenes must never create concurrent control or library writers.
 @MainActor @Observable
 final class ControllerStore {
-    static let shared = ControllerStore(model: CommandLine.arguments.contains("--demo")
-                                       ? Workspace(demoAt: .now) : Workspace())
-    var model: Workspace
+    var model: Workspace {
+        didSet { model.appLock = oldValue.appLock }
+    }
     private(set) var inputOwner: UUID?
-    private var activeOwner: UUID?
+    private(set) var activeOwner: UUID?
 
     struct ExternalSource: Equatable {
         let owner: UUID
@@ -18,7 +18,7 @@ final class ControllerStore {
     }
 
     var externalSource: ExternalSource? {
-        guard let activeOwner, model.canvas, model.controls.externalDisplay,
+        guard !model.accessLocked, let activeOwner, model.canvas, model.controls.externalDisplay,
               model.session.phase == .connected, let key = model.session.key else { return nil }
         return ExternalSource(owner: activeOwner, stream: key)
     }
@@ -30,7 +30,7 @@ final class ControllerStore {
     }
 
     func ownsPicture(_ displayID: UUID?, owner: UUID?, stream: StreamKey?) -> Bool {
-        guard let owner, activeOwner == owner, model.canvas, model.session.phase == .connected,
+        guard !model.accessLocked, let owner, activeOwner == owner, model.canvas, model.session.phase == .connected,
               model.session.key == stream else { return false }
         guard let presentation else { return displayID == nil }
         return presentation.id == displayID && presentation.source == externalSource
@@ -51,12 +51,26 @@ final class ControllerStore {
         presentation = visible ? (id, source) : nil
     }
 
-    init(model: Workspace) { self.model = model }
+    init(model: Workspace, appLock: AppLock? = nil) {
+        self.model = model
+        model.appLock = appLock
+    }
+
+    func canOpenDevice(in window: UUID) -> Bool {
+        guard let lock = model.appLock else { return false }
+        return activeOwner == window && !model.demo && !lock.isLocked && lock.operation == nil
+    }
+
+    func changeAppLock(to value: Bool, in window: UUID) {
+        guard canOpenDevice(in: window) else { return }
+        model.appLock?.change(to: value)
+    }
 
     func update(_ id: UUID, phase: ScenePhase, disappearing: Bool = false) {
         if phase == .active, !disappearing, inputOwner == nil { inputOwner = id }
         guard inputOwner == id else { return }
         activeOwner = phase == .active && !disappearing ? id : nil
+        model.appLock?.setActive(activeOwner != nil)
         if activeOwner == nil { model.session.blur() }
         if phase != .active, let key = model.automaticClipboardSession,
            model.clipboardMarker?.key == key, model.clipboardMarker?.expires == nil {
@@ -64,6 +78,7 @@ final class ControllerStore {
         }
         // A scanner can cover an active scene. An inactive scene can close before backgrounding.
         guard phase == .background || (disappearing && phase != .active) else { return }
+        model.appLock?.background()
         if !model.demo, model.session.target != nil {
             let marker = model.clipboardMarker
             let resume = !disappearing && marker?.expires != nil && model.automaticClipboardSession == marker?.key

@@ -69,6 +69,17 @@ actor DeviceKeychain: PairingStore {
     private let identityKey = "tls-identity-v1"
     private let pinsKey = "controller-pins-v1"
 
+    #if os(iOS)
+    private let lockKey = "controller-app-lock-v1"
+
+    func appLockEnabled() throws -> Bool { try load(lockKey) ?? false }
+
+    func setAppLockEnabled(_ enabled: Bool) throws {
+        try Task.checkCancellation()
+        try save(enabled, key: lockKey, replace: true)
+    }
+    #endif
+
     private nonisolated func query(_ key: String) -> [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: "dev.terrytan.Fommi.pairing",
          kSecAttrAccount: key, kSecAttrSynchronizable: false]
