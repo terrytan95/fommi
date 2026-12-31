@@ -22,6 +22,10 @@ final class Workspace {
     static let storageKey = "Fommi.library.v1"
     static let controlsKey = "Fommi.controls.v1"
     private static let appearanceKey = "Fommi.appearance"
+    private static let frostKey = "Fommi.frostedBackground"
+    var frostedBackground: Bool {
+        didSet { storage?.set(frostedBackground, forKey: Self.frostKey) }
+    }
     private static let streamQualityKey = "Fommi.streamQuality"
     var streamQuality = StreamQuality.balanced {
         didSet { storage?.set(streamQuality.rawValue, forKey: Self.streamQualityKey) }
@@ -156,6 +160,7 @@ final class Workspace {
         streamQuality = storage.string(forKey: Self.streamQualityKey).flatMap(StreamQuality.init(rawValue:)) ?? .balanced
         colorTheme = storage.string(forKey: Self.colorThemeKey).flatMap(ColorTheme.init(rawValue:)) ?? .mint
         appearance = storage.string(forKey: Self.appearanceKey).flatMap(AppearanceMode.init(rawValue:)) ?? .system
+        frostedBackground = storage.bool(forKey: Self.frostKey)
         session = Session(demo: false)
         let decoder = JSONDecoder()
         decoder.userInfo[Picture.libraryFormat] = true
@@ -177,7 +182,8 @@ final class Workspace {
 
     // This initializer has no persistent store, even when entered from a normal launch.
     init(demoAt date: Date, appearance: AppearanceMode = .system, language: AppLanguage = .system,
-         colorTheme: ColorTheme = .mint) {
+         colorTheme: ColorTheme = .mint, frostedBackground: Bool = false) {
+        self.frostedBackground = frostedBackground
         self.colorTheme = colorTheme
         demo = true
         snapshots = SessionSnapshots(storage: nil)

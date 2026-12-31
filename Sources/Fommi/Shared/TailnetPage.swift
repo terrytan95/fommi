@@ -76,7 +76,9 @@ struct TailnetPage: View {
             .frame(maxWidth: 760, alignment: .leading).padding(20)
             .frame(maxWidth: .infinity, alignment: .top)
         }
+        #if os(iOS)
         .background(Mist())
+        #endif
         .tint(accent)
         .task(id: visible) {
             guard visible else { leave(); return }

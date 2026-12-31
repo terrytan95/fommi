@@ -49,14 +49,13 @@ private struct PrimaryController: View {
             if model.canvas {
                 MobileSession(model: model)
             } else if model.setup != nil {
-                Welcome(model: model, demo: toggleDemo)
+                Welcome(model: model, demo: toggleDemo).background(Mist())
             } else if sizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad {
                 split
             } else {
                 tabs
             }
         }
-        .background(Mist())
         .id(ObjectIdentifier(model))
         .environment(\.locale, model.language.locale)
         .onChange(of: model.language, initial: true) { _, language in Translations.shared.language = language }
@@ -222,7 +221,8 @@ private struct PrimaryController: View {
     private func switchMode() {
         guard model.canToggleDemo else { return }
         model.shutdown()
-        store.model = model.demo ? Workspace() : Workspace(demoAt: .now, appearance: model.appearance, language: model.language, colorTheme: model.colorTheme)
+        store.model = model.demo ? Workspace() : Workspace(demoAt: .now, appearance: model.appearance,
+            language: model.language, colorTheme: model.colorTheme, frostedBackground: model.frostedBackground)
     }
 }
 
@@ -271,6 +271,7 @@ private struct ControllerSettings: View {
                 ColorThemeSetting(selection: $model.colorTheme, demo: model.demo)
                     .listRowInsets(.vertical, 6)
                 if !model.demo { AppIconSetting().listRowInsets(.vertical, 6) }
+                FrostSetting(enabled: $model.frostedBackground).listRowInsets(.vertical, 6)
                 LanguagePicker(selection: $model.language)
             } header: {
                 VStack(alignment: .leading, spacing: 18) {

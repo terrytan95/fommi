@@ -91,6 +91,11 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
         return true
     }
 
+    func applyFrost(_ enabled: Bool) {
+        window.isOpaque = !enabled
+        window.backgroundColor = enabled ? .clear : .windowBackgroundColor
+    }
+
     func applyAppearance(_ mode: AppearanceMode) {
         switch mode {
         case .system: NSApp.appearance = nil
@@ -170,7 +175,8 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
             model = standard
         } else {
             guard model.canToggleDemo, !model.startingHost else { return }
-            model = Workspace(demoAt: .now, appearance: model.appearance, language: model.language, colorTheme: model.colorTheme)
+            model = Workspace(demoAt: .now, appearance: model.appearance, language: model.language,
+                              colorTheme: model.colorTheme, frostedBackground: model.frostedBackground)
         }
         dismissPopover()
         mount()

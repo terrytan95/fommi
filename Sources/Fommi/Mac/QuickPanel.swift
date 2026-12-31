@@ -1,11 +1,12 @@
 import AppKit
 import SwiftUI
 
-// Keep the material active when the status item opens over another app.
-private struct PopoverGlass: NSViewRepresentable {
+struct WindowGlass: NSViewRepresentable {
+    let material: NSVisualEffectView.Material
+
     func makeNSView(context: Context) -> NSVisualEffectView {
         let glass = NSVisualEffectView()
-        glass.material = .popover
+        glass.material = material
         glass.blendingMode = .behindWindow
         glass.state = .active
         return glass
@@ -47,7 +48,7 @@ struct QuickPanel: View {
             if reduceTransparency {
                 Color(nsColor: NSColor.windowBackgroundColor.withAlphaComponent(1)).ignoresSafeArea()
             } else {
-                PopoverGlass()
+                WindowGlass(material: .popover)
                     .overlay {
                         // Keep secondary labels legible even over a bright window in dark mode.
                         LinearGradient(colors: scheme == .dark
