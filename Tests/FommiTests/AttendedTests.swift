@@ -28,6 +28,13 @@ final class TestDesktop: HostDesktop {
     var options: [DesktopOptions] = []
     var editing = false
     var events = [RemoteInput]()
+    var clipboard: [String] = []
+    var clipboardBusy = false
+    func writeClipboard(_ text: String) -> Bool {
+        guard !clipboardBusy else { return false }
+        clipboard.append(text)
+        return true
+    }
     var held = HeldInput()
 
     func begin() { approvals += 1 }
@@ -565,9 +572,127 @@ private final class LocalPair {
     #expect(pair.host.incoming == nil && pair.screen.approvals == 0 && pair.screen.captures == 0)
 }
 
-@MainActor @Test func hostRejectsOutOfScopeInputIndependentlyOfControllerUI() async throws {
+@Test func clipboardPacketsRequireBoundedPlainText() throws {
+    let bytes = Data(String(repeating: "?", count: 4096).utf8)
+    let wire = try Packet(type: .clipboard, clipboardText: bytes).encode()
+    #expect(try Packet.parse(Data(wire.dropFirst(4))).clipboardText == bytes)
+    for invalid in [Data(), Data([0]), Data([255]), bytes + Data([1])] {
+        #expect(throws: Problem.incompatible) { try Packet(type: .clipboard, clipboardText: invalid).encode() }
+    }
+    for invalid in [Packet(type: .clipboard), Packet(type: .hello, clipboardText: bytes),
+                    Packet(type: .pull, acceptsClipboard: true), Packet(type: .clipboardResult)] {
+        let data = try JSONEncoder().encode(invalid)
+        #expect(throws: Problem.incompatible) { try Packet.parse(data) }
+    }
+}
+
+@MainActor @Test func clipboardIsOffByDefault() async throws {
     let pair = try LocalPair()
     defer { pair.finish() }
+    #expect(!pair.host.clipboardEnabled && !pair.client.clipboardEnabled)
+    try await pair.start()
+    try await pair.grant(control: true)
+    #expect(!pair.client.session.acceptsClipboard && pair.client.viewer?.sendClipboard("off") == false)
+}
+
+@MainActor @Test func clipboardResumesOnlyForRecentCopiesOnTheSameMac() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    let client = pair.client, id = UUID()
+    let store = ControllerStore(model: client)
+    store.update(id, phase: .active)
+    pair.host.clipboardEnabled = true
+    client.clipboardEnabled = true
+    try await pair.start()
+    try await pair.grant(control: true)
+    #expect(!client.newCopy(12, starting: true))
+    #expect(client.newCopy(13, starting: false))
+    #expect(!client.newCopy(13, starting: false))
+    store.update(id, phase: .inactive)
+    store.update(id, phase: .active)
+    #expect(client.newCopy(14, starting: true))
+    store.update(id, phase: .inactive)
+    let expiry = try #require(client.clipboardMarker?.expires)
+    store.update(id, phase: .active)
+    #expect(!client.newCopy(15, starting: true, now: expiry))
+    store.update(id, phase: .background)
+    #expect(client.session.target == nil && client.clipboardMarker?.count == 15)
+    try await waitFor { pair.host.host.guests.isEmpty }
+    store.update(id, phase: .active)
+    try await pair.start()
+    pair.service.reply(try #require(pair.host.incoming?.id), allowControl: true)
+    client.viewer?.confirm(try #require(client.pairing?.id))
+    try await waitFor { client.canvas }
+    #expect(client.newCopy(16, starting: true))
+    store.update(id, phase: .inactive)
+    client.pins[pair.record.id] = try DeviceIdentity().credentials().fingerprint
+    #expect(client.clipboardMarker == nil)
+    store.update(id, phase: .active)
+    #expect(!client.newCopy(17, starting: true))
+    client.clipboardEnabled = false
+    #expect(client.clipboardMarker == nil)
+}
+
+@MainActor @Test func clipboardWritesRequireLiveControlAndHostConsent() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    let session = pair.client.session
+    pair.host.clipboardEnabled = true
+    try await pair.start()
+    let viewer = try #require(pair.client.viewer)
+    pair.client.clipboardEnabled = true
+    #expect(pair.client.automaticClipboardSession == nil)
+    #expect(!viewer.sendClipboard("pending"))
+    try await pair.grant(control: true)
+    #expect(pair.client.automaticClipboardSession == session.key)
+    pair.screen.clipboardBusy = true
+    #expect(viewer.sendClipboard("temporary failure"))
+    try await waitFor { session.clipboardState == .retry }
+    #expect(pair.client.automaticClipboardSession == session.key)
+    pair.screen.clipboardBusy = false
+    try await Task.sleep(until: try #require(session.nextClipboardWrite), clock: .continuous)
+    pair.client.panel = .picture(nil)
+    #expect(pair.client.automaticClipboardSession == nil)
+    pair.client.panel = nil
+    pair.client.clipboardEnabled = false
+    #expect(pair.client.automaticClipboardSession == nil)
+    #expect(!viewer.sendClipboard(String(repeating: "字", count: 1366)))
+    #expect(session.clipboardState == .invalid)
+    let text = "测试\nFommi 🚀"
+    #expect(viewer.sendClipboard(text))
+    #expect(!viewer.sendClipboard("busy"))
+    try await waitFor { session.clipboardState == .sent }
+    #expect(pair.screen.clipboard == [text] && pair.screen.events.isEmpty)
+    pair.host.clipboardEnabled = false
+    #expect(viewer.sendClipboard("disabled"))
+    try await waitFor { session.clipboardState == .disabled }
+    #expect(!viewer.sendClipboard("still disabled"))
+    pair.client.clipboardEnabled = true
+    #expect(pair.client.automaticClipboardSession == nil)
+    #expect(pair.screen.clipboard == [text] && session.canControl)
+    pair.client.disconnect()
+    #expect(session.clipboardState == .idle && !session.acceptsClipboard && !viewer.sendClipboard("stale"))
+}
+
+@MainActor @Test(arguments: [Session.ClipboardState.sending, .disabled, .retry])
+func clipboardResetsOnReconnect(state: Session.ClipboardState) async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    pair.host.clipboardEnabled = true
+    try await pair.start()
+    try await pair.grant(control: true)
+    let session = pair.client.session
+    session.clipboardState = state
+    session.nextClipboardWrite = .now
+    session.invalidate(try #require(session.key), reason: .reconnecting)
+    #expect(session.clipboardState == .idle && !session.acceptsClipboard && session.nextClipboardWrite == nil)
+}
+
+@MainActor @Test(arguments: [false, true])
+func hostRejectsOutOfScopeInputIndependentlyOfControllerUI(clipboard: Bool) async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    pair.host.clipboardEnabled = clipboard
     pair.service.start()
     try await waitFor { pair.service.port != nil }
     let port = try #require(pair.service.port)
@@ -589,9 +714,13 @@ private final class LocalPair {
     let applied = try #require(frame.picture)
     #expect(offer.video == nil && frame.parameters == nil)
     #expect(offer.choices?.contains(applied) == true)
-    client.send(.init(type: .input, input: RemoteInput(kind: .keyDown, code: 4)))
+    if clipboard {
+        client.send(.init(type: .clipboard, clipboardText: Data("view only".utf8)))
+    } else {
+        client.send(.init(type: .input, input: RemoteInput(kind: .keyDown, code: 4)))
+    }
     try await waitFor { pair.host.host.guests.isEmpty }
-    #expect(pair.screen.events.isEmpty && pair.screen.held.keys.isEmpty)
+    #expect(pair.screen.events.isEmpty && pair.screen.held.keys.isEmpty && pair.screen.clipboard.isEmpty)
 }
 
 @MainActor @Test func mobileWindowTracksAutoAndDrainsBeforeManualChanges() async throws {
@@ -610,6 +739,10 @@ private final class LocalPair {
     session.viewportPixels = CGSize(width: 2532, height: 1170)
     try await waitFor { session.picture.applied == manual }
     #expect(session.media.frame?.width == 800 && session.picture.requested == manual)
+    let sd = Picture(resolution: .r854x480, rate: .sixty)
+    pair.client.applyPicture(sd)
+    try await waitFor { session.picture.applied == sd }
+    #expect(session.media.frame?.height == 480 && session.media.frame?.width == 854)
     let stored = try #require(pair.client.library.computer(pair.record.id))
     #expect(stored.picture == pair.record.picture)
     pair.client.disconnect()

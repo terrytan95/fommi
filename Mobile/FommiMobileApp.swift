@@ -296,6 +296,22 @@ private struct ControllerSettings: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            if !model.demo {
+                Section {
+                    Toggle(isOn: $model.clipboardEnabled) {
+                        SettingLabel(title: L("Send new copies to Mac"), icon: "doc.on.clipboard")
+                    }.accessibilityIdentifier("settings.clipboard")
+                    if let settings = URL(string: UIApplication.openSettingsURLString) {
+                        SettingsLink(title: L("Paste from other apps"), icon: "arrow.up.forward.app") {
+                            UIApplication.shared.open(settings)
+                        }.listRowInsets(.vertical, 6)
+                    }
+                } header: {
+                    Text(L("Clipboard"))
+                } footer: {
+                    Text(L("New copies of plain text (up to 4 KB) replace the Mac clipboard during control. After switching apps, return to the same Mac within 60 seconds to share the latest copy. Avoid copying passwords or codes. Enable receiving on the Mac first."))
+                }
+            }
             Section {
                 Button(role: .destructive) { clearing = true } label: {
                     Label(L("Clear recent connections…"), systemImage: "clock.arrow.circlepath")

@@ -164,6 +164,13 @@ final class MacDesktop: HostDesktop {
         return result
     }
 
+    func writeClipboard(_ text: String) -> Bool {
+        guard scope != nil, inputAllowed, screenAllowed else { return false }
+        let board = NSPasteboard.general
+        board.prepareForNewContents(with: .currentHostOnly)
+        return board.setString(text, forType: .string)
+    }
+
     func inject(_ event: RemoteInput) {
         guard let scope, inputAllowed, screenAllowed else { release(); return }
         pointer.post(event, bounds: scope.bounds)

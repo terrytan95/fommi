@@ -67,6 +67,7 @@ struct TrustedDevices: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
         }
+        .disclosureGroupStyle(FullRowDisclosure())
         .onAppear { model.refreshTrust() }
         .confirmationDialog(L("Revoke access and end the affected session?"), isPresented: $confirming,
                             titleVisibility: .visible) {

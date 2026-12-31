@@ -136,7 +136,13 @@ extension Picture.Resolution {
     var title: String {
         if self == .auto { return L("Auto") }
         let dimensions = "\(Int(box.width)) × \(Int(box.height))"
-        return self == .r3840x2160 ? "4K · " + dimensions : dimensions
+        switch self {
+        case .r854x480: return "480p · " + dimensions
+        case .hd: return "720p · " + dimensions
+        case .fullHD: return "1080p · " + dimensions
+        case .r3840x2160: return "4K · " + dimensions
+        default: return dimensions
+        }
     }
 }
 

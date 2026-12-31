@@ -244,6 +244,7 @@ final class Viewer {
         adaptive = offer.adaptive == true && video != nil
         refinement = adaptive && offer.refinement == true
         model.session.supportsQuality = refinement
+        model.session.acceptsClipboard = offer.acceptsClipboard == true
         datagrams = channel.videoTransport != nil && adaptive && offer.datagrams == true && video != .jpeg
         if datagrams && channel.circuit != nil { relayLimit = offer.burstLimit }
         guard choices.supports(model.session.picture.requested) else { throw Problem.pictureUnsupported }
@@ -292,6 +293,15 @@ final class Viewer {
             case .denied: throw Problem.refused
             case .end: throw Problem.ended
             case .captureFailed: throw Problem.capture
+            case .clipboardResult:
+                guard streaming, grant == true, model.session.clipboardState == .sending,
+                      let result = packet.clipboardResult else { throw Problem.incompatible }
+                model.session.nextClipboardWrite = ContinuousClock.now + .milliseconds(250)
+                switch result {
+                case .copied: model.session.clipboardState = .sent
+                case .retry: model.session.clipboardState = .retry
+                case .disabled: model.session.clipboardState = .disabled
+                }
             case .grant:
                 guard grant == nil, let control = packet.control else { throw Problem.incompatible }
                 grant = control
@@ -475,6 +485,19 @@ final class Viewer {
                               quality: refinement ? preset : nil,
                               burstLimit: quic ? relayLimit.map { min($0, policy.burstLimit) } : nil))
         }
+    }
+
+    @discardableResult
+    func sendClipboard(_ text: String) -> Bool {
+        guard let model = active, confirmed, grant == true, streaming, !model.demo, model.canvas,
+              model.session.canControl, model.session.acceptsClipboard, model.session.clipboardState != .sending,
+              model.session.clipboardState != .disabled,
+              model.session.media.currentDisplay(at: .now) != nil, let link, link.closed == nil else { return false }
+        let bytes = Data(text.utf8.prefix(4097))
+        guard Packet.plainText(bytes) != nil else { model.session.clipboardState = .invalid; return false }
+        model.session.clipboardState = .sending
+        link.send(Packet(type: .clipboard, clipboardText: bytes))
+        return link.closed == nil
     }
 
     // This reports local queue admission only. The peer can still reject input.

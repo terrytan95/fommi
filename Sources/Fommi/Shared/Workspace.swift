@@ -23,6 +23,13 @@ final class Workspace {
     static let controlsKey = "Fommi.controls.v1"
     private static let appearanceKey = "Fommi.appearance"
     private static let frostKey = "Fommi.frostedBackground"
+    private static let clipboardKey = "Fommi.clipboardText"
+    var clipboardEnabled = false {
+        didSet {
+            if !clipboardEnabled { clipboardMarker = nil }
+            storage?.set(clipboardEnabled, forKey: Self.clipboardKey)
+        }
+    }
     var frostedBackground: Bool {
         didSet { storage?.set(frostedBackground, forKey: Self.frostKey) }
     }
@@ -88,6 +95,7 @@ final class Workspace {
     @ObservationIgnored var pairingStore: any PairingStore = DeviceKeychain.shared
     var pins: [UUID: Fingerprint] = [:] {
         didSet {
+            if let marker = clipboardMarker, pins[marker.target] != marker.pin { clipboardMarker = nil }
             for (id, previous) in oldValue where pins[id] != previous { snapshots.forget(id) }
             #if os(macOS)
             if relayTargets.contains(where: { pins[$0.key] != $0.value }) {
@@ -161,6 +169,7 @@ final class Workspace {
         colorTheme = storage.string(forKey: Self.colorThemeKey).flatMap(ColorTheme.init(rawValue:)) ?? .mint
         appearance = storage.string(forKey: Self.appearanceKey).flatMap(AppearanceMode.init(rawValue:)) ?? .system
         frostedBackground = storage.bool(forKey: Self.frostKey)
+        clipboardEnabled = storage.bool(forKey: Self.clipboardKey)
         session = Session(demo: false)
         let decoder = JSONDecoder()
         decoder.userInfo[Picture.libraryFormat] = true
@@ -219,6 +228,34 @@ final class Workspace {
         return session.target != nil || !host.guests.isEmpty
     }
     var canvas: Bool { showCanvas && session.established }
+    var automaticClipboardSession: StreamKey? {
+        guard clipboardEnabled, !demo, canvas, panel == nil || panel == .keyboard,
+              session.phase == .connected, session.canControl, session.acceptsClipboard,
+              session.clipboardState != .disabled else { return nil }
+        return session.key
+    }
+
+    // Keep a change counter only. Never queue clipboard contents across app switches.
+    struct ClipboardMarker {
+        let key: StreamKey
+        let target: UUID
+        let pin: Fingerprint
+        let count: Int
+        var expires: ContinuousClock.Instant?
+    }
+    @ObservationIgnored var clipboardMarker: ClipboardMarker?
+
+    func newCopy(_ count: Int, starting: Bool, now: ContinuousClock.Instant = .now) -> Bool {
+        guard let key = automaticClipboardSession, let target = session.target,
+              let pin = pins[target] else { clipboardMarker = nil; return false }
+        let previous = clipboardMarker
+        clipboardMarker = ClipboardMarker(key: key, target: target, pin: pin, count: count)
+        guard let previous, previous.target == target, previous.pin == pin,
+              previous.count != count else { return false }
+        if let expires = previous.expires { return now < expires }
+        return !starting && previous.key == key
+    }
+
     var capabilities: PictureCapabilities { demo ? .demo : .jpeg }
     var steps: [SetupStep] {
         [.welcome, .roles] + library.roles.permissions.map(SetupStep.permission) + [.check, .ready]
@@ -347,6 +384,7 @@ final class Workspace {
     }
 
     func disconnect(_ reason: Problem = .ended) {
+        clipboardMarker = nil
         viewer?.stop()
         viewer = nil
         pairing = nil
