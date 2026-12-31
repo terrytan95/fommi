@@ -349,7 +349,8 @@
 "Fill windows" = "填充窗口";
 "Fommi is open in another window" = "Fommi 已在另一个窗口打开";
 "Hold for secondary click" = "长按以右键点按";
-"Mac app" = "Mac 应用";
+"Remote app" = "远程应用";
+"Remote screen" = "远程画面";
 "Mac dictation shortcut" = "Mac 听写快捷键";
 "Match each shortcut to the one on your Mac. Fommi can send the shortcut but can’t verify which app handled it. Audio is never streamed to the Mac." = "请选择与 Mac 一致的快捷键。Fommi 可以发送按键，但无法确认由哪个应用响应。音频不会传到 Mac。";
 "Natural scrolling" = "自然滚动";
@@ -358,8 +359,9 @@
 "Open the keyboard when a supported Mac reports a text field in focus. Fommi checks the field type only. Secure fields are excluded." = "当支持此功能的 Mac 检测到文本框获得焦点时打开键盘。Fommi 只检查输入框类型，跳过密码框。";
 "Physical keyboard" = "实体键盘";
 "Picture on external display" = "画面已移至外接显示器";
-"Picture zooms locally. Pan with two fingers when zoomed. Mac app and physical trackpad pinches use the app’s zoom shortcuts where supported." = "「画面」在本机缩放，放大后可双指平移。「Mac 应用」和实体触控板的捏合使用目标应用支持的缩放快捷键。";
-"Pinch" = "捏合";
+"Zoom the remote screen on this device. Drag with two fingers to pan when zoomed in. A physical trackpad still uses the remote app’s zoom shortcuts." = "只在本机缩放远程画面。放大后，可用双指拖动画面。使用实体触控板捏合时，仍会向远程应用发送缩放快捷键。";
+"Pinch to zoom within the remote app. The app must support keyboard shortcuts for zooming." = "用双指缩放远程应用中的内容。应用需支持键盘缩放快捷键。";
+"Pinch to zoom" = "捏合缩放";
 "Put the mouse in pairing mode. In Settings → Bluetooth, select it and review any pairing prompt. Return to Fommi to use it." = "让鼠标进入配对模式。在「设置 → 蓝牙」中选中鼠标，并按系统提示确认。返回 Fommi 即可使用。";
 "Reset zoom" = "重置缩放";
 "Right Command twice" = "连按两次右侧 Command";

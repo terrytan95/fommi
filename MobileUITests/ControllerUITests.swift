@@ -4,6 +4,39 @@ import UIKit
 final class ControllerUITests: XCTestCase {
     #if targetEnvironment(simulator)
     @MainActor
+    func testPinchTargetsInChinese() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--demo", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        defer { app.terminate() }
+        for id in ["featured.connect.mini", "session.controls"] {
+            let button = app.buttons[id].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 6), id)
+            button.tap()
+        }
+        let screen = app.buttons["controls.picture"].firstMatch
+        let remoteApp = app.buttons["controls.app"].firstMatch
+        XCTAssertTrue(app.buttons["controls.direct"].waitForExistence(timeout: 5))
+        for _ in 0..<4 {
+            if screen.isHittable && screen.frame.maxY < app.frame.maxY - 100 { break }
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(screen.isHittable && remoteApp.isHittable)
+        XCTAssertTrue(app.frame.contains(screen.frame))
+        let preview = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        preview.name = "Pinch"
+        preview.lifetime = .keepAlways
+        add(preview)
+        XCTAssertEqual(screen.label, "远程画面")
+        XCTAssertEqual(remoteApp.label, "远程应用")
+        remoteApp.tap()
+        XCTAssertTrue(remoteApp.isSelected && !screen.isSelected)
+        screen.tap()
+        XCTAssertTrue(screen.isSelected && !remoteApp.isSelected)
+    }
+
+    @MainActor
     func testSettingsHierarchy() {
         continueAfterFailure = false
         let app = XCUIApplication()

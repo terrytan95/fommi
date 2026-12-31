@@ -21,7 +21,7 @@ struct ControlSettings: View {
                 if matches(L("Touch"), L("Direct"), L("Trackpad"), L("Set up a Bluetooth mouse")) { touch }
                 if matches(L("Touch and hold"), L("Secondary click"), L("Drag")) { hold }
                 if matches(L("Trackpad"), L("Tracking speed"), L("Scrolling speed"), L("Natural scrolling")) { trackpad }
-                if matches(L("Pinch"), L("Mac app"), L("Picture")) { pinch }
+                if matches(L("Pinch to zoom"), Illustration.app.title, Illustration.picture.title) { pinch }
                 if matches(L("Keyboard"), L("Show for text fields"), L("Physical keyboard"), L("Escape key")) { keyboard }
                 if matches(L("Voice and typing"), L("Voice button"), L("Skydive input"), L("Dictate here"),
                            L("Dictate on Mac"), L("Mac dictation shortcut"), L("Skydive shortcut")) { voice }
@@ -134,9 +134,11 @@ struct ControlSettings: View {
                 choice(.app, selected: controls.pinch == .application) { model.controls.pinch = .application }
                 choice(.picture, selected: controls.pinch == .picture) { model.controls.pinch = .picture }
             }
-        } header: { Text(L("Pinch")) }
+        } header: { Text(L("Pinch to zoom")) }
         footer: {
-            Text(L("Picture zooms locally. Pan with two fingers when zoomed. Mac app and physical trackpad pinches use the app’s zoom shortcuts where supported."))
+            Text(controls.pinch == .picture
+                 ? L("Zoom the remote screen on this device. Drag with two fingers to pan when zoomed in. A physical trackpad still uses the remote app’s zoom shortcuts.")
+                 : L("Pinch to zoom within the remote app. The app must support keyboard shortcuts for zooming."))
         }
     }
 
@@ -207,8 +209,8 @@ private enum Illustration: String {
         case .trackpad: L("Trackpad")
         case .secondary: L("Secondary click")
         case .drag: L("Drag")
-        case .app: L("Mac app")
-        case .picture: L("Picture")
+        case .app: L("Remote app")
+        case .picture: L("Remote screen")
         }
     }
 
@@ -224,16 +226,23 @@ private enum Illustration: String {
                 }
                 RoundedRectangle(cornerRadius: 2).fill(theme.soft.opacity(0.45)).frame(height: 8)
                 Capsule().fill(theme.strong.opacity(0.3)).frame(width: 20, height: 3)
-            }.padding(5).frame(width: self == .picture ? 59 : 46, height: 41)
-                .background(.white, in: .rect(cornerRadius: 6)).offset(x: -4, y: -15)
+            }.padding(5).frame(width: 46, height: 41)
+                .background(.white, in: .rect(cornerRadius: 6))
+                .scaleEffect(self == .picture ? 1.13 : 1)
+                .offset(x: self == .picture ? 0 : -4, y: -15)
             if self != .direct {
-                Image(systemName: self == .app || self == .picture ? "plus.magnifyingglass" : "cursorarrow")
+                Image(systemName: symbol)
                     .font(.system(size: 16, weight: .bold)).foregroundStyle(.black)
                     .shadow(color: .white, radius: 1).offset(x: 7, y: -8)
             }
             if self == .picture {
-                RoundedRectangle(cornerRadius: 3).stroke(.white, lineWidth: 1)
-                    .frame(width: 17, height: 24).offset(x: 18, y: 31)
+                RoundedRectangle(cornerRadius: 3).fill(theme.soft)
+                    .frame(width: 26, height: 18)
+                    .overlay(RoundedRectangle(cornerRadius: 2).fill(.white.opacity(0.8))
+                        .frame(width: 14, height: 10).offset(x: -3))
+                    .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(theme.ink, lineWidth: 1.5)
+                        .frame(width: 10, height: 14).offset(x: 4))
+                    .offset(x: 11, y: 26)
             } else if self != .app {
                 HStack(spacing: 4) {
                     ForEach(0..<(self == .secondary ? 2 : 1), id: \.self) { _ in
@@ -244,6 +253,14 @@ private enum Illustration: String {
             }
             Capsule().fill(.white.opacity(0.8)).frame(width: 21, height: 2).offset(y: 46)
         }.frame(width: 66, height: 108).accessibilityHidden(true)
+    }
+
+    private var symbol: String {
+        switch self {
+        case .app: "plus.magnifyingglass"
+        case .picture: "arrow.up.left.and.arrow.down.right"
+        default: "cursorarrow"
+        }
     }
 }
 

@@ -1,69 +1,139 @@
-# Fommi
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Sources/Fommi/Shared/Resources/Fommi-Dark-mark.png">
+    <img src="Sources/Fommi/Shared/Resources/Fommi-mark.png" width="80" height="80" alt="">
+  </picture>
+  <h1>Fommi</h1>
+  <p><strong>Your desktop, within reach.</strong><br>
+  Control a Mac or Windows PC from your computer, iPhone or iPad over LAN or Tailscale.</p>
+  <p>
+    <a href="#quick-start">Quick start</a> ·
+    <a href="#connect">Connect</a> ·
+    <a href="#tailscale">Tailscale</a> ·
+    <a href="#guides">Guides</a>
+  </p>
+</div>
 
-Fommi is a **screen sharing development build**. A Mac or Windows computer can control another computer and share its own main display at the same time. iPhone and iPad are controllers. Sharing starts off. Only controllers explicitly trusted on the host can reconnect without asking.
+![Fommi Demo showing recent computers on Mac and picture controls on iPhone](docs/readme/fommi.jpg)
 
-[Private board](https://github.com/users/terrytan95/projects/3/views/1) · [Issues](https://github.com/terrytan95/fommi/issues) · [Platform matrix](docs/ROADMAP.md) · [Test results](docs/VALIDATION.md)
+<p align="center"><em>Demo on Mac and iPhone · Sample computers and a simulated desktop</em></p>
 
-Swift and Go peers have exchanged generated pictures in both directions on one Mac. **Physical capture, real input delivery, eight device combinations and external network paths await acceptance.** Use dedicated test accounts with empty desktops. Do not expose the listening port to the internet.
+## Pick up where you left off
 
-## Run
+- **Find your computer.** Pin favorites, add nicknames and reconnect from the Recent tab. A Mac or PC can share its screen while controlling another computer.
+- **Turn your phone into a trackpad.** Tap the desktop directly or move a pointer, scroll with two fingers and type with the on-screen keyboard. [Explore mobile controls](docs/MOBILE.md#controls)
+- **Tune the picture for the task.** On Apple devices, choose **Fine detail** for reading or **Low latency** for quick interactions. Set resolution and frame rate independently and save them per computer.
+- **Choose who gets control.** Sharing starts off. Approve a view-only session, offer a one-time control code or explicitly trust a controller for future visits. You can revoke trust on the host.
 
-- **Mac** requires macOS 26+, Swift 6.2+, Go 1.26+ and a compatible SDK. Run the commands below before opening `Package.swift` in Xcode. The build prepares the local PairCode archive. Rebuild it after changes to PairCode. SwiftPM fetches Apple Swift Certificates, Swift Crypto and Swift ASN.1 at locked revisions.
-- **[iPhone and iPad](docs/MOBILE.md)** use the shared **FommiMobile** scheme in `FommiMobile.xcodeproj`. Use an iOS 26 or newer SDK and Go 1.27.4 or later. Real devices need development signing.
-- **[Windows](docs/WINDOWS.md)** uses a native Win32 window. With Go 1.26+ and Bash, run `./scripts/build-windows.sh`. The unsigned x64 and ARM64 executables and notices appear under `.build/windows`.
+## Quick start
+
+**Development preview.** Use a dedicated test account with an empty desktop. [Physical device and network checks](docs/ROADMAP.md#physical-matrix) are still in progress. Keep the listening port off the public internet.
+
+| Platform | Role |
+| --- | --- |
+| [macOS 26+](#try-the-mac-demo) | Host and controller |
+| [Windows 11](docs/WINDOWS.md#build) | Host and controller |
+| [iOS and iPadOS 26+](docs/MOBILE.md#build-and-run) | Controller only |
+
+### Try the Mac Demo
+
+With Swift 6.2+ and Go 1.26+ installed, run these commands from the repository root. One Mac is enough.
 
 ```sh
 ./scripts/build-mac.sh
-open .build/app/Fommi.app
+open .build/app/Fommi.app --args --demo
 ```
 
-For a smaller local build, run `./scripts/build-mac.sh --optimized`. Both configurations replace only the generated bundle at the same path and use ad hoc signing. It leaves Applications and system permissions alone. Rebuilds can affect macOS recognition of permissions and Keychain entries. See [Mac permission checks](docs/PERMISSIONS.md).
+If Fommi is already running, end live sessions and stop listening first. Choose **Fommi → Open Demo** (⇧⌘D), then connect to the sample **Mac mini**. Demo uses local artwork, sends no remote input and discards its library on exit. Launch without `--args --demo` for the real library, which starts empty.
 
-## Pairing, appearance and picture settings
+<details>
+<summary><strong>Build notes for Mac, Windows and mobile</strong></summary>
 
-- **Add computer** accepts a host name or IP address first. Fommi suggests an editable name. **More options** contains the nickname, type and extra addresses. **Save computer** adds an address only.
-- **Pairing code** defaults to **This session only**. On the host, enable sharing and allow screen capture and input. In Mac Settings choose **Show a pairing code**. On Windows choose **Pairing code**. Select **Show code and allow control** only when you are ready to share. Anyone who can reach the host and has this code can take control once.
-- On a controller choose **Add computer → Pairing code** or **Pairing code** on Windows. Choose the nearby computer or enter its address. Enter all six digits, including any leading zeros. The code changes each minute and the invitation closes after one use, five attempts or five minutes. The host can cancel at any time. One-session codes work with 0.0.13 or newer.
-- **Long-term trust** requires 0.0.15 or newer on both devices. Select it below the digits before connecting. With 0.0.16 on both devices the host shows the requesting device’s name. Approve only a request you initiated. Names can be shared by multiple devices. With a 0.0.15 peer, compare the fingerprints on both screens. If you decline, this request ends without starting a session.
-- To reconnect, choose the saved computer while Fommi is running, the host is unlocked, sharing is enabled and screen and input permissions remain available. To disconnect and remove authorization, open **Settings → Trusted devices** on Mac or **Trusted devices** on Windows. Revoke a single controller or all of them. Removing the computer on a controller alone does not revoke the host's authorization.
-- On Mac open **Settings → Pair a mobile device** and choose a method. On iPhone or iPad choose **Pair with a Mac** in the empty library or the link menu. Keep both apps open. Pairing saves the Mac for later connections. It never turns on screen sharing.
-- **Apple Account** automatically redeems one active Mac invitation through iCloud Keychain. Use the same account, a reachable network and [matching development signatures](docs/MOBILE.md#apple-account). The default ad hoc Mac build and the Simulator show that signing is required.
-- **USB cable** works with one attached iPhone or iPad. Review any OS trust prompts yourself. If asked, choose **Allow once** on the Mac. Compare the Mac fingerprint on both screens before confirming on the mobile device. Future sessions still need a network.
-- For **QR code** choose that option on Mac. On Windows choose **Pair mobile**. In Fommi on iPhone or iPad select **Scan QR code**. The code expires after two minutes or one use. Scan only your own computer. Camera and local network access require your permission. Pairing saves the verified device under **All computers**. Sharing remains off.
-- Open **Edit computer** to set a nickname. Clear it to display the original name. A rescan of the same identity keeps favorites, history and picture settings.
-- **Language** supports the system language, English, 简体中文 and 繁體中文. Pick it in Fommi Settings on Apple devices or beside the pairing button on Windows. On Apple devices the system controls the language of OS permission prompts.
-- In Apple settings choose **Follow System**, **Light** or **Dark**. Demo changes disappear on exit. Under **Settings → Color theme**, pick one of nine muted palettes or restore the original **Mint**. The selection stays on this device across light and dark modes. The light mark is 01 and the dark mark is 09. The running Mac Dock icon follows Fommi. On iPhone and iPad choose **Settings → App icon** to select one of nine themes or restore **Default**. Windows follows system app appearance.
-- Choose **Open Fommi at login** on Mac or **Open at sign-in** on Windows to start after signing in. Startup is optional. Unlock the computer using the operating system before requesting access.
-- **[Mobile controls](docs/MOBILE.md#controls)** lets you choose direct touch or trackpad, hold actions, tracking and scroll speeds, zoom, keyboard, voice and external display settings. Use the hand button to change them during a session. Window fitting and text field detection require an approved control session on a compatible Mac.
-- **Picture** offers 28 fixed sizes up to 3840 × 2160 and 17 independent frame-rate ceilings up to 165 fps, plus Auto for each. The host fits the source within the selected size. Auto aims for 60 fps when supported. Apple peers prefer H.265 and fall back to H.264 or JPEG. Read **Measured frame rate** during motion for observed performance.
-- **Stream quality** on current Apple peers offers Low latency, Balanced, Fine detail and Data saver. The controller remembers this preference locally. Video can use QUIC datagrams over UDP on the same port as TCP (49271 by default). The paired TLS connection carries authorization, control, keyframes and recovery. TCP alone remains supported. See [stream behavior and checks](docs/MOBILE.md#stream-quality).
-- **Full screen** on iPhone and iPad keeps input active under the same grant. Use **Fit picture** for the whole desktop or **Fill screen** to cover the device. Drag the overview to see cropped edges. [Picture and controls](docs/MOBILE.md#full-screen)
+- **Mac** — Use a compatible macOS SDK. Run the script before opening `Package.swift` in Xcode and again after PairCode changes. It prepares the local PairCode archive. SwiftPM fetches Swift Certificates, Swift Crypto and Swift ASN.1 at locked revisions. Use `./scripts/build-mac.sh --optimized` for a smaller build. Both builds replace only the generated bundle at the same path and use ad hoc signing. A rebuild can affect [macOS permissions](docs/PERMISSIONS.md#mac) and Keychain recognition.
+- **Windows** — Use Go 1.26+ on x64 or ARM64. Run `./scripts/build-windows.sh` from Git Bash. Keep the unsigned development executable and notices together in `.build/windows`.
+- **iPhone and iPad** — Use Xcode with an iOS 26 or newer SDK and Go 1.27.4+. Open `FommiMobile.xcodeproj` and select **FommiMobile**. Use a simulator or configure development signing for a physical device.
+
+</details>
+
+## Connect
+
+The **host** shares its main display. The **controller** is the device you use to view or control it. Keep the host unlocked, with Fommi open and reachable on your private network.
+
+1. **Enable sharing on the host.** On Mac, select the host role in Settings, check screen access and turn on **Allow new connections**. On Windows, choose **Allow requests**. Enable input only if you want to grant control.
+2. **Add the computer.** On the controller, choose **Add computer**. Enter a host name or IP address without a URL scheme or port. Use **More options** for a nickname, device type or additional addresses, up to eight total. Saving an address grants no access.
+3. **Request a session.** Choose **Connect**. For a new manual connection, compare both fingerprint rows over a trusted independent channel. Decline on any difference. The host chooses **View only** or **Allow control**.
+
+**To end a session**, choose **Disconnect** on the controller. On the host, choose **Stop control** or **Stop guest**. Closing the Mac window or disabling new requests leaves active sessions running. Quitting Fommi ends them.
+
+<details>
+<summary><strong>Use a six-digit code or grant long-term trust</strong></summary>
+
+**Anyone who can reach the host and knows the current code can take control once.** Show a code only when you are ready to share.
+
+1. Enable sharing and allow capture and input. In Mac Settings choose **Show a pairing code**. On Windows choose **Pairing code**. Select **Show code and allow control**.
+2. On the controller choose **Add computer → Pairing code** or **Pairing code** on Windows. Choose the nearby computer or enter its address. Enter all six digits, including leading zeros. **This session only** is the default.
+3. The [code](docs/ARCHITECTURE.md#one-time-control-code) changes every minute. The invitation closes after one use, five attempts or five minutes. The host can cancel it at any time. One-session codes require 0.0.13 or later.
+
+For repeat access, choose **Long-term trust** below the digits before connecting. Both devices need 0.0.15 or later. With 0.0.16 or later on both devices, the host sees the requesting device’s name. Names can repeat. Approve only a request you initiated. If either device runs 0.0.15, compare the fingerprints on both screens. Declining ends the request.
+
+A trusted controller can reconnect without asking while the host is unlocked, Fommi is running, sharing is on and screen and input permissions are available. To [revoke access](docs/ARCHITECTURE.md#long-term-trust), open **Settings → Trusted devices** on Mac or **Trusted devices** on Windows. Revoke one controller or all of them. Deleting the saved computer on the controller leaves the host’s grant in place.
+
+</details>
+
+<details>
+<summary><strong>Pair a phone or tablet with QR, Apple Account or USB</strong></summary>
+
+On Mac, open **Settings → Pair a mobile device**. On iPhone or iPad, choose **Pair with a Mac** from the empty library or link menu. Keep both apps open.
+
+- **QR code** — Choose this option on Mac or **Pair mobile** on Windows. On the mobile device choose **Scan QR code**. Scan only your own computer. The invitation expires after two minutes or one use. You decide whether to grant camera and local network access.
+- **[Apple Account](docs/MOBILE.md#apple-account)** — Fommi redeems one active Mac invitation through iCloud Keychain. Use the same account, a reachable network and matching development signatures. The default ad hoc Mac build and Simulator cannot use this method.
+- **[USB cable](docs/MOBILE.md#usb-cable)** — Attach one iPhone or iPad. Review system trust prompts yourself. If asked, choose **Allow once** on Mac. Compare the Mac fingerprint on both screens before confirming on mobile. Sessions still need a network.
+
+These methods save a computer under **All computers**. Sharing stays off until you enable it. Rescanning the same identity preserves favorites, history and picture settings.
+
+</details>
 
 ## Tailscale
 
-Open **Tailscale** in the sidebar, tab bar or Windows toolbar.
+Open **Tailscale** in the sidebar, tab bar or Windows toolbar. Your network policy determines which devices appear.
 
-- On iPhone or iPad, select **Sign in to Tailscale**. Approve Fommi in the Tailscale page. Fommi joins as its own controller device through [tsnet](https://tailscale.com/docs/features/tsnet) and shows the devices your network policy allows. No OAuth client setup or VPN change is needed. The destination still needs a reachable Tailscale host running Fommi.
-- **Link current account** on Mac and Windows lists the devices visible to the signed-in Tailscale client, including this computer. Access rules can limit the list. If the network or user changes, unlink before binding the new account.
-- For the optional **full directory**, use **Advanced directory access** on Apple platforms or the directory form on Windows. In [Trust credentials](https://console.tailscale.com/admin/settings/trust-credentials) create a dedicated [OAuth client](https://tailscale.com/docs/features/oauth-clients) with only [devices:core:read](https://tailscale.com/docs/reference/trust-credentials). Enter the client ID and secret directly in Fommi and select **Link device directory**. Read access may require help from a tailnet administrator.
-- **Check Fommi** contacts one selected Mac or Windows host. A positive response means a Fommi endpoint answered. Previously paired hosts must match their saved fingerprint. A missing response can mean the app is closed, outdated, busy or unable to share. Fommi cannot remotely prove an uninstall.
-- The response expires after 30 seconds. **Request control** or **Request view** starts a separate attended request. A new computer is added only on this explicit request. Both sides still verify the fingerprints and the host chooses how much to share. Manual LAN and routed hosts still use system networking. Use the external Tailscale client for subnet routes and the optional full directory.
+- **iPhone and iPad** — Choose **Sign in to Tailscale** and approve Fommi on Tailscale’s page. Fommi joins as a separate controller through [tsnet](https://tailscale.com/docs/features/tsnet). Your system VPN stays unchanged.
+- **Mac and Windows** — Choose **Link current account** to use the signed-in Tailscale client. Unlink before changing users or networks.
 
-The Tailscale mark uses the light and dark SVG icons from [Tailscale’s official media kit](https://tailscale.com/press).
+Select a computer and choose **Check Fommi** to see if Fommi responds. The result lasts 30 seconds. To start a session, choose **Request control** or **Request view**.
 
-See [directory privacy](docs/PERMISSIONS.md#tailscale-directory) and [device checks](docs/DEVICE-CHECKS.md#tailscale-directory).
+<details>
+<summary><strong>Full directory, subnet routes and verification</strong></summary>
 
-## Connect two authorized devices
+For the optional full directory, open **Advanced directory access** on Apple devices or the directory form on Windows. In [Trust credentials](https://console.tailscale.com/admin/settings/trust-credentials), create a dedicated [OAuth client](https://tailscale.com/docs/features/oauth-clients) with only [devices:core:read](https://tailscale.com/docs/reference/trust-credentials). Enter the client ID and secret directly in Fommi and select **Link device directory**. Read access may require a tailnet administrator.
 
-1. In Mac Settings select the host role and check screen access for the running app. Input is optional. Turn on **Allow new connections**. On Windows use **Allow requests**. Keep the host open.
-2. On the controller add a computer with one to eight host names or IP addresses. Omit URLs and ports. Enter a LAN address, an external Tailscale address or the LAN address behind an approved subnet router. Fommi uses TCP 49271.
-3. Click **Connect**. On the host review the incoming request. Compare **both fingerprint rows** through a trusted independent channel. Decline on any difference. The host chooses **View only** or **Allow control**.
-4. Wait for the first picture. Click or tap inside it to focus input. Press Esc on Mac or Windows to release. Use **Keyboard** or **Send text** for committed text, including Chinese. Review transmission limits and measured FPS in **Picture**.
-5. **Disconnect** ends the outgoing session. **Stop control** or **Stop guest** ends an incoming one. Disabling new requests retains an approved guest. Closing the Mac window keeps sessions open. Quit ends all work.
+Use the external Tailscale client for the full directory and subnet routes. For an approved subnet router, enter the destination’s LAN address. Manual and routed addresses use system networking over TCP 49271 by default.
 
-[Architecture](docs/ARCHITECTURE.md) · [Device checks](docs/DEVICE-CHECKS.md) · [Release checklist](docs/RELEASE.md)
+A missing response can mean Fommi is closed, outdated, busy or unable to share. Previously paired computers must match the saved fingerprint. A check alone never adds a computer. When you request access to a new computer, verify both fingerprint rows and let the host choose how much to share.
 
-## Local checks
+[Directory privacy](docs/PERMISSIONS.md#tailscale-directory) · [Device checks](docs/DEVICE-CHECKS.md#tailscale-directory) · [Tailscale SVG credits](https://tailscale.com/press)
+
+</details>
+
+## Guides
+
+[Mac permissions](docs/PERMISSIONS.md) · [iPhone and iPad](docs/MOBILE.md) · [Windows](docs/WINDOWS.md) · [Architecture](docs/ARCHITECTURE.md) · [Device checks](docs/DEVICE-CHECKS.md)
+
+<details>
+<summary><strong>Picture, input and appearance</strong></summary>
+
+- **Picture** offers 28 sizes up to 3840 × 2160 and 17 frame-rate limits up to 165 fps, plus Auto for each. Auto targets 60 fps when supported. The picture fits without stretching. Check **Measured frame rate** during motion for actual performance.
+- **[Stream quality](docs/MOBILE.md#stream-quality)** offers Low latency, Balanced, Fine detail and Data saver on current Apple peers. Apple peers prefer H.265 and fall back to H.264 or JPEG. Video can use QUIC datagrams over UDP on the same port as TCP. TLS over TCP carries authorization, control, keyframes and recovery. TCP alone remains supported.
+- **[Full screen](docs/MOBILE.md#full-screen)** on iPhone and iPad keeps the current control grant. Choose **Fit picture** to see the desktop or **Fill screen** and drag the overview to reach cropped edges. The hand button opens gesture, keyboard, voice and display settings. Window fitting and text field detection require approved control of a compatible Mac.
+- **Input** starts when you click or tap inside the picture after approval. Press Esc on Mac or Windows to release focus. Use **Keyboard** or **Send text** for committed text, including Chinese.
+- **Appearance** on Apple devices supports Follow System, Light and Dark. Choose Mint or nine muted palettes in **Settings → Color theme**. The Mac Dock icon follows Fommi. On iPhone and iPad, choose **Settings → App icon** for nine alternatives or restore Default. Windows follows system appearance.
+- **Language** supports English, 简体中文 and 繁體中文 or the system language. Look in Settings on Apple devices or beside the Windows pairing button. The OS controls permission prompt language.
+- **Startup** is optional. Choose **Open Fommi at login** on Mac or **Open at sign-in** on Windows. Unlock the computer through the OS before requesting access.
+
+</details>
+
+<details>
+<summary><strong>Run local checks and inspect the five Demo views</strong></summary>
 
 ```sh
 (cd PairCode && go test -race ./...)
@@ -73,10 +143,12 @@ See [directory privacy](docs/PERMISSIONS.md#tailscale-directory) and [device che
 python3 -B scripts/test_path_check.py
 ```
 
-Use `./scripts/test.sh` for only Swift or `./scripts/interop.sh` for just cross-language verification. Test peers bind only to loopback and use temporary identities and generated images. They never capture real desktops or post OS input.
+Use `./scripts/test.sh` for Swift only or `./scripts/interop.sh` for cross-language verification. Test peers use loopback, temporary identities and generated images. They never capture real desktops or post OS input.
 
-## Review the five designs
+Normal first launch opens O01. In Demo, inspect M08 and open the menu preview for B01. Connect to the sample Mac mini for M09 and reopen the preview for B09. Both surfaces share one session. See the [selected designs](docs/UI-SPEC.md).
 
-Normal first launch opens O01. The real library starts empty. For a temporary library choose **Fommi → Open Demo** (⇧⌘D) or start a stopped app with `open .build/app/Fommi.app --args --demo`. Stop live sessions and listening first.
+</details>
 
-In Demo inspect M08 and use the menu preview button for B01. Connect to the sample Mac mini for M09. Open the preview again for B09. Both surfaces share one session. Demo uses local artwork with no network or remote input. Exit Demo to discard the sample library. See [the selected references](docs/UI-SPEC.md).
+---
+
+[Roadmap](docs/ROADMAP.md) · [Test results](docs/VALIDATION.md) · [Release checklist](docs/RELEASE.md) · [Issues](https://github.com/terrytan95/fommi/issues) · [Private board](https://github.com/users/terrytan95/projects/3/views/1)
