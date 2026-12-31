@@ -13,6 +13,10 @@ final class DisplayFrame: @unchecked Sendable {
     init(_ image: CGImage) { original = image; pixels = nil }
     var width: Int { pixels.map(CVPixelBufferGetWidth) ?? original?.width ?? 0 }
     var height: Int { pixels.map(CVPixelBufferGetHeight) ?? original?.height ?? 0 }
+    fileprivate var source: CIImage? {
+        if let pixels { return CIImage(cvPixelBuffer: pixels) }
+        return original.map { CIImage(cgImage: $0) }
+    }
     var image: CGImage? {
         guard let pixels else { return original }
         var cg: CGImage?
@@ -26,7 +30,7 @@ struct VideoSurface: View {
     let cursor: CursorPosition?
     var body: some View {
         Group {
-            if frame.pixels != nil, let renderer = VideoRenderer.shared {
+            if let renderer = VideoRenderer.shared {
                 MetalPicture(renderer: renderer, picture: frame).allowsHitTesting(false)
             } else if let image = frame.image {
                 Image(decorative: image, scale: 1).resizable()
@@ -34,13 +38,29 @@ struct VideoSurface: View {
         }
         .overlay {
             if let cursor {
-                GeometryReader { area in
-                    Image(systemName: "cursorarrow").font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(.white).shadow(color: .black, radius: 1)
-                        .offset(x: cursor.x * area.size.width, y: cursor.y * area.size.height)
-                }.allowsHitTesting(false)
+                RemoteArrow(point: CGPoint(x: cursor.x, y: cursor.y))
             }
         }
+    }
+}
+
+struct RemoteArrow: View {
+    let point: CGPoint
+
+    var body: some View {
+        GeometryReader { area in
+            let arrow = Path { path in
+                path.addLines([.zero, CGPoint(x: 0, y: 17), CGPoint(x: 4.4, y: 13),
+                               CGPoint(x: 7.8, y: 20), CGPoint(x: 11, y: 18.5),
+                               CGPoint(x: 7.7, y: 11.5), CGPoint(x: 14, y: 11.5)])
+                path.closeSubpath()
+            }
+            arrow.fill(.black)
+                .overlay(arrow.stroke(.white, style: StrokeStyle(lineWidth: 1.25, lineJoin: .round)))
+                .frame(width: 14, height: 20)
+                .offset(x: point.x * area.size.width, y: point.y * area.size.height)
+        }
+        .clipped().allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
@@ -49,6 +69,7 @@ private final class VideoRenderer {
     static let shared = VideoRenderer()
     let queue: MTLCommandQueue
     let context: CIContext
+    let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
     private init?() {
         guard let queue = MTLCreateSystemDefaultDevice()?.makeCommandQueue() else { return nil }
         self.queue = queue
@@ -63,8 +84,8 @@ private final class VideoView: MTKView {
     var picture: DisplayFrame? {
         didSet {
             guard picture !== oldValue else { return }
-            if window != nil && !bounds.isEmpty { draw() }
-            else { setNeedsDisplay(bounds) }
+            // Let MetalKit coalesce arrivals on the display cycle, including resizes.
+            setNeedsDisplay(bounds)
         }
     }
 
@@ -72,14 +93,15 @@ private final class VideoView: MTKView {
         // Coalesce while the GPU is busy. Always submit the newest decoded picture.
         guard inFlight < 2 else { pending = true; return }
         pending = false
-        guard let renderer, let picture, let pixels = picture.pixels, let target = currentDrawable,
+        guard let renderer, let picture, let source = picture.source, let target = currentDrawable,
               let command = renderer.queue.makeCommandBuffer() else { return }
-        let source = CIImage(cvPixelBuffer: pixels)
-        let scale = CGAffineTransform(scaleX: CGFloat(target.texture.width) / source.extent.width,
-                                      y: CGFloat(target.texture.height) / source.extent.height)
-        let fitted = source.transformed(by: scale)
+        let bounds = CGRect(x: 0, y: 0, width: target.texture.width, height: target.texture.height)
+        let scale = CGAffineTransform(scaleX: bounds.width / source.extent.width,
+                                      y: bounds.height / source.extent.height)
+        let fitted = source.clampedToExtent().transformed(by: scale).cropped(to: bounds)
+            .settingAlphaOne(in: bounds)
         renderer.context.render(fitted, to: target.texture, commandBuffer: command,
-                                bounds: fitted.extent, colorSpace: CGColorSpaceCreateDeviceRGB())
+                                bounds: bounds, colorSpace: renderer.colorSpace)
         #if !targetEnvironment(simulator)
         if picture.onPresented != nil {
             target.addPresentedHandler { drawable in
@@ -97,7 +119,7 @@ private final class VideoView: MTKView {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 inFlight -= 1
-                if pending { draw() }
+                if pending { setNeedsDisplay(self.bounds) }
             }
         }
         command.present(target)
@@ -118,6 +140,11 @@ private struct MetalPicture: VideoRepresentable {
     private func make() -> VideoView {
         let view = VideoView(frame: .zero, device: renderer.queue.device)
         view.renderer = renderer
+        #if os(macOS)
+        view.colorspace = renderer.colorSpace
+        #else
+        (view.layer as? CAMetalLayer)?.colorspace = renderer.colorSpace
+        #endif
         view.framebufferOnly = false
         view.isPaused = true
         view.enableSetNeedsDisplay = true

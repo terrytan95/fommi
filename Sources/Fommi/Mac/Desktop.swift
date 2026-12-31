@@ -102,6 +102,8 @@ final class MacDesktop: HostDesktop {
             config.capturesAudio = false
             config.captureMicrophone = false
             config.pixelFormat = kCVPixelFormatType_32BGRA
+            // Raw refinement strips and the video encoder must see the same RGB primaries.
+            config.colorSpaceName = CGColorSpace.sRGB
             let feed = ScreenFeed()
             let stream = SCStream(filter: filter, configuration: config, delegate: feed)
             try stream.addStreamOutput(feed, type: .screen, sampleHandlerQueue:

@@ -403,7 +403,7 @@ final class Viewer {
                     model.session.updateAutomatic(applied, for: token)
                     meter = FrameMeter()
                 }
-                if let fps = meter.receive(at: .now) {
+                if let fps = meter.receive(at: .now, refinement: packet.patch != nil) {
                     model.session.measure(fps, token: token)
                     if adaptive { policy.observe(fps: fps, target: applied.rate.rawValue, continuous: meter.continuous) }
                     if (adaptive || model.session.viewportPixels != nil), model.session.picture.requested.resolution == .auto {

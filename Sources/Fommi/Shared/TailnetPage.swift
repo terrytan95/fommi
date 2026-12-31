@@ -478,18 +478,23 @@ struct TailnetPage: View {
         } label: {
             Label(L("Check Fommi"), systemImage: "wave.3.right")
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(scheme == .dark ? Color.white : theme.strong)
                 #if os(iOS)
+                .foregroundStyle(scheme == .dark ? Color.white : theme.strong)
                 .padding(.horizontal, 14).frame(maxWidth: .infinity, minHeight: 44)
                 .background(accent.opacity(0.14), in: .capsule)
                 .contentShape(.capsule)
                 #else
+                .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity, minHeight: 26)
                 #endif
         }
-        .actionStyle()
-        .disabled(directory.busy || !model.canUseDirectory)
+        #if os(macOS)
+        .buttonStyle(.glass).buttonBorderShape(.capsule).tint(nil)
+        #else
+        .buttonStyle(.plain)
         .opacity(directory.busy || !model.canUseDirectory ? 0.55 : 1)
+        #endif
+        .disabled(directory.busy || !model.canUseDirectory)
     }
 
     private func status(_ node: TailnetDevice, _ ready: HostAvailability?) -> String? {

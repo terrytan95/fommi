@@ -181,7 +181,7 @@ enum StreamQuality: String, CaseIterable, Codable, Sendable {
         switch self {
         case .economy: 1
         case .responsive: 2
-        default: 3
+        default: 4
         }
     }
 }

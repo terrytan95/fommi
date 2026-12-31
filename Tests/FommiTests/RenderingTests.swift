@@ -219,6 +219,16 @@ import Testing
     }
 }
 
+@MainActor @Test func remoteArrowUsesBlackFillAtPointerAndLeavesNoRing() throws {
+    let cursor = RemoteArrow(point: CGPoint(x: 0.5, y: 0.5)).frame(width: 64, height: 64)
+    let image = try #require(ImageRenderer(content: cursor).cgImage)
+    let rep = NSBitmapImageRep(cgImage: image)
+    let fill = try #require(rep.colorAt(x: 35, y: 40)?.usingColorSpace(.sRGB))
+    #expect(fill.alphaComponent > 0.95 && fill.redComponent < 0.05 &&
+            fill.greenComponent < 0.05 && fill.blueComponent < 0.05)
+    #expect(rep.colorAt(x: 25, y: 32)?.alphaComponent == 0)
+}
+
 @MainActor @Test func streamSurfaceFitsNativeSessionAndClearsOnDisconnect() throws {
     let workspace = Workspace(demoAt: .now)
     workspace.connect(workspace.library.favorites[0])

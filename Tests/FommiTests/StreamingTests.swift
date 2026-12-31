@@ -79,6 +79,28 @@ func testScreenPixels(width: Int = 640, height: Int = 360) throws -> CVPixelBuff
     #expect(meter.continuous)
 }
 
+@Test func autoKeepsRetinaDetailDuringSparseScreenChanges() {
+    var target = MobilePictureTarget()
+    let viewport = CGSize(width: 2266, height: 1275)
+    func request(_ preset: StreamQuality) -> Fommi.Picture.Resolution {
+        target.request(Picture(), choices: .jpeg, viewport: viewport, aspect: 16.0 / 9,
+                       maxTier: preset.maxAutoTier).resolution
+    }
+    #expect(request(.balanced) == .qhd)
+    #expect(request(.detail) == .qhd)
+    #expect(request(.economy) == .hd)
+    #expect(request(.responsive) == .r1600x900)
+    var meter = FrameMeter()
+    let start = ContinuousClock.now
+    for i in 0...25 { _ = meter.receive(at: start + .milliseconds(40 * i), refinement: true) }
+    #expect(!meter.continuous)
+    for i in 26...50 { _ = meter.receive(at: start + .milliseconds(40 * i)) }
+    #expect(meter.continuous)
+    let large = Picture(resolution: .qhd, rate: .sixty)
+    for _ in 0..<2 { target.observe(fps: 25, applied: large, continuous: true) }
+    #expect(request(.balanced) == .fullHD)
+}
+
 @Test func videoRejectsMissingKeyframesTruncationAndInBandParameterChanges() throws {
     let key = Data([0, 0, 0, 2, 0x65, 0xff])
     let delta = Data([0, 0, 0, 2, 0x41, 0xff])
@@ -197,4 +219,40 @@ private func checkCodec(_ codec: Packet.Video) async throws {
     await #expect(throws: Problem.incompatible) {
         _ = try await strip.applying(Data([0]), to: image)
     }
+}
+
+@Test func refinementKeepsColorAndDetailAcrossRepeatedFrames() async throws {
+    let pixels = try testScreenPixels()
+    let frame = ScreenFrame(pixels: pixels, received: .now)
+    let profile = CGColorSpace(name: CGColorSpace.displayP3)!
+    CVBufferSetAttachment(pixels, kCVImageBufferCGColorSpaceKey, profile, .shouldPropagate)
+    let refiner = ScreenRefinement()
+    _ = await refiner.update(frame, enabled: false, idle: false)
+    let idle = try #require(await refiner.update(frame, enabled: true, idle: true))
+    let patch = try #require(idle.patch)
+    let refined = try await patch.applying(idle.bytes, to: DisplayFrame(pixels))
+    let result = try #require(refined.pixels)
+    #expect(CVBufferHasAttachment(result, kCVImageBufferCGColorSpaceKey))
+    // A complete sample may still have identical pixels just after an idle strip.
+    let repeatFrame = await refiner.update(frame, enabled: true, idle: false)
+    #expect(repeatFrame?.patch?.rows == 1)
+}
+
+@Test func denseStationaryScreenCanFinishLosslessRefinement() async throws {
+    let pixels = try testScreenPixels(width: 1280, height: 720)
+    try #require(CVPixelBufferLockBaseAddress(pixels, []) == kCVReturnSuccess)
+    let base = try #require(CVPixelBufferGetBaseAddress(pixels))
+    arc4random_buf(base, CVPixelBufferGetBytesPerRow(pixels) * 720)
+    CVPixelBufferUnlockBaseAddress(pixels, [])
+    let frame = ScreenFrame(pixels: pixels, received: .now)
+    let refiner = ScreenRefinement()
+    _ = await refiner.update(frame, enabled: false, idle: false)
+    var row = 0
+    for _ in 0..<12 where row < 720 {
+        let strip = try #require(await refiner.update(frame, enabled: true, idle: true))
+        let patch = try #require(strip.patch)
+        #expect(patch.row == row && strip.bytes.count <= 512 * 1024)
+        row += patch.rows
+    }
+    #expect(row == 720)
 }

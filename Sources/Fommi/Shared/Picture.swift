@@ -153,14 +153,14 @@ struct PictureState: Equatable {
     }
 }
 
-// Only a mobile Auto request can be resized. Never change the user's saved size or rate.
+// Auto follows the physical viewport. Never change the user's saved size or rate.
 struct MobilePictureTarget {
     private static let sizes: [[Picture.Resolution]] = [
-        [.r960x540, .hd, .r1600x900, .fullHD],
-        [.r1024x768, .r1280x800, .r1440x900, .r1920x1200],
-        [.r1024x768, .r1280x960, .r1600x1200, .r2048x1536]
+        [.r960x540, .hd, .r1600x900, .fullHD, .qhd],
+        [.r1024x768, .r1280x800, .r1440x900, .r1920x1200, .r2560x1600],
+        [.r1024x768, .r1280x960, .r1600x1200, .r2048x1536, .r2880x1800]
     ]
-    private var limit = 3
+    private var limit = 4
     private var slow = 0
     private var fast = 0
 
@@ -169,7 +169,7 @@ struct MobilePictureTarget {
         guard preference.resolution == .auto, let viewport,
               viewport.width > 0, viewport.height > 0, aspect > 0 else { return result }
         let longEdge = max(viewport.width, viewport.height)
-        let desired = longEdge <= 1000 ? 0 : longEdge <= 1360 ? 1 : longEdge <= 1640 ? 2 : 3
+        let desired = longEdge <= 1000 ? 0 : longEdge <= 1360 ? 1 : longEdge <= 1640 ? 2 : longEdge <= 2048 ? 3 : 4
         let sizes = Self.sizes[aspect >= 1.7 ? 0 : aspect >= 1.5 ? 1 : 2]
         for resolution in sizes.prefix(min(desired, limit, maxTier) + 1).reversed() {
             let candidate = Picture(resolution: resolution, rate: result.rate)
@@ -188,7 +188,7 @@ struct MobilePictureTarget {
             limit = max(0, tier - 1)
             slow = 0
         }
-        if fast >= 8 { limit = min(3, limit + 1); fast = 0 }
+        if fast >= 8 { limit = min(4, limit + 1); fast = 0 }
     }
 }
 
