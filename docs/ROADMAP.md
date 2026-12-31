@@ -2,7 +2,7 @@
 
 | Work item | Implementation status | Acceptance status |
 | --- | --- | --- |
-| [P0](https://github.com/terrytan95/fommi/issues/1) | Private repository, linked private project, references and build scripts | Existing baseline on main. |
+| [P0](https://github.com/terrytan95/fommi/issues/1) | Public repository, linked private project, references and build scripts | Existing baseline on main. |
 | [P1](https://github.com/terrytan95/fommi/issues/2) | Mac library, session canvas, popover and setup | Native checks plus isolated Demo. OS-specific permission behavior remains manual. |
 | [P2](https://github.com/terrytan95/fommi/issues/3) | Attended TLS, identity comparison, recording preflight, capture, input, JPEG and negotiated H.265 or H.264, picture limits and recovery | Loopback with generated images passed. Two authorized Macs and actual input remain required. |
 | [Mobile](https://github.com/terrytan95/fommi/issues/7) | Universal SwiftUI app with a shared controller, full-screen fit and fill, gestures and keyboard | [0.3 simulator checks](https://github.com/terrytan95/fommi/actions/runs/52661040597) passed on both families. Each revision needs its own checks. Physical camera and input remain open. |

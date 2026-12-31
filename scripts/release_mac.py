@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Private Fommi macOS releases after a verified main fast-forward on the build Mac."""
+"""Public Fommi macOS releases after a verified main fast-forward on the build Mac."""
 
 import fcntl
 import json
@@ -38,17 +38,23 @@ def version(ref):
 
 def verify_main(sha):
     repo = api()
-    check(repo["private"] and repo["full_name"] == REPO and repo["default_branch"] == "main",
-          "Only the private Fommi repository is eligible")
+    check(repo["id"] == 1516677938 and repo["full_name"] == REPO and repo["default_branch"] == "main"
+          and repo["private"] is False and repo["visibility"] == "public",
+          "Only the public Fommi repository is eligible")
     check(api("/commits/main")["sha"] == sha == read("git", "rev-parse", "HEAD")
           and read("git", "branch", "--show-current") == "main", "main moved")
 
 
 def verify_merge(sha):
-    verify_main(sha)
-    for link in api(f"/commits/{sha}/pulls"):
-        if link["merge_commit_sha"] != sha:
-            continue
+    # GitHub may expose main before it indexes the associated pull request.
+    for delay in (0, 2, 4, 8):
+        if delay:
+            time.sleep(delay)
+        verify_main(sha)
+        links = [p for p in api(f"/commits/{sha}/pulls") if p["merge_commit_sha"] == sha]
+        if links:
+            break
+    for link in links:
         pr = api(f"/pulls/{link['number']}")
         if (pr["merged"] and pr["merge_commit_sha"] == sha and pr["base"]["ref"] == "main"
                 and (pr["head"]["repo"] or {}).get("full_name") == REPO
@@ -176,8 +182,8 @@ def main():
             check(changes and f"/pull/{number}" in changes, "Check generated notes for the merged PR")
             notes = (f"{changes.replace(' [skip ci]', '')}\n\n## macOS\n\n"
                      f"macOS {minimum}+ · Apple silicon & Intel · Apple Development\n\n"
-                     "内部测试版，未经 Apple 公证。请先结束会话并退出旧版，再将 Fommi 拖到「应用程序」。\n\n"
-                     "Internal build, not notarized. End sessions and quit before dragging Fommi into Applications.")
+                     "公开测试版，未经 Apple 公证。请先结束会话并退出旧版，再将 Fommi 拖到「应用程序」。\n\n"
+                     "Public test build without Apple notarization. End sessions and quit before dragging Fommi into Applications.")
             publish(sha, tag, notes, dmg)
 
 

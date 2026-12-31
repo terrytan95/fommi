@@ -7,6 +7,7 @@
   <p><strong>Your desktop, within reach.</strong><br>
   Control a Mac or Windows PC from your computer, iPhone or iPad over LAN or Tailscale.</p>
   <p>
+    <a href="https://github.com/terrytan95/fommi/releases/latest">Download for Mac</a> ·
     <a href="#quick-start">Quick start</a> ·
     <a href="#connect">Connect</a> ·
     <a href="#tailscale">Tailscale</a> ·
@@ -34,6 +35,8 @@
 | [macOS 26+](#try-the-mac-demo) | Host and controller |
 | [Windows 11](docs/WINDOWS.md#build) | Host and controller |
 | [iOS and iPadOS 26+](docs/MOBILE.md#build-and-run) | Controller only |
+
+[Download the latest macOS installer](https://github.com/terrytan95/fommi/releases/latest) for Apple silicon or Intel. This preview uses an Apple Development signature and lacks Apple notarization.
 
 ### Try the Mac Demo
 
