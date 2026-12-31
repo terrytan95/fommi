@@ -146,7 +146,7 @@ struct CodeEntry: View {
                         .padding(.horizontal, 15).frame(minHeight: 44)
                         .background(accent.opacity(0.09), in: .capsule)
                 }
-                .buttonStyle(.plain).foregroundStyle(accent)
+                .buttonStyle(PressFeedback()).foregroundStyle(accent)
                 .accessibilityIdentifier("code.scan").disabled(attempt != nil)
             }
             .fullScreenCover(isPresented: $scanning) { PairingScanner(model: model) }
@@ -175,6 +175,7 @@ struct CodeEntry: View {
             .padding(.top, compact ? 0 : 12)
             #endif
         }
+        .animateLayout(manual)
         .onAppear {
             address = initial
             manual = !initial.isEmpty
@@ -229,7 +230,7 @@ struct CodeEntry: View {
                         } label: {
                             Label(L("Nearby"), systemImage: "dot.radiowaves.left.and.right")
                                 .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                        }.buttonStyle(.plain).foregroundStyle(accent)
+                        }.buttonStyle(PressFeedback()).foregroundStyle(accent)
                         .accessibilityLabel(L("Find nearby computers"))
                     }
                 }
@@ -363,7 +364,7 @@ struct CodeEntry: View {
                     Button { address = ""; issue = nil; editingAddress = true } label: {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                             .frame(width: 38, height: 44)
-                    }.buttonStyle(.plain).accessibilityLabel(L("Clear address"))
+                    }.buttonStyle(PressFeedback()).accessibilityLabel(L("Clear address"))
                 }
                 #else
                 Button { address = ""; selected = nil; code = ""; manual = false; discovery.start() } label: {
@@ -398,14 +399,14 @@ struct CodeEntry: View {
                 }
             }
             #if os(iOS)
-            .frame(maxWidth: .infinity, minHeight: 54).contentShape(.capsule)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .foregroundStyle(canConnect ? Color.white : Color.primary.opacity(0.84))
+            .background(canConnect ? theme.strong : theme.soft.opacity(0.18), in: .capsule)
+            .contentShape(.capsule)
             #endif
         }
         #if os(iOS)
-        .buttonStyle(.plain)
-        .foregroundStyle(canConnect ? Color.white : Color.primary.opacity(0.84))
-        .background(canConnect ? theme.strong : theme.soft.opacity(0.18), in: .capsule)
-        .contentShape(.capsule)
+        .buttonStyle(PressFeedback())
         #else
         .buttonStyle(PrimaryButton())
         #endif
@@ -425,7 +426,7 @@ struct CodeEntry: View {
         .accessibilityLabel(L("Cancel")).accessibilityIdentifier("code.cancel")
         .keyboardShortcut(.cancelAction)
         #if os(iOS)
-        .buttonStyle(.plain)
+        .buttonStyle(PressFeedback())
         #endif
     }
 

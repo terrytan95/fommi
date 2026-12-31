@@ -73,6 +73,7 @@ struct PairingInviteView: View {
             } actions: { actions }
             #endif
         }
+        .pageArrival(method)
         .task(id: method) { if let method { await start(method) } }
         #if os(macOS)
         .onChange(of: model.incoming?.id) { _, id in if id != nil { model.panel = nil } }
@@ -146,11 +147,14 @@ struct PairingInviteView: View {
                 }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
             }.padding(14).contentShape(.rect)
+            #if os(iOS)
+            .controlGlass(solid, radius: 16)
+            #endif
         }
         #if os(macOS)
         .buttonStyle(.glass).buttonBorderShape(.roundedRectangle(radius: 16))
         #else
-        .buttonStyle(.plain).controlGlass(solid, radius: 16)
+        .buttonStyle(PressFeedback())
         #endif
         .accessibilityIdentifier(id)
     }

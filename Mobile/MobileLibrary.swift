@@ -52,6 +52,7 @@ struct MobileLibrary: View {
                 }
             }
             .frame(maxWidth: 960, alignment: .leading)
+            .animateLayout(searching)
             .padding(.horizontal, 20).padding(.vertical, 16)
             .frame(maxWidth: .infinity)
         }
@@ -65,6 +66,7 @@ struct MobileLibrary: View {
             PairingScanner(model: model, addManually: { manualAfterScan = true })
                 .preferredColorScheme(model.appearance.scheme)
         }
+        .pageArrival(section)
         .background(Mist())
         .toolbar {
             ToolbarItemGroup(placement: .topBarLeading) {
@@ -176,7 +178,7 @@ struct MobileLibrary: View {
                     Spacer(minLength: 0)
                 }.frame(minHeight: 66).contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressFeedback())
             .accessibilityHint(model.connectLabel(computer.id))
             DeviceMenu(model: model, computer: computer)
         }.padding(.vertical, 8)

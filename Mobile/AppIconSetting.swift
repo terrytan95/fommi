@@ -60,7 +60,7 @@ struct AppIconSetting: View {
             }
             .frame(minHeight: 44).contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressFeedback())
         .accessibilityIdentifier("settings.icon")
         .onChange(of: phase, initial: true) { _, state in
             if state == .active { current = UIApplication.shared.alternateIconName }
@@ -131,9 +131,10 @@ struct AppIconSetting: View {
             }
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressFeedback())
         .disabled(updating != nil || !UIApplication.shared.supportsAlternateIcons)
         .accessibilityLabel(icon.title)
+        .animateLayout(active)
         .accessibilityAddTraits(active ? .isSelected : [])
         .accessibilityIdentifier("icons." + icon.rawValue)
     }

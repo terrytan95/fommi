@@ -114,7 +114,7 @@ struct ColorThemeSetting: View {
             }
             .settingsRow()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressFeedback())
         .accessibilityIdentifier("settings.theme")
         .sheet(isPresented: $showing) {
             ColorThemeGallery(selection: $selection, demo: demo)
@@ -197,8 +197,9 @@ struct ColorThemeGallery: View {
                 }
             }.contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressFeedback())
         .accessibilityLabel(theme.title)
+        .animateLayout(selected)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("theme." + theme.rawValue)
     }

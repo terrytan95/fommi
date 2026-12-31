@@ -49,6 +49,7 @@ struct ComputerEditor: View {
                     quickAdd
                 }
             }
+            .pageArrival(enteringCode)
             #if os(macOS)
             .frame(width: enteringCode ? 610 : 458)
             #else
@@ -155,6 +156,7 @@ struct ComputerEditor: View {
             #endif
         }
         .controlSize(.large)
+        .animateLayout(more)
         .onAppear {
             #if os(macOS)
             focus = .address
@@ -184,7 +186,7 @@ struct ComputerEditor: View {
                 #if os(iOS)
                 Spacer()
                 #endif
-                Image(systemName: more ? "chevron.down" : "chevron.right").foregroundStyle(.secondary)
+                Image(systemName: "chevron.right").rotationEffect(.degrees(more ? 90 : 0)).foregroundStyle(.secondary)
             }
             #if os(iOS)
             .frame(minHeight: 38)
@@ -699,6 +701,8 @@ struct SessionCanvas: View {
                     }.foregroundStyle(.white)
                 }
             }.frame(width: proxy.size.width, height: proxy.size.height)
+                // Panel animations must never keep an invalidated desktop frame on screen.
+                .transaction { $0.animation = nil }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(model.demo ? L("Demo desktop · View only") : L("Session picture"))

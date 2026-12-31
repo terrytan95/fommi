@@ -87,6 +87,8 @@ struct LibraryPage: View {
                     }
                 }
             }
+            .animateLayout(searching)
+            .animateLayout(model.selection != nil)
             .onKeyPress(.return) {
                 guard !focusSearch, let id = model.selection,
                       (items + model.filtered(model.library.pinned)).contains(where: { $0.id == id })
@@ -101,6 +103,7 @@ struct LibraryPage: View {
                 ? L("Recent connections and saved snapshots will be cleared. Computers, favorites and preferences will be kept.")
                 : L("Computers, favorites and preferences will be kept.")) }
         }
+        .pageArrival(model.section)
     }
 
     private var items: [Computer] {
@@ -225,7 +228,7 @@ private struct FavoriteCard: View {
         .onKeyPress(.space) { model.selection = computer.id; return .handled }
         .accessibilityElement(children: .contain).accessibilityLabel(computer.displayName)
         .accessibilityAction(named: L("Select")) { model.selection = computer.id }
-        .animation(noMotion ? nil : .easeOut(duration: 0.16), value: selected)
+        .animation(noMotion ? nil : FommiMotion.feedback, value: selected)
     }
 }
 

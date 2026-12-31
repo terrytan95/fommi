@@ -184,6 +184,69 @@ struct Mascot: View {
     }
 }
 
+enum FommiMotion {
+    static let arrival = UnitCurve.bezier(startControlPoint: .init(x: 0.22, y: 1),
+                                          endControlPoint: .init(x: 0.36, y: 1))
+    static let slide = Animation.timingCurve(0.32, 0.72, 0, 1, duration: 0.24)
+    static let feedback = Animation.timingCurve(0.2, 0.8, 0.3, 1, duration: 0.14)
+}
+
+// Animate the incoming content without retaining a second page or resetting focus and scroll state.
+private struct PageArrival<Key: Equatable & Sendable>: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var visit = false
+    let key: Key
+
+    private struct Trigger: Equatable {
+        let page: Key
+        let visit: Bool
+    }
+
+    func body(content: Content) -> some View {
+        let reduced = self.reduced
+        let trigger = reduced ? nil : Trigger(page: key, visit: visit)
+        content.keyframeAnimator(initialValue: 1.0, trigger: trigger) { page, value in
+            let progress = reduced ? 1 : value
+            page.opacity(0.35 + 0.65 * progress).offset(y: 7 * (1 - progress))
+        } keyframes: { _ in
+            MoveKeyframe(0.0)
+            LinearKeyframe(1.0, duration: 0.21, timingCurve: FommiMotion.arrival)
+        }
+        .onAppear { if !reduced { visit.toggle() } }
+    }
+}
+
+private struct LayoutMotion<Key: Equatable>: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    let key: Key
+    func body(content: Content) -> some View {
+        content.animation(reduced ? nil : FommiMotion.slide, value: key)
+    }
+}
+
+extension View {
+    func pageArrival(_ key: some Equatable & Sendable) -> some View {
+        modifier(PageArrival(key: key))
+    }
+
+    func animateLayout(_ key: some Equatable) -> some View {
+        modifier(LayoutMotion(key: key))
+    }
+}
+
+struct PressFeedback: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = enabled && configuration.isPressed
+        configuration.label
+            .scaleEffect(pressed && !reduced ? 0.982 : 1)
+            .opacity(pressed ? 0.72 : 1)
+            .animation(reduced ? nil : FommiMotion.feedback, value: pressed)
+    }
+}
+
 struct DemoTag: View {
     var body: some View {
         HStack(spacing: 5) {
@@ -210,11 +273,13 @@ extension View {
 
 // Selection rows keep their own resting highlight. Add glass only while pressing.
 struct RowPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduced
     let radius: CGFloat
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.glassEffect(configuration.isPressed ? .regular.interactive() : .identity,
                                         in: .rect(cornerRadius: radius))
+            .animation(reduced ? nil : FommiMotion.feedback, value: configuration.isPressed)
     }
 }
 #endif
@@ -237,7 +302,7 @@ extension View {
         #if os(macOS)
         buttonStyle(.glass).buttonBorderShape(circle ? .circle : .capsule)
         #else
-        buttonStyle(.plain)
+        buttonStyle(PressFeedback())
         #endif
     }
 

@@ -418,7 +418,7 @@ private struct ControllerSettings: View {
         }
         .environment(\.defaultMinListRowHeight, 56)
         .listStyle(.insetGrouped).listSectionSpacing(22).textCase(nil)
-        .scrollContentBackground(.hidden).background(Mist())
+        .scrollContentBackground(.hidden).pageArrival(SectionID.settings).background(Mist())
         .sheet(isPresented: $showingPasteGuide) { PastePermissionGuide() }
         .alert(L("Clear recent connections?"), isPresented: $clearing) {
             Button(L("Cancel"), role: .cancel) {}
