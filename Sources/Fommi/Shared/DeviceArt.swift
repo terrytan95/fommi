@@ -1,5 +1,36 @@
 import SwiftUI
 
+struct FeaturedComputers<Card: View>: View {
+    let computers: [Computer]
+    @ViewBuilder let card: (Computer) -> Card
+    private let spacing: CGFloat = 14
+
+    var body: some View {
+        #if os(iOS)
+        let phone = UIDevice.current.userInterfaceIdiom == .phone
+        #endif
+        ScrollView(.horizontal) {
+            HStack(spacing: spacing) {
+                ForEach(computers) { computer in
+                    card(computer)
+                        .containerRelativeFrame(.horizontal) { width, _ in
+                            let standard: CGFloat = 256
+                            #if os(iOS)
+                            // Reserve the leading stroke and a gap before the half tile.
+                            if phone { return min(standard, max(0, (width - 1 - spacing) / 1.5)) }
+                            #endif
+                            return standard
+                        }
+                }
+            }
+            .scrollTargetLayout()
+            .padding(1)
+        }
+        .scrollIndicators(.hidden)
+        .scrollTargetBehavior(.viewAligned)
+    }
+}
+
 struct DeviceArt: View {
     @Environment(\.fommiTheme) private var theme
     let kind: DeviceKind
