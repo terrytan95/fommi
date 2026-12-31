@@ -285,11 +285,11 @@ final class Session {
     }
 
     func focus() {
-        focused = phase == .connected && canControl && !previewVisible && media.current(at: .now) != nil
+        focused = phase == .connected && canControl && !previewVisible && media.currentDisplay(at: .now) != nil
     }
 
     func press(_ code: Int) {
-        guard focused, canControl, media.current(at: .now) != nil else { blur(); return }
+        guard focused, canControl, media.currentDisplay(at: .now) != nil else { blur(); return }
         held.insert(code)
     }
 

@@ -941,3 +941,33 @@ func tileStreamAutoResizeKeepsItsBaseAcrossPendingManualChange() async throws {
     #expect(session.key == original && session.picture.applied == manual)
     #expect(session.media.display?.width == 800 && pair.screen.approvals == 1)
 }
+
+@MainActor @Test func rapidMotionKeepsFinalPositionAndButtonOrder() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    try await pair.start()
+    try await pair.grant(control: true)
+    let client = pair.client
+    let viewer = try #require(client.viewer)
+    client.session.focus()
+    func burst() -> Bool {
+        for i in 0...512 {
+            if !viewer.send(.init(kind: .move, x: Double(i) / 512, y: 0.5)) { return false }
+        }
+        return true
+    }
+    try #require(burst())
+    try await waitFor { pair.screen.events.last?.x == 1 }
+    let down = RemoteInput(kind: .down, x: 0.2, y: 0.3, code: 0)
+    let up = RemoteInput(kind: .up, x: 1, y: 0.5, code: 0)
+    try #require(viewer.send(down))
+    try #require(burst())
+    try #require(viewer.send(up))
+    try await waitFor { pair.screen.events.last == up }
+    let events = pair.screen.events
+    #expect(events.filter { $0.kind != .move } == [down, up])
+    #expect(events.dropLast().last == RemoteInput(kind: .move, x: 1, y: 0.5))
+    #expect(pair.screen.held.buttons.isEmpty && client.session.canControl)
+    client.session.blur()
+    #expect(!viewer.send(down))
+}

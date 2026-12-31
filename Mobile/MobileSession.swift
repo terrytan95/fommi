@@ -36,14 +36,14 @@ private struct PictureOverview: View {
 
     var body: some View {
         let transform = session.transform
-        if transform.canPan, session.phase == .connected, let frame = session.media.current(at: .now) {
+        if transform.canPan, session.phase == .connected, let frame = session.media.currentDisplay(at: .now) {
             let size = CGSize(width: min(112, 86 * session.frameAspect), height: min(86, 112 / session.frameAspect))
             let corner = transform.imagePoint(.zero)
             let scale = transform.magnification
             let center = transform.imagePoint(.init(x: 0.5, y: 0.5))
             let position = scale.width > scale.height ? center.x : center.y
-            Image(decorative: frame, scale: 1)
-                .resizable().frame(width: size.width, height: size.height)
+            VideoSurface(frame: frame, cursor: nil, reportsPresentation: false)
+                .frame(width: size.width, height: size.height)
                 .overlay(.black.opacity(0.28))
                 .overlay(alignment: .topLeading) {
                     Rectangle().strokeBorder(.white, lineWidth: 2)

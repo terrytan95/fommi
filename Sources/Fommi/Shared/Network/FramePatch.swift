@@ -24,17 +24,29 @@ struct FramePatch: Codable, Sendable {
                                       data.count, nil, COMPRESSION_LZFSE)
         }
         guard written == length else { throw Problem.incompatible }
+        guard CVPixelBufferLockBaseAddress(previous, .readOnly) == kCVReturnSuccess else { throw Problem.rendering }
+        defer { CVPixelBufferUnlockBaseAddress(previous, .readOnly) }
+        guard let src = CVPixelBufferGetBaseAddress(previous) else { throw Problem.rendering }
+        let from = CVPixelBufferGetBytesPerRow(previous)
+
+        // An idle refresh can repeat one already lossless row. Compare decoded bytes,
+        // including the short final strip, before allocating a full replacement surface.
+        let unchanged = raw.withUnsafeBytes { bytes in
+            for i in 0..<rows {
+                if memcmp(src + (row + i) * from, bytes.baseAddress! + i * line, line) != 0 { return false }
+            }
+            return true
+        }
+        if unchanged { return DisplayFrame(previous) }
+
         var result: CVPixelBuffer?
         let properties = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
         guard CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, properties, &result) == kCVReturnSuccess,
-              let result, CVPixelBufferLockBaseAddress(previous, .readOnly) == kCVReturnSuccess else { throw Problem.rendering }
-        defer { CVPixelBufferUnlockBaseAddress(previous, .readOnly) }
-        guard CVPixelBufferLockBaseAddress(result, []) == kCVReturnSuccess else { throw Problem.rendering }
+              let result, CVPixelBufferLockBaseAddress(result, []) == kCVReturnSuccess else { throw Problem.rendering }
         defer { CVPixelBufferUnlockBaseAddress(result, []) }
         CVBufferPropagateAttachments(previous, result)
-        guard let src = CVPixelBufferGetBaseAddress(previous),
-              let dst = CVPixelBufferGetBaseAddress(result) else { throw Problem.rendering }
-        let from = CVPixelBufferGetBytesPerRow(previous), to = CVPixelBufferGetBytesPerRow(result)
+        guard let dst = CVPixelBufferGetBaseAddress(result) else { throw Problem.rendering }
+        let to = CVPixelBufferGetBytesPerRow(result)
         raw.withUnsafeBytes { bytes in
             for y in 0..<height {
                 let target = dst + y * to
