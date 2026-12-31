@@ -7,6 +7,13 @@ fi
 
 # Link one native implementation of the six-digit exchange into both Apple targets.
 pairlib="$PWD/.build/libFommiCode.a"
+mac_minimum=$(plutil -extract LSMinimumSystemVersion raw macOS/Info.plist)
+[[ "$mac_minimum" =~ ^[0-9]+\.[0-9]+$ ]]
 mkdir -p .build
-(cd PairCode && CGO_ENABLED=1 MACOSX_DEPLOYMENT_TARGET=26.0 CGO_CFLAGS=-mmacosx-version-min=26.0 SDKROOT="$sdk" go build -trimpath -mod=readonly -buildmode=c-archive \
-    -ldflags="-s -w" -o "$pairlib" ./mac)
+build_pair_archive() {
+    local dest=$1 flags="${2:-} -mmacosx-version-min=$mac_minimum"
+    (cd PairCode && CGO_ENABLED=1 MACOSX_DEPLOYMENT_TARGET="$mac_minimum" CGO_CFLAGS="$flags" \
+        CGO_LDFLAGS="$flags" SDKROOT="$sdk" go build -trimpath -mod=readonly -buildmode=c-archive \
+        -ldflags="-s -w" -o "$dest" ./mac)
+}
+build_pair_archive "$pairlib"
