@@ -780,3 +780,9 @@
 "Authentication failed. Try again." = "验证失败，请重试。";
 "Authentication unavailable. Check your device passcode and biometric settings, then try again." = "暂时无法验证身份。请检查设备密码和生物识别设置后重试。";
 "Couldn’t access App Lock in Keychain. Unlock your device and try again." = "无法访问钥匙串中的应用锁设置。请解锁设备后重试。";
+"Delete device…" = "删除设备…";
+"Delete device" = "删除设备";
+"Delete “%@”?" = "删除“%@”？";
+"This removes the saved device, its pairing, favorites entry, history and snapshot from this device only." = "将从本机移除这台设备及其配对、收藏、连接记录和快照。不会影响远端设备。";
+"Couldn’t delete device" = "无法删除设备";
+"Check that the device is idle and Keychain is unlocked, then try again." = "请确认设备未在使用且钥匙串已解锁，然后重试。";

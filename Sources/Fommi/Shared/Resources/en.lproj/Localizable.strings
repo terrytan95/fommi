@@ -780,3 +780,9 @@
 "Authentication failed. Try again." = "Authentication failed. Try again.";
 "Authentication unavailable. Check your device passcode and biometric settings, then try again." = "Authentication unavailable. Check your device passcode and biometric settings, then try again.";
 "Couldn’t access App Lock in Keychain. Unlock your device and try again." = "Couldn’t access App Lock in Keychain. Unlock your device and try again.";
+"Delete device…" = "Delete device…";
+"Delete device" = "Delete device";
+"Delete “%@”?" = "Delete “%@”?";
+"This removes the saved device, its pairing, favorites entry, history and snapshot from this device only." = "This removes the saved device, its pairing, favorites entry, history and snapshot from this device only.";
+"Couldn’t delete device" = "Couldn’t delete device";
+"Check that the device is idle and Keychain is unlocked, then try again." = "Check that the device is idle and Keychain is unlocked, then try again.";

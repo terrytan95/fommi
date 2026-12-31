@@ -145,7 +145,7 @@ extension Workspace {
     func joinWithCode(_ digits: String, address: String, nearby: NWEndpoint? = nil, trust: Bool = false,
                       port: UInt16 = Packet.port) async throws {
         guard PairDigits.valid(digits) else { throw Problem.invalidCode }
-        guard !accessLocked, !demo, !pairingByCode, session.target == nil,
+        guard !accessLocked, !demo, !pairingByCode, deletingDevice == nil, session.target == nil,
               panel == .computer(nil) else { throw Problem.busy }
         guard !storageError else { throw Problem.secureStore }
         guard library.roles.controller else { throw Problem.chooseController }

@@ -150,3 +150,92 @@ import Testing
         }
     }
 }
+
+@MainActor @Test func deleteDevicePersistsAndClearsOnlyItsLocalData() async throws {
+    let suite = "Fommi.delete." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer {
+        defaults.removePersistentDomain(forName: suite)
+        try? FileManager.default.removeItem(at: folder)
+    }
+    let model = Workspace(storage: defaults, snapshotFolder: folder)
+    let vault = try TemporaryVault()
+    model.pairingStore = vault
+    let pin = try DeviceIdentity().credentials().fingerprint
+    let otherPin = try DeviceIdentity().credentials().fingerprint
+    var hub = Computer(name: "Studio", addresses: ["studio.local"], kind: .mini)
+    hub.lastUsed = .now
+    var other = Computer(name: "Studio", addresses: ["desk.local"], kind: .desktop)
+    other.bridge = BridgeRoute(computer: hub.id, bridgePin: pin, destination: otherPin, automatic: true)
+    for (record, peer) in [(hub, pin), (other, otherPin)] {
+        model.saveComputer(record)
+        model.library.toggleFavorite(record.id)
+        try await vault.remember(peer, for: record.id)
+    }
+    await model.refreshPins()
+    model.relayTargets[hub.id] = pin
+    model.paths[hub.id] = .unreachable
+    model.selection = hub.id
+    model.snapshots.setEnabled(true)
+    let key = SessionSnapshots.Key(device: hub.id, peer: pin.bytes, connected: try #require(hub.lastUsed))
+    let frame = try #require(DemoDesktop.render(for: hub, resolution: .hd))
+    model.snapshots.save(DisplayFrame(frame), for: key)
+    try await waitFor { model.snapshots.revisions[hub.id] != nil }
+    let stream = try #require(model.session.begin(other.id, preferences: Picture()))
+    #expect(!model.canDeleteDevice(hub))
+    model.session.finish(stream, reason: .cancelled)
+    model.relayActivity = other.displayName
+    #expect(!model.canDeleteDevice(hub))
+    model.relayActivity = nil
+    try await model.deleteDevice(hub)
+    #expect(model.selection == nil && model.paths[hub.id] == nil && model.relayTargets[hub.id] == nil)
+    #expect(model.pins == [other.id: otherPin])
+    #expect(await vault.pins() == model.pins)
+    #expect(await model.snapshots.load(key) == nil)
+    let restored = Workspace(storage: defaults, snapshotFolder: folder)
+    other.bridge = nil
+    #expect(restored.library.valid && restored.library.computers == [other])
+    #expect(restored.library.pinned == [other] && restored.library.recent.isEmpty)
+}
+
+@MainActor @Test func deleteDeviceRejectsActiveStaleAndMissingRecords() async throws {
+    let model = Workspace(demoAt: .now)
+    let hub = model.library.pinned[0]
+    let target = model.library.pinned[1]
+    model.connect(target.id)
+    await #expect(throws: Problem.busy) { try await model.deleteDevice(target) }
+    #expect(model.session.target == target.id)
+    model.disconnect()
+    model.library.update(hub.id) { $0.nickname = "Renamed" }
+    await #expect(throws: Problem.busy) { try await model.deleteDevice(hub) }
+    await #expect(throws: Problem.busy) { try await model.deleteDevice(target) }
+    let current = try #require(model.library.computer(target.id))
+    try await model.deleteDevice(current)
+    await #expect(throws: Problem.busy) { try await model.deleteDevice(current) }
+    #expect(model.library.computer(hub.id)?.nickname == "Renamed")
+}
+
+private actor LockedPairings: PairingStore {
+    func identity() throws -> DeviceIdentity { throw Problem.secureStore }
+    func pins() throws -> [UUID: Fingerprint] { throw Problem.secureStore }
+    func remember(_ peer: Fingerprint, for device: UUID) throws { throw Problem.secureStore }
+    func forget(_ device: UUID) throws { throw Problem.secureStore }
+}
+
+@MainActor @Test func deleteDeviceKeepsTheRecordOnKeychainFailure() async throws {
+    let suite = "Fommi.delete." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let model = Workspace(storage: defaults)
+    model.pairingStore = LockedPairings()
+    let record = Computer(name: "Studio", addresses: ["studio.local"], kind: .desktop)
+    model.saveComputer(record)
+    model.library.toggleFavorite(record.id)
+    let pin = try DeviceIdentity().credentials().fingerprint
+    model.pins[record.id] = pin
+    let before = model.library
+    await #expect(throws: Problem.secureStore) { try await model.deleteDevice(record) }
+    #expect(model.library == before && Workspace(storage: defaults).library == before)
+    #expect(model.pins[record.id] == pin && model.canDeleteDevice(record))
+}

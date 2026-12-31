@@ -353,7 +353,7 @@ final class HostService {
             guard model.acceptRelayed else { throw Problem.refused }
             receiving = channel
         } else {
-            guard model.relayEnabled, model.library.roles.controller,
+            guard model.relayEnabled, model.library.roles.controller, model.deletingDevice == nil,
                   model.relayTargets.values.contains(where: { $0.bytes == requested })
             else { throw Problem.refused }
             forwarding = channel

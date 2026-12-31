@@ -64,7 +64,7 @@ extension Workspace {
     func pair(_ text: String, open: (String, DeviceIdentity) throws -> Link = {
         try Link(address: $0, port: PairingCode.port, device: $1)
     }) async throws {
-        guard !accessLocked, !demo, !pairingByCode, session.target == nil else { throw Problem.busy }
+        guard !accessLocked, !demo, !pairingByCode, deletingDevice == nil, session.target == nil else { throw Problem.busy }
         guard !storageError else { throw Problem.secureStore }
         let code = try PairingCode.read(text)
         pairingByCode = true
@@ -117,7 +117,7 @@ extension Workspace {
     func saveVerified(_ peer: Fingerprint, id: UUID, name: String, kind: DeviceKind,
                       addresses: [String], connected: String? = nil) async throws {
         try Task.checkCancellation()
-        guard !accessLocked, !demo, !storageError, session.target == nil else { throw Problem.busy }
+        guard !accessLocked, !demo, !storageError, deletingDevice == nil, session.target == nil else { throw Problem.busy }
         var record = library.computer(id) ?? Computer(id: id, name: name, addresses: addresses, kind: kind)
         if let connected {
             record.addresses = [connected] + record.addresses.filter { $0 != connected }

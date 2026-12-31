@@ -165,7 +165,13 @@ import Testing
     let model = Workspace(demoAt: .now)
     let computer = try #require(model.library.computers.first)
     let menu = DeviceMenu(model: model, computer: computer).modifier(FommiColors(model: model))
-    let size = NSHostingView(rootView: menu).fittingSize
+    let host = NSHostingView(rootView: menu)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 44, height: 44),
+                          styleMask: .borderless, backing: .buffered, defer: true)
+    window.contentView = host
+    defer { window.contentView = nil }
+    host.layoutSubtreeIfNeeded()
+    let size = host.fittingSize
     #expect(size.width >= 26 && size.height >= 26)
 }
 
