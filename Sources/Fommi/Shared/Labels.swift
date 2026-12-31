@@ -16,7 +16,7 @@ extension SectionID {
     var title: String {
         switch self {
         case .recent: L("Recent")
-        case .all: L("All computers")
+        case .all: L("All devices")
         case .favorites: L("Favorites")
         case .tailscale: "Tailscale"
         case .settings: L("Settings")

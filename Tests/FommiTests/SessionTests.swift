@@ -220,3 +220,28 @@ private func frame() throws -> CGImage {
     #expect(Picture.Resolution.hd.fitted(CGSize(width: 1600, height: 1200)) == CGSize(width: 960, height: 720))
     #expect(Picture.Resolution.qhd.fitted(CGSize(width: 800, height: 600)) == CGSize(width: 800, height: 600))
 }
+
+@MainActor @Test func controlUsesLocalPointerAndSamplesFPSWithoutStaleFrames() throws {
+    let session = Session(demo: false)
+    let key = try #require(session.begin(UUID(), preferences: Picture()))
+    let image = try frame()
+    let now = ContinuousClock.now
+    _ = session.receive(image, token: key, identityVerified: true, inputAllowed: true)
+    session.remoteCursor = CursorPosition(x: 0.3, y: 0.8)
+    #expect(session.canvasCursor == nil)
+    #expect(session.receivedSize == CGSize(width: 4, height: 3))
+    session.measure(60, token: key, at: now)
+    session.measure(30, token: key, at: now + .milliseconds(9999))
+    #expect(session.picture.measuredFPS == 60)
+    session.measure(55, token: key, at: now + .seconds(10))
+    #expect(session.picture.measuredFPS == 55)
+    _ = session.receive(image, token: key, identityVerified: true, inputAllowed: false)
+    #expect(session.canvasCursor == session.remoteCursor && session.canvasCursor != nil)
+    session.invalidate(key, reason: .reconnecting)
+    #expect(session.receivedSize == nil && session.canvasCursor == nil)
+    let next = try #require(session.key)
+    _ = session.receive(image, token: next, identityVerified: true, inputAllowed: true)
+    session.measure(27, token: next, at: now + .seconds(11))
+    session.measure(1, token: key, at: now + .seconds(30))
+    #expect(session.picture.measuredFPS == 27)
+}

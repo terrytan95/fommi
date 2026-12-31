@@ -26,7 +26,7 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
     func applicationDidFinishLaunching(_ notification: Notification) {
         let startDemo = CommandLine.arguments.contains("--demo")
         model = startDemo ? Workspace(demoAt: .now) : standard
-        if CommandLine.arguments.contains("--recheck-input") { model.restoreInputReview() }
+        model.resumeSetup(recheckingInput: CommandLine.arguments.contains("--recheck-input"))
         // The Dock still needs system appearance changes while the main window is closed.
         appearanceObserver = NSApp.observe(\.effectiveAppearance, options: [.initial, .new]) { [weak self] _, _ in
             Task { @MainActor in

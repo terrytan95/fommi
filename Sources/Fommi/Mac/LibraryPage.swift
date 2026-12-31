@@ -178,7 +178,7 @@ struct LibraryPage: View {
                 model.section.icon(size: 32).font(.largeTitle).foregroundStyle(.secondary)
                 Text(model.section == .favorites ? L("Star a computer to pin it here.") : L("No successful connections yet."))
                     .font(.headline)
-                Button(L("All computers")) { model.navigate(.all) }.buttonStyle(.glass)
+                Button(L("All devices")) { model.navigate(.all) }.buttonStyle(.glass)
             }
         }.frame(maxWidth: .infinity, minHeight: 270)
     }
@@ -218,7 +218,9 @@ private struct FavoriteCard: View {
                 .strokeBorder(focused ? theme.strong : selected ? theme.soft : .clear, lineWidth: focused ? 2 : 1)
                 .allowsHitTesting(false)
         }
-        .contentShape(.rect).onTapGesture { model.selection = computer.id }
+        .contentShape(.rect)
+        .onTapGesture(count: 2) { model.connect(computer.id) }
+        .onTapGesture { model.selection = computer.id }
         .focusable().focused($focused).focusEffectDisabled()
         .onKeyPress(.space) { model.selection = computer.id; return .handled }
         .accessibilityElement(children: .contain).accessibilityLabel(computer.displayName)
@@ -255,7 +257,9 @@ private struct ComputerRow: View {
                     }
                 }.frame(minHeight: narrow ? 60 : 67).contentShape(.rect)
             }.buttonStyle(RowPressStyle(radius: 10)).accessibilityAddTraits(model.selection == computer.id ? .isSelected : [])
+                .simultaneousGesture(TapGesture(count: 2).onEnded { model.connect(computer.id) })
                 .onKeyPress(.return) { model.performPrimary(computer.id); return .handled }
+                .accessibilityAction(named: L("Connect")) { model.connect(computer.id) }
             HStack(spacing: 8) {
                 Button { model.library.toggleFavorite(computer.id) } label: {
                     Image(systemName: saved ? "star.fill" : "star")

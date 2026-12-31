@@ -67,7 +67,7 @@ Connect a single unlocked physical iPhone or iPad with a data cable and choose *
 
 Choose **Settings → Language** to use English, 简体中文, 繁體中文 or the system language. Choose **Settings → Appearance** to change the controller and in-app mark. In **Settings → Color theme**, tap a swatch for an immediate preview and choose **Done** to close the picker. The selection is saved on this device as soon as you tap. Choose **Mint** to restore the default. Demo changes only last until you exit Demo. The remote picture keeps its own colors.
 
-Outside Demo, open **Settings → App icon** and tap a theme to change the Home Screen icon on this device. The checkmark follows the system selection. Choose **Default** to restore the original light and dark artwork. This choice is independent of the in-app appearance and shared computers. Open **Edit computer** to enter a private nickname. A scanned device appears in **All computers**. The recent list requires a successful session.
+Outside Demo, open **Settings → App icon** and tap a theme to change the Home Screen icon on this device. The checkmark follows the system selection. Choose **Default** to restore the original light and dark artwork. This choice is independent of the in-app appearance and shared computers. Open **Edit computer** to enter a private nickname. A scanned device appears in **All devices**. The recent list requires a successful session.
 
 ## Verify
 

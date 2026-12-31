@@ -235,3 +235,32 @@ import Testing
     }
     #expect(calls == 0)
 }
+
+@MainActor @Test func setupResumesAtFirstMissingPermissionAfterRepeatedRelaunches() throws {
+    let name = "Fommi.setup." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    func relaunch(screen: Access, input: Access, rechecking: Bool = false) -> Workspace {
+        let model = Workspace(storage: defaults)
+        model.resumeSetup(recheckingInput: rechecking) { $0 == .screen ? screen : input }
+        return model
+    }
+    let initial = relaunch(screen: .unknown, input: .unknown)
+    #expect(initial.setup == .welcome)
+    initial.library.roles.host = true
+    initial.setup = .permission(.screen)
+    #expect(relaunch(screen: .unknown, input: .unknown).setup == .permission(.screen))
+    #expect(relaunch(screen: .available, input: .limited).setup == .permission(.input))
+    #expect(relaunch(screen: .unknown, input: .available).setup == .permission(.screen))
+    #expect(relaunch(screen: .unknown, input: .limited, rechecking: true).setup == .permission(.input))
+    #expect(relaunch(screen: .available, input: .available, rechecking: true).setup == .check)
+    let completed = relaunch(screen: .available, input: .available)
+    #expect(completed.setup == .check && !completed.host.accepting)
+    completed.endSetup()
+    #expect(relaunch(screen: .unknown, input: .unknown).setup == nil)
+    let reopened = relaunch(screen: .unknown, input: .limited, rechecking: true)
+    #expect(reopened.setup == nil && reopened.panel == .permission(.input))
+    completed.library.finishedSetup = false
+    completed.setup = .welcome
+    #expect(relaunch(screen: .available, input: .available).setup == .welcome)
+}

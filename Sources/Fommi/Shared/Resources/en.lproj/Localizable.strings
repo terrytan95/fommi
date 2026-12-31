@@ -10,7 +10,7 @@
 "Add favorite" = "Add favorite";
 "Add your first computer" = "Add your first computer";
 "Addresses" = "Addresses";
-"All computers" = "All computers";
+"All devices" = "All devices";
 "Allow control" = "Allow control";
 "Allow new connections" = "Allow new connections";
 "Allow remote input" = "Allow remote input";
@@ -25,6 +25,7 @@
 "Check again" = "Check again";
 "Check each host name or IP. Omit URLs, ports and credentials." = "Check each host name or IP. Omit URLs, ports and credentials.";
 "Check screen permission before accepting requests. Input is optional." = "Check screen permission before accepting requests. Input is optional.";
+"Review permissions" = "Review permissions";
 "Check this Mac" = "Check this Mac";
 "Checking…" = "Checking…";
 "Choose a different device. Fommi cannot connect to its own identity." = "Choose a different device. Fommi cannot connect to its own identity.";
@@ -321,7 +322,7 @@
 "Pair with your Mac, scan a QR code or enter an address. A six-digit code authorizes one control session." = "Pair with your Mac, scan a QR code or enter an address. A six-digit code authorizes one control session.";
 "Plug in one iPhone or iPad. Check the Mac’s fingerprint and confirm on the mobile device." = "Plug in one iPhone or iPad. Check the Mac’s fingerprint and confirm on the mobile device.";
 "QR code" = "QR code";
-"Request accepted. Check All computers on the mobile device." = "Request accepted. Check All computers on the mobile device.";
+"Request accepted. Check All devices on the mobile device." = "Request accepted. Check All devices on the mobile device.";
 "This build needs shared Keychain signing. Use a USB cable or QR code instead." = "This build needs shared Keychain signing. Use a USB cable or QR code instead.";
 "This device can control a computer. It can’t share its own screen." = "This device can control a computer. It can’t share its own screen.";
 "USB pairing needs a physical iPhone or iPad connected to the Mac." = "USB pairing needs a physical iPhone or iPad connected to the Mac.";

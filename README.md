@@ -90,7 +90,7 @@ On Mac, open **Settings → Pair a mobile device**. On iPhone or iPad, choose **
 - **[Apple Account](docs/MOBILE.md#apple-account)** — Fommi redeems one active Mac invitation through iCloud Keychain. Use the same account, a reachable network and matching development signatures. The default ad hoc Mac build and Simulator cannot use this method.
 - **[USB cable](docs/MOBILE.md#usb-cable)** — Attach one iPhone or iPad. Review system trust prompts yourself. If asked, choose **Allow once** on Mac. Compare the Mac fingerprint on both screens before confirming on mobile. Sessions still need a network.
 
-These methods save a computer under **All computers**. Sharing stays off until you enable it. Rescanning the same identity preserves favorites, history and picture settings.
+These methods save a computer under **All devices**. Sharing stays off until you enable it. Rescanning the same identity preserves favorites, history and picture settings.
 
 </details>
 

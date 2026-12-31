@@ -327,6 +327,10 @@ struct PictureControls: View {
     private func field(_ title: String, icon: String, id: String, text: String,
                        @ViewBuilder picker: () -> some View) -> some View {
         SettingLine(title: title, icon: icon, id: id) {
+            #if os(macOS)
+            picker().pickerStyle(.menu).labelsHidden()
+                .accessibilityLabel(title).accessibilityIdentifier(id)
+            #else
             Menu { picker() } label: {
                 HStack(spacing: 6) {
                     Text(text).font(.callout.weight(.medium)).monospacedDigit()
@@ -335,15 +339,12 @@ struct PictureControls: View {
                     }
                 }
                 .foregroundStyle(enabled ? theme.accent(scheme) : Color.secondary)
-                #if os(iOS)
                 .frame(minHeight: 44)
-                #else
-                .frame(minHeight: 34)
-                #endif
                 .contentShape(.rect)
             }
             .menuIndicator(.hidden).actionStyle()
             .accessibilityLabel(title).accessibilityValue(text).accessibilityIdentifier(id)
+            #endif
         }.foregroundStyle(enabled ? Color.primary : Color.secondary)
     }
 }
@@ -438,9 +439,6 @@ struct StreamDiagnostics: View {
 
 struct SessionPicture: View {
     let model: Workspace
-    @Environment(\.fommiTheme) private var theme
-    @Environment(\.colorScheme) private var scheme
-
     var body: some View {
         let state = model.session.picture
         VStack(alignment: .leading, spacing: 16) {
@@ -460,9 +458,9 @@ struct SessionPicture: View {
             if model.demo || model.session.supportsQuality {
                 PicturePresetMenu(model: model)
             }
-            PictureControls(value: Binding(get: { model.session.picture.requested },
-                                           set: { model.applyPicture($0) }),
-                            capabilities: state.capabilities)
+            SessionPickers(model: model, key: model.session.key, selection: state.requested,
+                           capabilities: state.capabilities)
+                .equatable()
                 .disabled(model.session.phase != .connected || state.requestID != nil)
             if state.status == .unsupported || state.status == .failed {
                 Label(L("Couldn’t apply this combination. The previous settings are still in use."),
@@ -470,7 +468,7 @@ struct SessionPicture: View {
             }
             if state.status == .applying { ProgressView(L("Applying…")) }
             if let applied = state.applied, model.session.phase == .connected {
-                result(applied, fps: state.measuredFPS)
+                SessionResult(model: model, applied: applied, fps: state.measuredFPS)
             } else {
                 Label(L("No active picture"), systemImage: "display").foregroundStyle(.secondary)
             }
@@ -489,8 +487,36 @@ struct SessionPicture: View {
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
+}
 
-    private func result(_ applied: Picture, fps: Double?) -> some View {
+// Open menus must not be replaced by a new binding on every video or statistics update.
+private struct SessionPickers: View, Equatable {
+    let model: Workspace
+    let key: StreamKey?
+    let selection: Picture
+    let capabilities: PictureCapabilities
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.model === rhs.model && lhs.key == rhs.key && lhs.selection == rhs.selection &&
+            lhs.capabilities == rhs.capabilities
+    }
+
+    var body: some View {
+        PictureControls(value: Binding(get: { selection }, set: { value in
+            guard model.session.key == key, model.session.phase == .connected else { return }
+            model.applyPicture(value)
+        }), capabilities: capabilities)
+    }
+}
+
+private struct SessionResult: View {
+    let model: Workspace
+    let applied: Picture
+    let fps: Double?
+    @Environment(\.fommiTheme) private var theme
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             SettingsHeading(title: model.demo ? L("Demo result") : L("Applied"))
             SettingsCard {
@@ -512,7 +538,7 @@ struct SessionPicture: View {
                         .fontWeight(.medium).foregroundStyle(fps == nil ? Color.secondary : theme.accent(scheme))
                         .monospacedDigit()
                 }.font(.callout)
-                if !model.demo, let frame = model.session.media.display {
+                if !model.demo, let size = model.session.receivedSize {
                     Divider()
                     DisclosureGroup(L("Connection details")) {
                         VStack(alignment: .leading, spacing: 9) {
@@ -520,7 +546,7 @@ struct SessionPicture: View {
                                 metric(L("Fommi Relay"), bridge)
                             }
                             let codec = model.session.receivedVideo.map { " · " + $0.label } ?? ""
-                            metric(L("Received"), "\(frame.width) × \(frame.height)" + codec)
+                            metric(L("Received"), "\(Int(size.width)) × \(Int(size.height))" + codec)
                             if let report = model.session.measurements {
                                 StreamDiagnostics(report: report, history: model.session.recentFPS)
                                 let path = report.usedDatagrams ? "QUIC + TCP" : "TCP"
@@ -583,7 +609,7 @@ struct SessionCanvas: View {
                     MobileFrame(model: model, frame: frame, size: viewport.bounds.size,
                                 coverage: viewport.coverage, inputSuspended: inputSuspended)
                     #else
-                    VideoSurface(frame: frame, cursor: model.session.remoteCursor)
+                    VideoSurface(frame: frame, cursor: model.session.canvasCursor)
                         .frame(width: viewport.bounds.width, height: viewport.bounds.height)
                         .onChange(of: viewport.bounds.size.applying(.init(scaleX: displayScale, y: displayScale)), initial: true) { _, size in
                             guard !model.demo, model.session.supportsQuality else { return }
