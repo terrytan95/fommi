@@ -7,11 +7,11 @@ final class SoftwareUpdates {
     let installed: UInt16?
     private let defaults: UserDefaults
     private let fetch: @Sendable (UInt16) async throws -> UpdatePackage?
-    private let retrieve: @Sendable (UpdatePackage) async throws -> Data
+    private let retrieve: @Sendable (UpdatePackage) async throws -> UpdatePackage.Image
     private var timer: Task<Void, Never>?
     private var operation: Task<Void, Never>?
     private(set) var package: UpdatePackage?
-    private var image: Data?
+    private var image: UpdatePackage.Image?
     private var dismissed: String?
     private(set) var checked: Date?
     private(set) var message: String?
@@ -39,7 +39,7 @@ final class SoftwareUpdates {
     init(defaults: UserDefaults = .standard,
          installed: UInt16? = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
             .flatMap(DesktopUpdates.patch),
-         retrieve: @escaping @Sendable (UpdatePackage) async throws -> Data = { try await $0.download() },
+         retrieve: @escaping @Sendable (UpdatePackage) async throws -> UpdatePackage.Image = { try await $0.download() },
          fetch: @escaping @Sendable (UInt16) async throws -> UpdatePackage? = { try await UpdatePackage.latest(installed: $0) }) {
         self.defaults = defaults
         self.installed = installed
@@ -90,9 +90,9 @@ final class SoftwareUpdates {
 
     private func download(_ package: UpdatePackage) async throws {
         phase = .downloading
-        let data = try await retrieve(package)
+        let download = try await retrieve(package)
         try Task.checkCancellation()
-        image = data
+        image = download
     }
 
     func perform(canRestart: @escaping @MainActor () -> Bool) {
@@ -113,6 +113,8 @@ final class SoftwareUpdates {
             try Task.checkCancellation()
             let staged = try await package.stage(image, beside: app)
             try Self.install(staged, at: app, canRestart: canRestart)
+            image.remove()
+            self.image = nil
             self.phase = nil
             NSApp.terminate(nil)
         }
