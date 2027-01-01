@@ -69,7 +69,7 @@ extension Workspace {
         let code = try PairingCode.read(text)
         pairingByCode = true
         defer { pairingByCode = false }
-        let local = try await pairingStore.identity()
+        let local = try await localIdentity()
         guard try local.credentials().fingerprint.bytes != code.fingerprint else { throw Problem.sameDevice }
         let known = try await pairingStore.pins()
         let id = known.first(where: { $0.value.bytes == code.fingerprint })?.key ?? UUID()

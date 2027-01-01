@@ -35,7 +35,7 @@ final class CableReceiver {
         request = id
         issue = nil
         do {
-            let device = try await model.pairingStore.identity()
+            let device = try await model.localIdentity()
             guard id == request, !model.accessLocked, !Task.isCancelled else { return }
             let local = try device.credentials().fingerprint
             let server = try Listener(device: device, loopbackOnly: true, port: port)

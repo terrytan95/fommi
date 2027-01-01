@@ -185,7 +185,7 @@ extension Workspace {
         guard library.roles.controller else { throw Problem.chooseController }
         pairingByCode = true
         defer { pairingByCode = false; trustChallenge = nil }
-        let device = try await pairingStore.identity()
+        let device = try await localIdentity()
         let known = try await pairingStore.pins()
         let client = try device.credentials().fingerprint
         try Task.checkCancellation()

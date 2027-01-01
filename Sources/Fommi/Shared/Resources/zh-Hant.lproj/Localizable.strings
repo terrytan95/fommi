@@ -840,3 +840,6 @@
 "Turn on automatic downloads and choose when to install and restart." = "開啟自動下載後，可以自行選擇安裝和重新啟動的時間。";
 "Full screen on iPhone and iPad now fits the entire desktop by default." = "在 iPhone 和 iPad 上進入全螢幕時，預設顯示完整桌面。";
 "Scroll with two fingers while zoomed in. Remote menus are easier to read." = "放大畫面後也能用雙指捲動。遠端控制選單的對比度更高，文字更清晰。";
+"All five attempts used. Generate a new code to try again." = "已用完 5 次嘗試機會，請產生新配對碼後重試。";
+"Generate new code" = "產生新配對碼";
+"This device’s identity expires soon or has expired. You’ll need to pair again after renewal." = "本機的裝置身分即將到期或已到期。更新身分後需重新配對。";

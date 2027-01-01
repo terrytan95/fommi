@@ -1,10 +1,16 @@
 import CoreImage.CIFilterBuiltins
+import CryptoKit
 import Network
 import SwiftUI
 import SystemConfiguration
 
 @MainActor @Observable
 final class PairingInvite {
+    static func sameTicket(_ received: Data?, _ expected: Data) -> Bool {
+        guard let received, received.count == 32, expected.count == 32 else { return false }
+        return SymmetricKey(data: received) == SymmetricKey(data: expected)
+    }
+
     private(set) var code: PairingCode?
     private(set) var issue: Problem?
     private(set) var redeemed = false
@@ -65,7 +71,7 @@ final class PairingInvite {
         do {
             if let account, !account.supported { throw Problem.accountUnavailable }
             guard !addresses.isEmpty else { throw Problem.noLocalAddress }
-            let identity = try await model.pairingStore.identity()
+            let identity = try await model.localIdentity()
             guard generation == request, !Task.isCancelled, model.incoming == nil,
                   !model.needsQuitConfirmation else { return }
             let fingerprint = try identity.credentials().fingerprint
@@ -99,7 +105,7 @@ final class PairingInvite {
         Task {
             do {
                 let id = try await account.publish(invitation)
-                guard generation == request, code?.ticket == invitation.ticket else {
+                guard generation == request, Self.sameTicket(code?.ticket, invitation.ticket) else {
                     try await account.withdraw(id)
                     return
                 }
@@ -129,7 +135,7 @@ final class PairingInvite {
                 link.arm(for: .seconds(5))
                 let request = try await link.read()
                 guard let self, self.candidates[id] === link, let code, peer.bytes != code.fingerprint,
-                      request.type == .pair, request.ticket == code.ticket else { throw Problem.refused }
+                      request.type == .pair, Self.sameTicket(request.ticket, code.ticket) else { throw Problem.refused }
                 try code.validate(at: .now)
                 // Consume before sending. The pairing socket can never accept a frame or input request.
                 listener?.stop()
@@ -173,7 +179,7 @@ final class PairingInvite {
             }
             let offer = CableOffer(name: Self.computerName, addresses: routes)
             guard offer.valid else { throw Problem.noLocalAddress }
-            let device = try await model.pairingStore.identity()
+            let device = try await model.localIdentity()
             guard request == generation, !Task.isCancelled else { return }
             let local = try device.credentials().fingerprint
             let end = ContinuousClock.now + .seconds(PairingCode.lifetime)

@@ -235,7 +235,7 @@ private enum Illustration: String {
                 .offset(x: self == .picture ? 0 : -4, y: -15)
             if self != .direct {
                 Image(systemName: symbol)
-                    .font(.system(size: 16, weight: .bold)).foregroundStyle(.black)
+                    .font(.callout.bold()).dynamicTypeSize(...DynamicTypeSize.accessibility2).foregroundStyle(.black)
                     .shadow(color: .white, radius: 1).offset(x: 7, y: -8)
             }
             if self == .picture {

@@ -29,10 +29,16 @@ enum TailnetClient {
         try await TailnetSnapshot.client(run(["status", "--json"]))
     }
 
+    static func localAddresses(_ snapshot: TailnetSnapshot, binding: String?) throws -> [String] {
+        guard snapshot.isLocal, snapshot.binding == binding,
+              let device = snapshot.devices.first(where: \.isLocal),
+              !device.addresses.isEmpty else { throw Problem.cannotListen }
+        return device.addresses
+    }
+
     @MainActor static func owns(_ link: Link, binding: String) async -> Bool {
         guard binding.hasPrefix("local:"), link.circuit == nil,
               let path = link.connection.currentPath,
-              path.availableInterfaces.contains(where: { $0.name.hasPrefix("utun") }),
               let local = Link.address(path.localEndpoint), TailnetDevice.address(local) != nil,
               let remote = link.selectedAddress, TailnetDevice.address(remote) != nil,
               let port = link.selectedPort, port != 0 else { return false }

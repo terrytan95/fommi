@@ -64,9 +64,16 @@ import Testing
     #expect(!code.current(lease, at: start + .seconds(61)) && code.digits != previous)
     for _ in 0..<4 {
         let next = code.reserve(at: start + .seconds(61))
+        if code.exhausted {
+            var pending = code
+            let stillChecking = pending.rotate(at: start + .seconds(62))
+            let expired = pending.rotate(at: start + .seconds(120))
+            #expect(stillChecking && !expired && pending.exhausted)
+        }
         code.release(try #require(next))
     }
     #expect(code.reserve(at: start + .seconds(62)) == nil)
+    #expect(code.exhausted)
     let renewed = code.rotate(at: start + .seconds(120))
     #expect(!renewed)
     var untouched = ControlCode(now: start)
@@ -102,6 +109,14 @@ import Testing
     #expect(host.controlCode == nil)
     desktop.inputAllowed = true
     service.openCode()
+    for _ in 0..<5 {
+        let lease = host.controlCode?.reserve(at: .now)
+        host.controlCode?.release(try #require(lease))
+    }
+    service.refreshCode(at: .now)
+    #expect(host.codeExhausted && host.controlCode == nil)
+    service.openCode()
+    #expect(!host.codeExhausted && host.controlCode?.attempts == 0)
     let unused = try #require(host.controlCode?.digits)
     host.panel = nil
     #expect(host.controlCode == nil)

@@ -7,6 +7,7 @@ struct ControlCode {
     private(set) var attempts = 0
     private let closes: ContinuousClock.Instant
     private var request: UUID?
+    var exhausted: Bool { attempts >= 5 }
     var checking: Bool { request != nil }
 
     init(now: ContinuousClock.Instant) {
@@ -20,9 +21,9 @@ struct ControlCode {
     }
 
     mutating func rotate(at now: ContinuousClock.Instant) -> Bool {
-        guard now < closes, attempts < 5 || request != nil else { return false }
+        guard now < closes, !exhausted || checking else { return false }
         if now >= expires {
-            guard attempts < 5 else { return false }
+            guard !exhausted else { return false }
             let old = digits
             repeat { digits = Self.generate() } while digits == old
             expires = min(now + .seconds(60), closes)
@@ -32,7 +33,7 @@ struct ControlCode {
     }
 
     mutating func reserve(at now: ContinuousClock.Instant) -> UUID? {
-        guard now < expires, request == nil, attempts < 5 else { return nil }
+        guard now < expires, request == nil, !exhausted else { return nil }
         attempts += 1
         let id = UUID()
         request = id

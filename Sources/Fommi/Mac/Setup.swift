@@ -333,6 +333,9 @@ struct MacSettings: View {
                 Text(L("Settings")).font(.system(size: 32, weight: .bold, design: .rounded))
                     .accessibilityAddTraits(.isHeader)
                 if !model.demo {
+                    if model.identityExpiring {
+                        Label(L("This device’s identity expires soon or has expired. You’ll need to pair again after renewal."), systemImage: "exclamationmark.triangle")
+                    }
                     SettingsCard(verticalInset: 0) {
                         SoftwareUpdateRows(updates: app.updates) { app.canInstallUpdate }
                     }.id("settings.updates")

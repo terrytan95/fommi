@@ -151,8 +151,12 @@ final class MacDesktop: HostDesktop {
             idle = true
             frame = try await withCheckedThrowingContinuation { result in
                 SCScreenshotManager.captureSampleBuffer(contentFilter: filter, configuration: current.config) { sample, error in
-                    guard error == nil, let pixels = sample?.imageBuffer else {
+                    guard error == nil else {
                         result.resume(throwing: Problem.capture)
+                        return
+                    }
+                    guard let pixels = sample?.imageBuffer else {
+                        result.resume(throwing: MissingScreenSample())
                         return
                     }
                     result.resume(returning: ScreenFrame(pixels: pixels, received: .now))
@@ -340,3 +344,6 @@ private struct MacInput {
         event.post(tap: .cghidEventTap)
     }
 }
+
+// A still request completed without an error but supplied no pixels.
+struct MissingScreenSample: Error {}

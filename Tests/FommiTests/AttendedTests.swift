@@ -1503,11 +1503,14 @@ func hostReviewProtectsBothClipboardDirections(audio: Bool) async throws {
         try await waitFor { pair.host.guestFiles != nil }
         pair.host.panel = .guestFiles
     }
+    session.focus()
+    #expect(viewer.send(.init(kind: .text, text: "ignored during review")))
     pair.client.panel = .keyboard
     #expect(viewer.requestClipboard { _ in Issue.record("Read during host review"); return false })
     #expect(viewer.sendClipboard("remote"))
     try await waitFor { session.clipboardRead.id == nil && session.clipboardState != .sending }
     #expect(pair.screen.clipboardReads == 0 && pair.screen.clipboard.isEmpty)
+    #expect(!pair.screen.events.contains { $0.kind == .text })
     #expect(session.clipboardState == .retry && session.canControl)
 }
 
@@ -1996,4 +1999,52 @@ func tileStreamAutoResizeKeepsItsBaseAcrossPendingManualChange() async throws {
     link.send(.init(type: .file, file: message))
     try await waitFor { pair.host.host.guests.isEmpty }
     #expect(pair.host.guestFiles == nil)
+}
+
+@MainActor @Test func hostInteractionDenialMatrix() {
+    for (control, frame, scope, files, audio, authorized, input, release) in [
+        (false, true, true, false, false, false, false, false),
+        (true, false, true, false, false, false, false, false),
+        (true, true, false, false, false, false, false, false),
+        (true, true, true, true, false, true, false, true),
+        (true, true, true, false, true, true, false, false),
+        (true, true, true, true, true, true, false, false),
+        (true, true, true, false, false, true, true, true)
+    ] {
+        let access = HostService.Interaction(canControl: control, sentFrame: frame, validScope: scope,
+                                             reviewingFiles: files, pendingAudio: audio)
+        #expect(access.authorized == authorized)
+        #expect(access.canInteract == input)
+        #expect(access.canRelease == release)
+    }
+}
+
+@MainActor @Test func missingStillEndsOnlyOneSessionBeforeStoppingListener() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    pair.screen.frameSource = { _, _ in throw MissingScreenSample() }
+    for attempt in 1...3 {
+        try await pair.start()
+        let request = try #require(pair.host.incoming)
+        let verification = try #require(pair.client.pairing)
+        pair.service.reply(request.id, allowControl: true)
+        pair.client.viewer?.confirm(verification.id)
+        try await waitFor { pair.screen.captures == attempt && pair.host.host.guests.isEmpty }
+        #expect(pair.host.host.listening == (attempt != 2))
+        pair.client.disconnect()
+    }
+}
+
+@MainActor @Test func rapidListenerTransitionsKeepOnlyTheLastStart() async throws {
+    let pair = try LocalPair()
+    defer { pair.finish() }
+    pair.service.start()
+    try await waitFor { pair.service.port != nil }
+    for _ in 0..<3 {
+        pair.service.stopListening()
+        #expect(!pair.host.host.listening && pair.service.port == nil)
+        pair.service.start()
+    }
+    try await waitFor { pair.service.port != nil && pair.host.host.accepting }
+    #expect(!pair.host.startingHost && !pair.host.host.accountOnly)
 }

@@ -90,6 +90,7 @@ struct MobileSession: View {
     @Environment(\.fommiTheme) private var theme
     let model: Workspace
     @Environment(\.scenePhase) private var phase
+    @ScaledMetric(relativeTo: .body) private var toolWidth: CGFloat = 44
     @State private var hardwareKeyboard = GCKeyboard.coalesced != nil
     @State private var pendingCopy: Int?
     private var readyCopy: Int? {
@@ -299,7 +300,7 @@ struct MobileSession: View {
                     .sessionTool(floating: true)
             }.accessibilityIdentifier("session.toolbar")
         }
-        .font(.system(size: 17, weight: .semibold))
+        .font(.body.weight(.semibold))
         .labelStyle(.iconOnly)
         .buttonStyle(PressFeedback())
         .animateLayout(collapsed)
@@ -427,11 +428,11 @@ struct MobileSession: View {
             HStack(spacing: 8) { actions(titled: false) }
                 .labelStyle(.iconOnly).fixedSize(horizontal: true, vertical: false)
             // Keep Disconnect in view on narrow phones with a hardware Escape key.
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(44), spacing: 10), count: 4),
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: min(90, toolWidth)), spacing: 10)],
                       spacing: 8) { actions(titled: false) }
                 .labelStyle(.iconOnly).frame(width: 206)
         }
-        .font(.system(size: 17, weight: .medium)).buttonStyle(PressFeedback())
+        .font(.body.weight(.medium)).buttonStyle(PressFeedback())
         .pageArrival(model.session.target)
     }
 
@@ -457,7 +458,7 @@ struct MobileSession: View {
             if model.session.canControl {
                 if hardwareKeyboard && model.controls.showEscape {
                     Button { model.sendControlKeys(RemoteInput.chord(41)) } label: {
-                        Text("Esc").font(.system(size: 14, weight: .semibold)).sessionTool()
+                        Text("Esc").font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.5).sessionTool()
                     }.accessibilityLabel(L("Escape key"))
                 }
                 Button { model.session.blur(); model.panel = .voice } label: {
