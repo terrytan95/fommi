@@ -95,11 +95,69 @@ private let releaseJSON = """
         let card = NSHostingView(rootView: UpdateCard(updates: updates) {}.frame(width: 177).colorScheme(scheme))
         window.contentView = card
         #expect((76...115).contains(card.fittingSize.height))
-        let settings = NSHostingView(rootView: SoftwareUpdateRows(updates: updates) { false }
+        let settings = NSHostingView(rootView: SoftwareUpdateRows(updates: updates, model: Workspace(storage: defaults)) { false }
             .frame(width: 530).colorScheme(scheme))
         window.contentView = settings
         #expect((150...250).contains(settings.fittingSize.height))
     }
+}
+
+@MainActor @Test func desktopUpdateButtonTracksAccountStandby() async throws {
+    let suite = "Fommi.test.update.button." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let model = Workspace(storage: defaults)
+    model.endSetup()
+    model.host.accountOnly = true
+    defaults.set(true, forKey: "updates.automatic")
+    let updates = SoftwareUpdates(defaults: defaults, installed: 52, retrieve: { _ in try UpdatePackage.Image() }, fetch: {
+        try UpdatePackage.parse(Data(releaseJSON.utf8), installed: $0)
+    })
+    await updates.check()?.value
+    try #require(updates.ready)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 630, height: 320),
+                          styleMask: .borderless, backing: .buffered, defer: true)
+    let rows = SoftwareUpdateRows(updates: updates, model: model) { model.updateBlocker == nil }
+    let settings = NSHostingView(rootView: rows.frame(width: 630))
+    window.contentView = settings
+    defer { window.contentView = nil }
+    let standbyHeight = settings.fittingSize.height
+    #expect(rows.installBlocker == nil)
+    model.host.guests = [.init(name: "Test", canControl: true)]
+    #expect(rows.installBlocker != nil)
+    try await waitFor { settings.fittingSize.height > standbyHeight }
+    model.host.guests = []
+    try await waitFor { settings.fittingSize.height == standbyHeight }
+    #expect(rows.installBlocker == nil && model.host.accountOnly)
+}
+
+@MainActor @Test func desktopUpdateRequiresIdleWorkspace() throws {
+    let suite = "Fommi.test.update.idle." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let model = Workspace(storage: defaults)
+    model.endSetup()
+    #expect(model.updateBlocker == nil)
+    model.host.accountOnly = true
+    #expect(model.updateBlocker == nil && !model.canToggleDemo)
+    model.host.guests = [.init(name: "Test", canControl: false)]
+    #expect(model.updateBlocker != nil)
+    model.host.guests = []
+    model.relayActivity = "Test"
+    #expect(model.updateBlocker != nil)
+    model.relayActivity = nil
+    model.startingHost = true
+    #expect(model.updateBlocker != nil)
+    model.startingHost = false
+    model.panel = .computer(nil)
+    #expect(model.updateBlocker != nil)
+    model.panel = nil
+    model.pairingByCode = true
+    #expect(model.updateBlocker != nil)
+    model.pairingByCode = false
+    #expect(model.updateBlocker == nil)
+    _ = try #require(model.session.begin(UUID(), preferences: Picture()))
+    #expect(model.updateBlocker != nil)
 }
 
 @MainActor @Test func desktopUpdateAutomaticDownloadWaitsForConsent() async throws {

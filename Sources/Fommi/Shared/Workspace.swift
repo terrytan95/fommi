@@ -219,6 +219,7 @@ final class Workspace {
     var codeExhausted = false
     var hostIssue: Problem?
     var startingHost = false
+    var hostConnectionBusy = false
     var revealSharing = false
     var windowPresented = true
     #endif

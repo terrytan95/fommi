@@ -337,7 +337,7 @@ struct MacSettings: View {
                         Label(L("This device’s identity expires soon or has expired. You’ll need to pair again after renewal."), systemImage: "exclamationmark.triangle")
                     }
                     SettingsCard(verticalInset: 0) {
-                        SoftwareUpdateRows(updates: app.updates) { app.canInstallUpdate }
+                        SoftwareUpdateRows(updates: app.updates, model: model) { app.canInstallUpdate }
                     }.id("settings.updates")
                 }
                 group(L("Personalization")) {

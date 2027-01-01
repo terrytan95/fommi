@@ -162,13 +162,24 @@ final class HostService {
     private var releasingPort: Task<Void, Never>?
     private var listener: Listener? { listeners.first }
     private var startID: UUID?
-    private var candidates: [ObjectIdentifier: Link] = [:]
+    private var candidates: [ObjectIdentifier: Link] = [:] {
+        didSet { updateConnectionActivity() }
+    }
     private var forwarding: Link?
     private var receiving: Link?
     private var relayPeer: TrustedDevice?
     private var pendingDestination: Link?
     private let relayTestPort: UInt16?
-    private var stream: Link?
+    private var stream: Link? {
+        didSet { updateConnectionActivity() }
+    }
+
+    // Cover TLS admission and the interval before a request or guest appears in the UI.
+    private func updateConnectionActivity() {
+        guard let model, model.service === self else { return }
+        model.hostConnectionBusy = !candidates.isEmpty || stream != nil
+    }
+
     private var guest: Host.Guest?
     fileprivate private(set) var currentController: TrustedDevice?
     private var pendingTrust: TrustedDevice?
