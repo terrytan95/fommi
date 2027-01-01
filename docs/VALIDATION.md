@@ -1,3 +1,9 @@
+# Local regression checks
+
+Run ./scripts/test-tailnet.sh on macOS to test PairCode and TailnetBridge with the Go race detector, then check Swift interoperability. On Linux run go test -race ./... in PairCode and go test -race -tags ts_omit_logtail ./... in TailnetBridge. The live Swift peer fixture runs only on macOS.
+
+Windows pins go-qrcode and winres’s indirect resize dependency in go.mod and go.sum. The encoder generates local pairing images and winres scales executable icons. Retain the existing encoder to preserve scanned code compatibility until a replacement passes the pairing and QR checks. At each dependency refresh run govulncheck ./... in Windows on Windows, review both pins and replace affected code before shipping a reachable vulnerability.
+
 # 0.3.0 development checks · 2026-12-29
 
 These local results apply to the attended-session branch. [Hardware checklist](DEVICE-CHECKS.md) · [Eight combinations](ROADMAP.md). The earlier sections below document the original interface build.

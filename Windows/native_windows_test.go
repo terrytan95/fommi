@@ -170,7 +170,7 @@ func TestNativeWindow(t *testing.T) {
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	a := &application{db: &vault{path: filepath.Join(t.TempDir(), "test.bin")}, tasks: make(chan func(), 8), done: make(chan struct{}), index: -1, current: session.Auto()}
+	a := &application{db: &vault{path: filepath.Join(t.TempDir(), "test.bin")}, tasks: newUIQueue(8), done: make(chan struct{}), index: -1, current: session.Auto()}
 	savedLanguage := language
 	defer func() { language = savedLanguage }()
 	a.build()

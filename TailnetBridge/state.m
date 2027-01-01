@@ -1,3 +1,5 @@
+//go:build darwin && cgo
+
 #import <Foundation/Foundation.h>
 #import <Security/Security.h>
 #import "state.h"

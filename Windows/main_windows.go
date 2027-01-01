@@ -40,7 +40,7 @@ type application struct {
 	pairing                                          *pairingView
 	window                                           *ui.Main
 	hwnd                                             win.HWND
-	tasks                                            chan func()
+	tasks                                            *uiQueue
 	done                                             chan struct{}
 	workers                                          sync.WaitGroup
 	computers, resolution, rate                      *ui.ComboBox
@@ -78,39 +78,18 @@ func main() {
 	}
 	defer windows.CloseHandle(store.lock)
 	language = preferredLanguage(store.Language, systemLanguage)
-	a := &application{db: store, tasks: make(chan func(), 32), done: make(chan struct{}), index: -1, current: session.Auto()}
+	a := &application{db: store, tasks: newUIQueue(32), done: make(chan struct{}), index: -1, current: session.Auto()}
 	a.build()
 	a.window.RunAsMain()
 	a.workers.Wait()
 }
 
 func (a *application) post(f func()) bool {
-	select {
-	case <-a.done:
-		return false
-	case a.tasks <- f:
-		return a.hwnd.PostMessage(dispatch, 0, 0) == nil
-	}
+	return a.tasks.post(a.done, func() bool { return a.hwnd.PostMessage(dispatch, 0, 0) == nil }, f)
 }
 
 func (a *application) onUI(ctx context.Context, work func()) bool {
-	completed := make(chan struct{})
-	if !a.post(func() {
-		defer close(completed)
-		if ctx.Err() == nil {
-			work()
-		}
-	}) {
-		return false
-	}
-	select {
-	case <-ctx.Done():
-		return false
-	case <-a.done:
-		return false
-	case <-completed:
-		return ctx.Err() == nil
-	}
+	return runOnUI(ctx, a.done, a.post, work)
 }
 
 func (a *application) ask(title, text string) bool {
@@ -207,11 +186,7 @@ func (a *application) build() {
 func (a *application) events() {
 	on := a.window.On()
 	on.Wm(dispatch, func(p ui.Wm) uintptr {
-		select {
-		case f := <-a.tasks:
-			f()
-		default:
-		}
+		a.tasks.dispatch()
 		return 0
 	})
 	on.WmGetMinMaxInfo(func(p ui.WmGetMinMaxInfo) {

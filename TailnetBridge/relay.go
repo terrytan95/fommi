@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/subtle"
+	"fmt"
 	"io"
 	"net"
 	"net/netip"
@@ -15,6 +16,15 @@ import (
 )
 
 const sessionPort = 49271
+const maxDatagram = 2048
+
+func scope(s *ipnstate.Status) string {
+	if s == nil || s.BackendState != "Running" || s.CurrentTailnet == nil || s.CurrentTailnet.StableID == "" ||
+		s.Self == nil || s.Self.UserID <= 0 || s.Self.ID == "" {
+		return ""
+	}
+	return fmt.Sprintf("embedded:%s:%d:%s", s.CurrentTailnet.StableID, s.Self.UserID, s.Self.ID)
+}
 
 // Only the selected desktop on the bound tailnet can receive a connection.
 // The local socket supplies no destination and carries only Fommi TLS bytes.
@@ -109,13 +119,40 @@ func relay(ticket [32]byte, dial relayDial, media ...relayDial) (uint16, error) 
 			defer stop()
 			go relayMedia(ctx, local.LocalAddr().(*net.TCPAddr), local.RemoteAddr().(*net.TCPAddr), media[0])
 		}
-		done := make(chan struct{}, 2)
-		copyTo := func(dst, src net.Conn) { _, _ = io.Copy(dst, src); done <- struct{}{} }
-		go copyTo(local, remote)
-		go copyTo(remote, local)
-		<-done
+		forward(local, remote, 2*time.Minute)
 	}()
 	return uint16(listener.Addr().(*net.TCPAddr).Port), nil
+}
+
+// Traffic in either direction keeps the relay alive during one-way transfers.
+type idleWriter struct {
+	dst     net.Conn
+	timer   *time.Timer
+	timeout time.Duration
+}
+
+func (w idleWriter) Write(p []byte) (int, error) {
+	n, err := w.dst.Write(p)
+	if n > 0 {
+		w.timer.Reset(w.timeout)
+	}
+	return n, err
+}
+
+func forward(local, remote net.Conn, timeout time.Duration) {
+	timer := time.AfterFunc(timeout, func() { local.Close(); remote.Close() })
+	defer timer.Stop()
+	done := make(chan struct{}, 2)
+	copyTo := func(dst, src net.Conn) {
+		_, _ = io.Copy(idleWriter{dst, timer, timeout}, src)
+		done <- struct{}{}
+	}
+	go copyTo(local, remote)
+	go copyTo(remote, local)
+	<-done
+	local.Close()
+	remote.Close()
+	<-done
 }
 
 // Mirror the authenticated TCP endpoint pair on loopback UDP. Only QUIC from
@@ -130,13 +167,13 @@ func relayMedia(ctx context.Context, local, peer *net.TCPAddr, dial relayDial) {
 	defer cancelRead()
 	src := &net.UDPAddr{IP: peer.IP, Port: peer.Port}
 	var remote net.Conn
-	buf := make([]byte, 2048)
+	buf := make([]byte, maxDatagram+1)
 	for {
 		n, addr, err := socket.ReadFromUDP(buf)
 		if err != nil {
 			return
 		}
-		if addr.Port != src.Port || !addr.IP.Equal(src.IP) || n == 0 || n >= len(buf) {
+		if addr.Port != src.Port || !addr.IP.Equal(src.IP) || n == 0 || n > maxDatagram {
 			continue
 		}
 		if remote == nil {
@@ -151,11 +188,14 @@ func relayMedia(ctx context.Context, local, peer *net.TCPAddr, dial relayDial) {
 			defer closeRemote()
 			go func() {
 				defer socket.Close()
-				data := make([]byte, 2048)
+				data := make([]byte, maxDatagram+1)
 				for {
 					n, err := remote.Read(data)
-					if err != nil || n >= len(data) {
+					if err != nil {
 						return
+					}
+					if n == 0 || n > maxDatagram {
+						continue
 					}
 					if _, err = socket.WriteToUDP(data[:n], src); err != nil {
 						return

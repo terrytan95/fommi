@@ -1,3 +1,5 @@
+//go:build darwin && cgo
+
 // Fommi uses an application-local controller. It never creates an OS tunnel.
 package main
 
@@ -29,14 +31,6 @@ var node struct {
 	sync.Mutex
 	server *tsnet.Server
 	vault  *keychain
-}
-
-func scope(s *ipnstate.Status) string {
-	if s == nil || s.BackendState != "Running" || s.CurrentTailnet == nil || s.CurrentTailnet.StableID == "" ||
-		s.Self == nil || s.Self.UserID <= 0 || s.Self.ID == "" {
-		return ""
-	}
-	return fmt.Sprintf("embedded:%s:%d:%s", s.CurrentTailnet.StableID, s.Self.UserID, s.Self.ID)
 }
 
 func status(ctx context.Context) (*ipnstate.Status, error) {
