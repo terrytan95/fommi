@@ -203,3 +203,51 @@ private final class ReleaseResponse: URLProtocol, @unchecked Sendable {
     await #expect(throws: URLError.self) { try await retrieve("limited") }
     await #expect(throws: URLError.self) { try await retrieve("offline") }
 }
+
+@Test func desktopUpdatePublishedHistory() throws {
+    let json = """
+    [
+      {"tag_name":"v0.0.54","published_at":"2026-12-30T12:00:00Z","draft":false,"prerelease":false},
+      {"tag_name":"v0.0.55","published_at":"2026-12-31T12:00:00Z","draft":false,"prerelease":false},
+      {"tag_name":"v0.0.55","published_at":"2026-12-31T12:00:00Z","draft":false,"prerelease":false},
+      {"tag_name":"v0.0.56","published_at":"2026-12-31T12:00:00Z","draft":true,"prerelease":false},
+      {"tag_name":"v0.0.57","published_at":"2026-12-31T12:00:00Z","draft":false,"prerelease":true},
+      {"tag_name":"v0.0.58","published_at":null,"draft":false,"prerelease":false},
+      {"tag_name":"v0.0.059","published_at":"2026-12-31T12:00:00Z","draft":false,"prerelease":false}
+    ]
+    """
+    let entries = try JSONDecoder().decode([ReleaseNote].self, from: Data(json.utf8))
+    let notes = ReleaseNote.published(entries)
+    #expect(notes.map(\.tag_name) == ["v0.0.55", "v0.0.54"])
+    #expect(notes.first?.paragraphs.count == 2)
+    #expect(ReleaseNote.published(notes + entries).count == 2)
+}
+
+@Test func desktopUpdateGeneratedNotes() {
+    let body = """
+    ## What's Changed
+    * feat(mac): Add a keyboard shortcut by @contributor in https://github.com/terrytan95/fommi/pull/1
+    - **Fix scrolling**
+    **Full Changelog**: https://github.com/terrytan95/fommi/compare/example
+    ## macOS
+    Installer directions
+    """
+    let note = ReleaseNote(tag_name: "v0.0.99", draft: false, prerelease: false, published_at: nil, body: body)
+    #expect(note.paragraphs == ["Add a keyboard shortcut", "Fix scrolling"])
+}
+
+@MainActor @Test func desktopUpdateReleaseNotesFitNativeWindow() {
+    let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: true)
+    defer { window.contentView = nil }
+    let sheet = NSHostingView(rootView: ReleaseNotesSheet(installed: 55))
+    window.contentView = sheet
+    #expect(sheet.fittingSize == CGSize(width: 620, height: 510))
+    let note = ReleaseNote(tag_name: "v0.0.55", draft: false, prerelease: false,
+                           published_at: "2026-12-31T12:00:00Z", body: nil)
+    for scheme in [ColorScheme.light, .dark] {
+        let entry = NSHostingView(rootView: ReleaseEntry(note: note, current: true)
+            .frame(width: 580).colorScheme(scheme))
+        window.contentView = entry
+        #expect((100...210).contains(entry.fittingSize.height))
+    }
+}
