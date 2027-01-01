@@ -773,7 +773,7 @@
 "Long-term trust with a pairing code requires 0.0.15 or later on both devices." = "Long-term trust with a pairing code requires 0.0.15 or later on both devices.";
 "When pairing for long-term trust with 0.0.15, compare both fingerprints." = "When pairing for long-term trust with 0.0.15, compare both fingerprints.";
 "Versions alone can’t confirm compatibility. Follow the prompts on both devices." = "Versions alone can’t confirm compatibility. Follow the prompts on both devices.";
-"The private repository may require access. A newer version doesn’t guarantee a download. Use only approved builds." = "The private repository may require access. A newer version doesn’t guarantee a download. Use only approved builds.";
+"For the latest Mac installer, open Software Update in Settings." = "For the latest Mac installer, open Software Update in Settings.";
 "Privacy" = "Privacy";
 "App Lock" = "App Lock";
 "Use Face ID, Touch ID or your device passcode when you open Fommi or return from the background." = "Use Face ID, Touch ID or your device passcode when you open Fommi or return from the background.";
@@ -807,7 +807,7 @@
 "Preparing update…" = "Preparing update…";
 "Couldn’t verify this update. Check again or open GitHub Releases." = "Couldn’t verify this update. Check again or open GitHub Releases.";
 "Couldn’t install the update. Check access or use the installer on GitHub." = "Couldn’t install the update. Check access or use the installer on GitHub.";
-"Check your network and sign in to GitHub CLI (gh) with access to Fommi." = "Check your network and sign in to GitHub CLI (gh) with access to Fommi.";
+"Couldn’t reach GitHub Releases. Check your connection or try again later." = "Couldn’t reach GitHub Releases. Check your connection or try again later.";
 "Up to date" = "Up to date";
 "Last checked" = "Last checked";
 "Check for updates" = "Check for updates";

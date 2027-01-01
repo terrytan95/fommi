@@ -147,3 +147,59 @@ private let releaseJSON = """
     } catch is CancellationError {}
     #expect(start.duration(to: .now) < .seconds(3))
 }
+
+@Test func desktopUpdateAnonymousRequestsAndRedirects() throws {
+    let package = try #require(try UpdatePackage.parse(Data(releaseJSON.utf8), installed: 52))
+    let latest = UpdatePackage.request(for: nil)
+    let asset = UpdatePackage.request(for: package)
+    #expect(latest.url?.absoluteString == "https://api.github.com/repos/terrytan95/fommi/releases/latest")
+    #expect(asset.url?.absoluteString == "https://github.com/terrytan95/fommi/releases/download/v0.0.53/Fommi-0.0.53-Installer.dmg")
+    for request in [latest, asset] {
+        #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(request.value(forHTTPHeaderField: "Cookie") == nil)
+        #expect(request.value(forHTTPHeaderField: "User-Agent") != nil)
+    }
+    let cdn = URL(string: "https://release-assets.githubusercontent.com/example")
+    #expect(UpdatePackage.allowsRedirect(from: asset.url, to: cdn))
+    #expect(!UpdatePackage.allowsRedirect(from: latest.url, to: cdn))
+    #expect(!UpdatePackage.allowsRedirect(from: cdn, to: cdn))
+    for bad in ["http://release-assets.githubusercontent.com/file",
+                "https://release-assets.githubusercontent.com.example.org/file",
+                "https://example@release-assets.githubusercontent.com/file",
+                "https://release-assets.githubusercontent.com:8443/file"] {
+        #expect(!UpdatePackage.allowsRedirect(from: asset.url, to: URL(string: bad)))
+    }
+}
+
+private final class ReleaseResponse: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let mode = request.value(forHTTPHeaderField: "X-Test-Mode")
+        if mode == "offline" {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            return
+        }
+        let response = HTTPURLResponse(url: request.url!, statusCode: mode == "limited" ? 429 : 200,
+                                       httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("abc".utf8))
+        if mode == "oversize" { client?.urlProtocol(self, didLoad: Data([0])) }
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+@Test func desktopUpdateBoundedHTTP() async throws {
+    let package = try #require(try UpdatePackage.parse(Data(releaseJSON.utf8), installed: 52))
+    func retrieve(_ mode: String) async throws -> Data {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ReleaseResponse.self]
+        config.httpAdditionalHeaders = ["X-Test-Mode": mode]
+        return try await UpdatePackage.fetch(package, configuration: config)
+    }
+    try package.verify(try await retrieve("ok"))
+    await #expect(throws: UpdatePackage.Failure.invalid) { try await retrieve("oversize") }
+    await #expect(throws: URLError.self) { try await retrieve("limited") }
+    await #expect(throws: URLError.self) { try await retrieve("offline") }
+}

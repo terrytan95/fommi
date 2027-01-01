@@ -45,7 +45,7 @@ struct DesktopUpdates: View {
                     let result = Self.result(installed: installed, input: input)
                     if !result.isEmpty { Text(result).foregroundStyle(.primary) }
                 }
-                Text(L("The private repository may require access. A newer version doesn’t guarantee a download. Use only approved builds."))
+                Text(L("For the latest Mac installer, open Software Update in Settings."))
                 HStack {
                     Button(L("Version on GitHub")) {
                         open("https://github.com/terrytan95/fommi/blob/main/Version.xcconfig")
