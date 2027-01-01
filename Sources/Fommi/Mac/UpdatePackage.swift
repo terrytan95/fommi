@@ -23,8 +23,8 @@ struct UpdatePackage: Equatable, Sendable {
     enum Failure: Error { case unavailable, invalid, install }
 
     static func parse(_ data: Data, installed: UInt16) throws -> Self? {
-        let release = try JSONDecoder().decode(Release.self, from: data)
-        guard !release.draft, !release.prerelease, release.tag_name.first == "v",
+        guard let release = try? JSONDecoder().decode(Release.self, from: data),
+              !release.draft, !release.prerelease, release.tag_name.first == "v",
               let patch = DesktopUpdates.patch(String(release.tag_name.dropFirst())) else { throw Failure.invalid }
         guard patch > installed else { return nil }
         let matches = release.assets.filter { $0.name == "Fommi-0.0.\(patch)-Installer.dmg" }
@@ -35,11 +35,12 @@ struct UpdatePackage: Equatable, Sendable {
     }
 
     @concurrent static func latest(installed: UInt16) async throws -> Self? {
-        try parse(github("latest", limit: 1024 * 1024), installed: installed)
+        let data = try await Self.fetch()
+        return try parse(data, installed: installed)
     }
 
     @concurrent func download() async throws -> Data {
-        let data = try Self.github("assets/\(asset.id)", limit: asset.size, binary: true)
+        let data = try await Self.fetch(self)
         try verify(data)
         return data
     }
@@ -50,14 +51,61 @@ struct UpdatePackage: Equatable, Sendable {
         else { throw Failure.invalid }
     }
 
-    private static func github(_ resource: String, limit: Int, binary: Bool = false) throws -> Data {
-        let paths = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/opt/local/bin/gh"]
-        guard let gh = paths.first(where: FileManager.default.isExecutableFile(atPath:)) else {
-            throw Failure.unavailable
+    // Construct both URLs locally. A release can describe an asset, never choose a server.
+    static func request(for package: Self?) -> URLRequest {
+        let url: URL
+        if let package {
+            url = URL(string: "https://github.com/terrytan95/fommi/releases/download/v\(package.version)/\(package.asset.name)")!
+        } else {
+            url = URL(string: "https://api.github.com/repos/terrytan95/fommi/releases/latest")!
         }
-        let accept = binary ? "application/octet-stream" : "application/vnd.github+json"
-        return try run(gh, ["api", "--hostname", "github.com", "repos/terrytan95/fommi/releases/\(resource)",
-                            "-H", "Accept: \(accept)"], limit: limit, cancellable: true)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.setValue("Fommi-macOS", forHTTPHeaderField: "User-Agent")
+        request.setValue(package == nil ? "application/vnd.github+json" : "application/octet-stream",
+                         forHTTPHeaderField: "Accept")
+        return request
+    }
+
+    static func allowsRedirect(from source: URL?, to destination: URL?) -> Bool {
+        guard source?.host == "github.com", let destination else { return false }
+        return destination.scheme == "https" && destination.host == "release-assets.githubusercontent.com"
+            && (destination.port == nil || destination.port == 443)
+            && destination.user == nil && destination.password == nil
+    }
+
+    private final class ReleaseRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                        completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+            completionHandler(UpdatePackage.allowsRedirect(from: response.url, to: request.url) ? request : nil)
+        }
+    }
+
+    static func fetch(_ package: Self? = nil, configuration: URLSessionConfiguration = .ephemeral) async throws -> Data {
+        let request = request(for: package)
+        let limit = package?.asset.size ?? 1024 * 1024
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.urlCredentialStorage = nil
+        configuration.urlCache = nil
+        configuration.timeoutIntervalForRequest = 30
+        configuration.timeoutIntervalForResource = 120
+        let session = URLSession(configuration: configuration, delegate: ReleaseRedirect(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        let (bytes, response) = try await session.bytes(for: request)
+        guard let http = response as? HTTPURLResponse,
+              http.url == request.url || allowsRedirect(from: request.url, to: http.url) else { throw Failure.invalid }
+        guard http.statusCode == 200 else { throw URLError(.badServerResponse) }
+        guard http.expectedContentLength <= limit else { throw Failure.invalid }
+        var data = Data()
+        if http.expectedContentLength > 0 { data.reserveCapacity(Int(http.expectedContentLength)) }
+        for try await byte in bytes {
+            guard data.count < limit else { throw Failure.invalid }
+            if data.count.isMultiple(of: 65536) { try Task.checkCancellation() }
+            data.append(byte)
+        }
+        try Task.checkCancellation()
+        return data
     }
 
     @discardableResult
@@ -69,8 +117,7 @@ struct UpdatePackage: Equatable, Sendable {
         process.standardError = FileHandle.nullDevice
         process.standardOutput = pipe
         try process.run()
-        // One owner for Process. Poll even when gh is silent so cancellation and
-        // timeout never depend on the next network byte.
+        // One owner for Process. Poll even when the disk utility is silent.
         let deadline = ContinuousClock.now + .seconds(120)
         let reader = pipe.fileHandleForReading
         defer {

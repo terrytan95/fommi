@@ -158,12 +158,13 @@ final class SoftwareUpdates {
             defer { phase = nil; operation = nil }
             do { try Task.checkCancellation(); try await work() }
             catch is CancellationError { return }
+            catch let error as URLError where error.code == .cancelled { return }
             catch UpdatePackage.Failure.invalid {
                 message = L("Couldn’t verify this update. Check again or open GitHub Releases.")
             } catch {
-                message = phase == .installing
+                message = phase == .installing && !(error is URLError)
                     ? L("Couldn’t install the update. Check access or use the installer on GitHub.")
-                    : L("Check your network and sign in to GitHub CLI (gh) with access to Fommi.")
+                    : L("Couldn’t reach GitHub Releases. Check your connection or try again later.")
             }
         }
         operation = task

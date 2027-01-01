@@ -773,7 +773,7 @@
 "Long-term trust with a pairing code requires 0.0.15 or later on both devices." = "用配对码建立长期信任时，两台设备都需要 0.0.15 或更高版本。";
 "When pairing for long-term trust with 0.0.15, compare both fingerprints." = "与 0.0.15 版本配对建立长期信任时，请核对两行指纹。";
 "Versions alone can’t confirm compatibility. Follow the prompts on both devices." = "仅凭版本号无法确认兼容性，请按两台设备上的提示操作。";
-"The private repository may require access. A newer version doesn’t guarantee a download. Use only approved builds." = "查看私有仓库需要访问权限。新版本可能暂无安装包，请只使用获准的构建版本。";
+"For the latest Mac installer, open Software Update in Settings." = "如需最新的 Mac 安装包，请打开设置中的「软件更新」。";
 "Privacy" = "隐私";
 "App Lock" = "应用锁";
 "Use Face ID, Touch ID or your device passcode when you open Fommi or return from the background." = "打开 Fommi 或从后台返回时，使用面容 ID、触控 ID 或设备密码解锁。";
@@ -807,7 +807,7 @@
 "Preparing update…" = "正在准备更新…";
 "Couldn’t verify this update. Check again or open GitHub Releases." = "无法验证更新，请重新检查或前往 GitHub 发布页。";
 "Couldn’t install the update. Check access or use the installer on GitHub." = "无法安装更新，请检查权限或使用 GitHub 上的安装包。";
-"Check your network and sign in to GitHub CLI (gh) with access to Fommi." = "请检查网络，并用有权访问 Fommi 的账号登录 GitHub CLI（gh）。";
+"Couldn’t reach GitHub Releases. Check your connection or try again later." = "暂时无法访问 GitHub 发布页，请检查网络或稍后再试。";
 "Up to date" = "已是最新版本";
 "Last checked" = "上次检查";
 "Check for updates" = "检查更新";
