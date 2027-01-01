@@ -19,14 +19,6 @@ enum TailnetAPI {
     static let devicesURL = URL(string: "https://api.tailscale.com/api/v2/tailnet/-/devices?fields=all")!
 
     // These requests carry secrets. Never forward either request to a redirect destination.
-    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
-        func urlSession(_ session: URLSession, task: URLSessionTask,
-                        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
-                        completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
-            completionHandler(nil)
-        }
-    }
-
     static func request(_ request: URLRequest) async throws -> Data {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
@@ -34,19 +26,12 @@ enum TailnetAPI {
         config.urlCredentialStorage = nil
         config.timeoutIntervalForRequest = 12
         config.timeoutIntervalForResource = 24
-        let session = URLSession(configuration: config, delegate: NoRedirect(), delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
-        let (bytes, response) = try await session.bytes(for: request)
-        guard let http = response as? HTTPURLResponse, response.url == request.url else { throw TailnetError.invalid }
-        try validate(http.statusCode)
         let limit = request.url == tokenURL ? 16_384 : 16_777_216
-        guard response.expectedContentLength <= limit else { throw TailnetError.invalid }
-        var data = Data()
-        for try await byte in bytes {
-            guard data.count < limit else { throw TailnetError.invalid }
-            data.append(byte)
+        let reader = BoundedHTTP(limit: limit, invalid: TailnetError.invalid) { http in
+            guard http.url == request.url else { throw TailnetError.invalid }
+            try validate(http.statusCode)
         }
-        return data
+        return try await reader.read(request, configuration: config)
     }
 
     static func validate(_ status: Int) throws {

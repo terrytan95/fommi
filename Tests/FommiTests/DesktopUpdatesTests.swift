@@ -1,6 +1,7 @@
 import SwiftUI
 import Foundation
 import Testing
+import Security
 @testable import Fommi
 
 @MainActor @Test func desktopVersionCheck() throws {
@@ -39,9 +40,12 @@ private let releaseJSON = """
     #expect(update.version == "0.0.53")
     #expect(try UpdatePackage.parse(release, installed: 53) == nil)
     #expect(try UpdatePackage.parse(release, installed: 54) == nil)
-    try update.verify(Data("abc".utf8))
-    for corrupt in ["ab", "abd"] {
-        #expect(throws: UpdatePackage.Failure.invalid) { try update.verify(Data(corrupt.utf8)) }
+    let image = try UpdatePackage.Image()
+    try Data("abc".utf8).write(to: image.file)
+    try update.verify(image)
+    for corrupt in ["ab", "abd", "abcd"] {
+        try Data(corrupt.utf8).write(to: image.file)
+        #expect(throws: UpdatePackage.Failure.invalid) { try update.verify(image) }
     }
     for (key, bad) in [("v0.0.53", "v0.0.053"), ("draft\":false", "draft\":true"),
                        ("prerelease\":false", "prerelease\":true"), ("Fommi-", "../Fommi-"),
@@ -103,7 +107,7 @@ private let releaseJSON = """
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     defaults.set(true, forKey: "updates.automatic")
-    let updates = SoftwareUpdates(defaults: defaults, installed: 52, retrieve: { _ in Data("abc".utf8) }, fetch: {
+    let updates = SoftwareUpdates(defaults: defaults, installed: 52, retrieve: { _ in try UpdatePackage.Image() }, fetch: {
         try UpdatePackage.parse(Data(releaseJSON.utf8), installed: $0)
     })
     await updates.check()?.value
@@ -183,7 +187,8 @@ private final class ReleaseResponse: URLProtocol, @unchecked Sendable {
         let response = HTTPURLResponse(url: request.url!, statusCode: mode == "limited" ? 429 : 200,
                                        httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data("abc".utf8))
+        client?.urlProtocol(self, didLoad: Data("ab".utf8))
+        if mode != "short" { client?.urlProtocol(self, didLoad: Data((mode == "wrong" ? "x" : "c").utf8)) }
         if mode == "oversize" { client?.urlProtocol(self, didLoad: Data([0])) }
         client?.urlProtocolDidFinishLoading(self)
     }
@@ -192,13 +197,20 @@ private final class ReleaseResponse: URLProtocol, @unchecked Sendable {
 
 @Test func desktopUpdateBoundedHTTP() async throws {
     let package = try #require(try UpdatePackage.parse(Data(releaseJSON.utf8), installed: 52))
-    func retrieve(_ mode: String) async throws -> Data {
+    func retrieve(_ mode: String) async throws -> UpdatePackage.Image {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ReleaseResponse.self]
         config.httpAdditionalHeaders = ["X-Test-Mode": mode]
-        return try await UpdatePackage.fetch(package, configuration: config)
+        return try await package.download(configuration: config)
     }
-    try package.verify(try await retrieve("ok"))
+    var download: UpdatePackage.Image? = try await retrieve("ok")
+    let url = try #require(download?.file)
+    try package.verify(try #require(download))
+    download = nil
+    #expect(!FileManager.default.fileExists(atPath: url.path))
+    for mode in ["short", "wrong"] {
+        await #expect(throws: UpdatePackage.Failure.invalid) { try await retrieve(mode) }
+    }
     await #expect(throws: UpdatePackage.Failure.invalid) { try await retrieve("oversize") }
     await #expect(throws: URLError.self) { try await retrieve("limited") }
     await #expect(throws: URLError.self) { try await retrieve("offline") }
@@ -250,4 +262,89 @@ private final class ReleaseResponse: URLProtocol, @unchecked Sendable {
         window.contentView = entry
         #expect((100...210).contains(entry.fittingSize.height))
     }
+}
+
+@Test func desktopUpdateChecksCandidateSignatures() throws {
+    let update = try #require(try UpdatePackage.parse(Data(releaseJSON.utf8), installed: 52))
+    let files = FileManager.default
+    let scratch = files.temporaryDirectory.resolvingSymlinksInPath().appending(path: UUID().uuidString)
+    try files.createDirectory(at: scratch, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: scratch) }
+    func rule(_ text: String) throws -> SecRequirement {
+        var requirement: SecRequirement?
+        try #require(SecRequirementCreateWithString(text as CFString, [], &requirement) == errSecSuccess)
+        return try #require(requirement)
+    }
+    let identifier = try rule("identifier \"dev.terrytan.Fommi\"")
+    let apple = try rule("anchor apple generic")
+    func fixture(_ name: String, id: String = "dev.terrytan.Fommi", thin: Bool = false) throws -> URL {
+        let app = scratch.appending(path: name + ".app", directoryHint: .isDirectory)
+        let bin = app.appending(path: "Contents/MacOS/Fommi")
+        let nested = app.appending(path: "Contents/Helpers/Probe")
+        for file in [bin, nested] {
+            try files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        }
+        let info = ["CFBundleIdentifier": id, "CFBundleExecutable": "Fommi", "CFBundlePackageType": "APPL",
+                    "CFBundleShortVersionString": update.version, "LSMinimumSystemVersion": "26.0"]
+        try PropertyListEncoder().encode(info).write(to: app.appending(path: "Contents/Info.plist"))
+        if thin {
+            try UpdatePackage.run("/usr/bin/lipo", ["/usr/bin/true", "-thin", "x86_64", "-output", bin.path])
+            try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.path)
+        } else {
+            try files.copyItem(atPath: "/usr/bin/true", toPath: bin.path)
+        }
+        try files.copyItem(atPath: "/usr/bin/true", toPath: nested.path)
+        try UpdatePackage.run("/usr/bin/codesign", ["--force", "--sign", "-", nested.path])
+        try UpdatePackage.run("/usr/bin/codesign", ["--force", "--sign", "-", app.path])
+        return app
+    }
+    let good = try fixture("Universal")
+    let wrong = try fixture("Other", id: "test.other")
+    let thin = try fixture("Single", thin: true)
+    // Only the fixture policy permits ad hoc code. Production supplies both requirements.
+    try update.validateCandidate(good, requirement: identifier, apple: identifier)
+    #expect(throws: UpdatePackage.Failure.invalid) { try update.validateCandidate(good, requirement: identifier, apple: apple) }
+    for candidate in [wrong, thin] {
+        #expect(throws: UpdatePackage.Failure.invalid) {
+            try update.validateCandidate(candidate, requirement: identifier, apple: identifier)
+        }
+    }
+    try Data([0]).write(to: good.appending(path: "Contents/Helpers/Probe"))
+    #expect(throws: UpdatePackage.Failure.invalid) {
+        try update.validateCandidate(good, requirement: identifier, apple: identifier)
+    }
+}
+
+@Test func boundedResponsesEnforceChunkLimits() async throws {
+    for limit in [2, 3] {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ReleaseResponse.self]
+        let reader = BoundedHTTP(limit: limit, invalid: TailnetError.invalid) { http in
+            try TailnetAPI.validate(http.statusCode)
+        }
+        let request = URLRequest(url: TailnetAPI.tokenURL)
+        if limit == 2 {
+            await #expect(throws: TailnetError.invalid) { try await reader.read(request, configuration: config) }
+        } else {
+            let body = try await reader.read(request, configuration: config)
+            #expect(body == Data("abc".utf8))
+        }
+    }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["FOMMI_TEST_SIGNED_APP"] != nil))
+func desktopUpdateSignedUniversalCandidate() throws {
+    let path = try #require(ProcessInfo.processInfo.environment["FOMMI_TEST_SIGNED_APP"])
+    let app = URL(filePath: path, directoryHint: .isDirectory)
+    let version = try #require(Bundle(url: app)?.infoDictionary?["CFBundleShortVersionString"] as? String)
+    let patch = try #require(DesktopUpdates.patch(version))
+    let fixture = try #require(try UpdatePackage.parse(Data(releaseJSON.utf8), installed: 52))
+    var code: SecStaticCode?, designated: SecRequirement?, apple: SecRequirement?
+    try #require(SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess)
+    let signed = try #require(code)
+    try #require(SecCodeCopyDesignatedRequirement(signed, [], &designated) == errSecSuccess)
+    let rule = "anchor apple generic and identifier \"dev.terrytan.Fommi\""
+    try #require(SecRequirementCreateWithString(rule as CFString, [], &apple) == errSecSuccess)
+    try UpdatePackage(patch: patch, asset: fixture.asset).validateCandidate(
+        app, requirement: #require(designated), apple: #require(apple))
 }

@@ -35,20 +35,59 @@ struct UpdatePackage: Equatable, Sendable {
     }
 
     @concurrent static func latest(installed: UInt16) async throws -> Self? {
-        let data = try await Self.fetch()
+        let data = try await Self.readResponse(request(for: nil), limit: 1024 * 1024, configuration: .ephemeral)
         return try parse(data, installed: installed)
     }
 
-    @concurrent func download() async throws -> Data {
-        let data = try await Self.fetch(self)
-        try verify(data)
-        return data
+    final class Image: Sendable {
+        let file: URL
+
+        init() throws {
+            let files = FileManager.default
+            let folder = files.temporaryDirectory.resolvingSymlinksInPath()
+                .appending(path: UUID().uuidString, directoryHint: .isDirectory)
+            try files.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            file = folder.appending(path: "Fommi.dmg")
+            guard files.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
+                rmdir(folder.path)
+                throw Failure.unavailable
+            }
+        }
+
+        deinit { remove() }
+
+        func remove() {
+            unlink(file.path)
+            rmdir(file.deletingLastPathComponent().path)
+        }
     }
 
-    func verify(_ data: Data) throws {
-        guard data.count == asset.size,
-              asset.digest == "sha256:" + SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined()
+    @concurrent func download(configuration: URLSessionConfiguration = .ephemeral) async throws -> Image {
+        let image = try Image()
+        let hash = try await Self.readResponse(Self.request(for: self), limit: asset.size, configuration: configuration,
+                                               file: FileHandle(forWritingTo: image.file))
+        try verifyDigest(hash)
+        return image
+    }
+
+    private func verifyDigest(_ hash: Data) throws {
+        guard asset.digest == "sha256:" + hash.map({ String(format: "%02x", $0) }).joined()
         else { throw Failure.invalid }
+    }
+
+    func verify(_ image: Image) throws {
+        let reader = try FileHandle(forReadingFrom: image.file)
+        defer { try? reader.close() }
+        var hash = SHA256()
+        var remaining = asset.size
+        while let chunk = try reader.read(upToCount: 65536), !chunk.isEmpty {
+            try Task.checkCancellation()
+            guard chunk.count <= remaining else { throw Failure.invalid }
+            remaining -= chunk.count
+            hash.update(data: chunk)
+        }
+        guard remaining == 0 else { throw Failure.invalid }
+        try verifyDigest(Data(hash.finalize()))
     }
 
     // Construct both URLs locally. A release can describe an asset, never choose a server.
@@ -73,19 +112,6 @@ struct UpdatePackage: Equatable, Sendable {
             && destination.user == nil && destination.password == nil
     }
 
-    private final class ReleaseRedirect: NSObject, URLSessionTaskDelegate {
-        func urlSession(_ session: URLSession, task: URLSessionTask,
-                        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
-                        completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
-            completionHandler(UpdatePackage.allowsRedirect(from: response.url, to: request.url) ? request : nil)
-        }
-    }
-
-    static func fetch(_ package: Self? = nil, configuration: URLSessionConfiguration = .ephemeral) async throws -> Data {
-        try await readResponse(request(for: package), limit: package?.asset.size ?? 1024 * 1024,
-                               configuration: configuration)
-    }
-
     @concurrent static func releaseNotes(page: Int) async throws -> [ReleaseNote] {
         var request = request(for: nil)
         request.url = URL(string: "https://api.github.com/repos/terrytan95/fommi/releases?per_page=30&page=\(page)")!
@@ -94,29 +120,18 @@ struct UpdatePackage: Equatable, Sendable {
     }
 
     private static func readResponse(_ request: URLRequest, limit: Int,
-                                     configuration: URLSessionConfiguration) async throws -> Data {
+                                     configuration: URLSessionConfiguration, file: FileHandle? = nil) async throws -> Data {
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
         configuration.timeoutIntervalForRequest = 30
         configuration.timeoutIntervalForResource = 120
-        let session = URLSession(configuration: configuration, delegate: ReleaseRedirect(), delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
-        let (bytes, response) = try await session.bytes(for: request)
-        guard let http = response as? HTTPURLResponse,
-              http.url == request.url || allowsRedirect(from: request.url, to: http.url) else { throw Failure.invalid }
-        guard http.statusCode == 200 else { throw URLError(.badServerResponse) }
-        guard http.expectedContentLength <= limit else { throw Failure.invalid }
-        var data = Data()
-        if http.expectedContentLength > 0 { data.reserveCapacity(Int(http.expectedContentLength)) }
-        for try await byte in bytes {
-            guard data.count < limit else { throw Failure.invalid }
-            if data.count.isMultiple(of: 65536) { try Task.checkCancellation() }
-            data.append(byte)
+        let reader = BoundedHTTP(limit: limit, invalid: Failure.invalid, file: file, redirect: allowsRedirect) { http in
+            guard http.url == request.url || allowsRedirect(from: request.url, to: http.url) else { throw Failure.invalid }
+            guard http.statusCode == 200 else { throw URLError(.badServerResponse) }
         }
-        try Task.checkCancellation()
-        return data
+        return try await reader.read(request, configuration: configuration)
     }
 
     @discardableResult
@@ -157,21 +172,30 @@ struct UpdatePackage: Equatable, Sendable {
     // A release digest protects the download. Only the running app's Apple signing
     // requirement can authorize the replacement, including every architecture.
     func validate(_ candidate: URL) throws {
-        var current: SecCode?, requirement: SecRequirement?, newCode: SecStaticCode?
+        var current: SecCode?, requirement: SecRequirement?
         var apple: SecRequirement?, running: SecStaticCode?
-        let os = ProcessInfo.processInfo.operatingSystemVersion
-        let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode | kSecCSStrictValidate)
-        guard candidate.resolvingSymlinksInPath() == candidate.standardizedFileURL,
-              SecCodeCopySelf([], &current) == errSecSuccess, let current,
+        guard SecCodeCopySelf([], &current) == errSecSuccess, let current,
               SecRequirementCreateWithString("anchor apple generic and identifier \"dev.terrytan.Fommi\"" as CFString,
                                              [], &apple) == errSecSuccess, let apple,
               SecCodeCheckValidity(current, [], apple) == errSecSuccess,
               SecCodeCopyStaticCode(current, [], &running) == errSecSuccess, let running,
-              SecCodeCopyDesignatedRequirement(running, [], &requirement) == errSecSuccess, let requirement,
+              SecCodeCopyDesignatedRequirement(running, [], &requirement) == errSecSuccess, let requirement
+        else { throw Failure.invalid }
+        try validateCandidate(candidate, requirement: requirement, apple: apple)
+    }
+
+    func validateCandidate(_ candidate: URL, requirement: SecRequirement, apple: SecRequirement) throws {
+        var newCode: SecStaticCode?
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+        let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode | kSecCSStrictValidate)
+        guard candidate.resolvingSymlinksInPath() == candidate.standardizedFileURL,
               SecStaticCodeCreateWithPath(candidate as CFURL, [], &newCode) == errSecSuccess, let newCode,
               SecStaticCodeCheckValidity(newCode, flags, requirement) == errSecSuccess,
               SecStaticCodeCheckValidity(newCode, flags, apple) == errSecSuccess,
-              let info = Bundle(url: candidate)?.infoDictionary,
+              let bundle = Bundle(url: candidate), let info = bundle.infoDictionary,
+              let architectures = bundle.executableArchitectures,
+              architectures.contains(NSNumber(value: CPU_TYPE_ARM64)),
+              architectures.contains(NSNumber(value: CPU_TYPE_X86_64)),
               info["CFBundleShortVersionString"] as? String == version,
               info["CFBundleExecutable"] as? String == "Fommi",
               let minimum = info["LSMinimumSystemVersion"] as? String,
@@ -180,20 +204,16 @@ struct UpdatePackage: Equatable, Sendable {
         else { throw Failure.invalid }
     }
 
-    @concurrent func stage(_ data: Data, beside app: URL) async throws -> URL {
-        try verify(data)
+    @concurrent func stage(_ download: Image, beside app: URL) async throws -> URL {
+        try verify(download)
         let files = FileManager.default
-        let scratch = files.temporaryDirectory.resolvingSymlinksInPath().appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        let image = scratch.appending(path: asset.name)
-        let volume = scratch.appending(path: "Volume", directoryHint: .isDirectory)
-        try files.createDirectory(at: scratch, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let image = download.file
+        let volume = image.deletingLastPathComponent().appending(path: "Volume", directoryHint: .isDirectory)
+        // Never recursively delete a mount point, even on a failed detach.
         defer {
-            try? files.removeItem(at: image)
-            // Never recursively delete a mount point, even on a failed detach.
             rmdir(volume.path)
-            rmdir(scratch.path)
+            withExtendedLifetime(download) {}
         }
-        try data.write(to: image, options: .atomic)
         try Self.run("/usr/bin/hdiutil", ["attach", "-readonly", "-nobrowse", "-noautoopen",
                                         "-mountpoint", volume.path, image.path])
         defer {

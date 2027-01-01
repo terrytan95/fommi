@@ -3,6 +3,8 @@ name: macOS
 on:
   pull_request:
     paths:
+      - 'PairCode/**'
+      - 'TailnetBridge/**'
       - 'Version.xcconfig'
       - 'Package.swift'
       - 'Package.resolved'
@@ -44,5 +46,7 @@ jobs:
           set -euo pipefail
           (cd Windows && go test -race -count=1 ./internal/session)
           python3 -B scripts/test_path_check.py
+      - name: Test pairing codes and the tailnet relay
+        run: ./scripts/test-tailnet.sh
       - name: Test Swift models, native rendering and both peer directions
         run: ./scripts/interop.sh --all

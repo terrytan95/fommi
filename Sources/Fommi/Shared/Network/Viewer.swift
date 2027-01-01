@@ -143,7 +143,7 @@ final class Viewer {
                     try await exchange(authorized.channel, comparison: authorized.peers, approved: authorized.offer)
                     return
                 }
-                let local = try await model.pairingStore.identity()
+                let local = try await model.localIdentity()
                 let pins = try await model.pairingStore.pins()
                 guard active != nil else { return }
                 model.pins = pins
@@ -350,7 +350,7 @@ final class Viewer {
                     }
                 }
                 do {
-                    let device = try await model.pairingStore.identity()
+                    let device = try await model.localIdentity()
                     guard active != nil, channel.closed == nil else { return }
                     try candidate.dial(on: channel, device: device, peer: comparison.host, nonce: id)
                 } catch { candidate.close(); datagrams = false }

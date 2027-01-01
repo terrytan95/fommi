@@ -206,7 +206,8 @@ func TestMediaBoundToLoopbackPeerAndParent(t *testing.T) {
 	go func() {
 		for time.Now().Before(deadline) {
 			other.WriteToUDP([]byte("bad"), dst)
-			src.WriteToUDP([]byte("yes"), dst)
+			src.WriteToUDP(make([]byte, 2049), dst)
+			src.WriteToUDP(make([]byte, 2048), dst)
 			select {
 			case <-ctx.Done():
 				return
@@ -214,20 +215,37 @@ func TestMediaBoundToLoopbackPeerAndParent(t *testing.T) {
 			}
 		}
 	}()
-	var b [3]byte
-	if _, err := io.ReadFull(server, b[:]); err != nil || string(b[:]) != "yes" {
-		t.Fatal(err, b)
+	var b [2049]byte
+	if n, err := server.Read(b[:]); err != nil || n != 2048 {
+		t.Fatal("forward size", n, err)
 	}
-	if _, err := server.Write([]byte("ack")); err != nil {
+	if _, err := server.Write(b[:]); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := src.Read(b[:]); err != nil || string(b[:]) != "ack" {
-		t.Fatal(err, b)
+	if _, err := server.Write(b[:2048]); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := src.Read(b[:]); err != nil || n != 2048 {
+		t.Fatal("reply size", n, err)
 	}
 	cancel()
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("relay survived TCP cancellation")
+	}
+}
+
+func TestIdleRelayClosesBothEnds(t *testing.T) {
+	a, b := net.Pipe()
+	c, d := net.Pipe()
+	defer a.Close()
+	defer d.Close()
+	go forward(b, c, 50*time.Millisecond)
+	for _, peer := range []net.Conn{a, d} {
+		peer.SetReadDeadline(time.Now().Add(time.Second))
+		if _, err := peer.Read(make([]byte, 1)); err != io.EOF {
+			t.Fatal(err)
+		}
 	}
 }

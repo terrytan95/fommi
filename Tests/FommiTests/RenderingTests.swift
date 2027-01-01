@@ -14,6 +14,9 @@ import Testing
     // Use a closed window and a test address so no discovery or session starts.
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 520),
                           styleMask: .borderless, backing: .buffered, defer: true)
+    let code = NSHostingView(rootView: ShowControlCode(model: model).padding(20).frame(width: 470))
+    window.contentView = code
+    #expect(code.fittingSize.width == 470 && code.fittingSize.height < 560)
     let local = try DeviceIdentity().credentials().fingerprint
     let controller = try DeviceIdentity().credentials().fingerprint
     model.trustStore = TestTrust()

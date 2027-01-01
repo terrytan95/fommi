@@ -3,6 +3,8 @@ name: iPhone and iPad
 on:
   pull_request:
     paths:
+      - 'PairCode/**'
+      - 'TailnetBridge/**'
       - 'Version.xcconfig'
       - 'scripts/version.sh'
       - 'FommiMobile.xcodeproj/**'

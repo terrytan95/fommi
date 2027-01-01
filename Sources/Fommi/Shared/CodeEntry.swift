@@ -31,7 +31,8 @@ struct DigitBoxes: View {
                 }
                 let active = focused && index == min(5, characters.count)
                 Text(index < characters.count ? String(characters[index]) : " ")
-                    .font(.system(size: 29, weight: .bold, design: .rounded)).monospacedDigit()
+                    .font(.system(.title, design: .rounded, weight: .bold)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.35)
                     .frame(maxWidth: .infinity, minHeight: grouped ? 62 : 54)
                     .background(grouped ? Color.codeSurface(scheme) : theme.soft.opacity(0.13),
                                 in: .rect(cornerRadius: 13))

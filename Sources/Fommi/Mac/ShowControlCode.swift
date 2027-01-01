@@ -36,10 +36,13 @@ struct ShowControlCode: View {
                         .foregroundStyle(.secondary)
                     Button(L("Settings")) { model.openSharingSettings() }.buttonStyle(PrimaryButton())
                 } else {
-                    if opened { Text(L("Code closed or unavailable.")).foregroundStyle(.secondary) }
+                    if opened {
+                        Text(model.codeExhausted ? L("All five attempts used. Generate a new code to try again.")
+                             : L("Code closed or unavailable.")).foregroundStyle(.secondary)
+                    }
                     Text(L("Changes every minute. Stops after five attempts or five minutes."))
                         .font(.callout).foregroundStyle(.secondary)
-                    Button(L("Show code and allow control")) {
+                    Button(opened && model.codeExhausted ? L("Generate new code") : L("Show code and allow control")) {
                         addresses = PairingInvite.addresses()
                         now = .now
                         opened = true

@@ -123,6 +123,14 @@ final class Workspace {
         }
     }
     @ObservationIgnored var viewer: Viewer?
+    private(set) var identityExpiring = false
+
+    func localIdentity() async throws -> DeviceIdentity {
+        let identity = try await pairingStore.identity()
+        identityExpiring = identity.expiresSoon()
+        return identity
+    }
+
     @ObservationIgnored var pairingStore: any PairingStore = DeviceKeychain.shared
     var pins: [UUID: Fingerprint] = [:] {
         didSet {
@@ -208,6 +216,7 @@ final class Workspace {
     var relayActivity: String?
     var incoming: Comparison?
     var controlCode: ControlCode?
+    var codeExhausted = false
     var hostIssue: Problem?
     var startingHost = false
     var revealSharing = false

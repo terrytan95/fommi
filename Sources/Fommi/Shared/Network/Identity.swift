@@ -45,6 +45,11 @@ struct DeviceIdentity: Codable, Sendable {
         certificate = SecCertificateCopyData(try SecCertificate.makeWithCertificate(leaf)) as Data
     }
 
+    func expiresSoon(at now: Date = .now) -> Bool {
+        guard let leaf = try? Certificate(derEncoded: Array(certificate)) else { return false }
+        return leaf.notValidAfter.timeIntervalSince(now) <= 30 * 86400
+    }
+
     func credentials() throws -> (identity: SecIdentity, fingerprint: Fingerprint) {
         let attributes: [CFString: Any] = [kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom,
                                            kSecAttrKeyClass: kSecAttrKeyClassPrivate]

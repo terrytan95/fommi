@@ -44,12 +44,22 @@ func FommiCodeBegin(digits, host, controller, first unsafe.Pointer, length C.int
 	return C.uintptr_t(cgo.NewHandle(state))
 }
 
+// Value panics for a stale handle. Limit recovery to the cgo lookup.
+func exchange(h cgo.Handle) *paircode.Exchange {
+	defer func() { _ = recover() }()
+	state, _ := h.Value().(*paircode.Exchange)
+	return state
+}
+
 //export FommiCodeFinish
 func FommiCodeFinish(handle C.uintptr_t, packet unsafe.Pointer, length C.int, out unsafe.Pointer) C.int {
 	if handle == 0 || packet == nil || out == nil || length <= 0 || length > maxProof {
 		return -1
 	}
-	state := cgo.Handle(handle).Value().(*paircode.Exchange)
+	state := exchange(cgo.Handle(handle))
+	if state == nil {
+		return -1
+	}
 	response, err := state.Finish(C.GoBytes(packet, length))
 	if err != nil || len(response) > maxProof {
 		return -1
@@ -59,9 +69,9 @@ func FommiCodeFinish(handle C.uintptr_t, packet unsafe.Pointer, length C.int, ou
 
 //export FommiCodeClose
 func FommiCodeClose(handle C.uintptr_t) {
-	if handle != 0 {
-		h := cgo.Handle(handle)
-		h.Value().(*paircode.Exchange).Close()
+	h := cgo.Handle(handle)
+	if state := exchange(h); state != nil {
+		state.Close()
 		h.Delete()
 	}
 }

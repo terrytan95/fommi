@@ -220,7 +220,13 @@ private let ownStatus = Data(String(decoding: localStatus, as: UTF8.self)
     func matches(_ text: String, _ snapshot: TailnetSnapshot = view, binding: String = "local:net1:2") -> Bool {
         TailnetClient.matches(Data(text.utf8), in: snapshot, binding: binding, local: "100.65.0.1", remote: "100.65.0.2")
     }
+    #expect(try TailnetClient.localAddresses(view, binding: view.binding).contains("100.65.0.1"))
+    #expect(throws: Problem.cannotListen) { try TailnetClient.localAddresses(view, binding: "local:other:2") }
     #expect(matches(response))
+    for local in ["192.0.2.1", "100.65.0.3"] {
+        #expect(!TailnetClient.matches(Data(response.utf8), in: view, binding: "local:net1:2",
+                                      local: local, remote: "100.65.0.2"))
+    }
     let omitted = response.replacingOccurrences(of: #""MachineAuthorized":true,"#, with: "")
     #expect(matches(omitted))
     #expect(!matches(omitted.replacingOccurrences(of: "fixture", with: "different")))

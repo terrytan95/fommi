@@ -157,7 +157,10 @@ final class HostService {
     private let ownsConnection: @MainActor (Link, String) async -> Bool
     private var accountSession = false
     private var startingAccountOnly = false
-    private var listener: Listener?
+    // Account-only mode uses one listener per verified local tailnet address.
+    private var listeners: [Listener] = []
+    private var releasingPort: Task<Void, Never>?
+    private var listener: Listener? { listeners.first }
     private var startID: UUID?
     private var candidates: [ObjectIdentifier: Link] = [:]
     private var forwarding: Link?
@@ -177,6 +180,7 @@ final class HostService {
     private var cursorTask: Task<Void, Never>?
     private var video: Packet.Video?
     private var lastCapture: ContinuousClock.Instant?
+    private var missingFrame = false
     private var sentFrame = false
     private var inputCount = 0
     private var inputWindow = ContinuousClock.now
@@ -200,12 +204,24 @@ final class HostService {
         model.sharingPower.start(for: self, acquire: acquire)
     }
 
+    private func withdrawListeners() {
+        guard !listeners.isEmpty else { return }
+        let previous = listeners
+        listeners = []
+        for old in previous { old.stop() }
+        // A rapid stop/start must also wait for cancellations from an earlier transition.
+        releasingPort = Task { [releasingPort] in
+            await releasingPort?.value
+            for old in previous { await old.waitForStop() }
+        }
+    }
+
     func start(accountOnly: Bool = false) {
         guard let model, !model.demo, model.library.roles.host, desktop.screenAllowed,
               !model.host.accepting, !model.startingHost else { return }
         let binding = model.accountListenerBinding
         if accountOnly && (binding == nil || !desktop.supportsTrust || model.sharingInterruption != nil) { return }
-        if model.host.accountOnly {
+        if model.host.accountOnly && (loopbackOnly || accountOnly) {
             if !accountOnly {
                 guard checkSharing(model) else { return }
                 model.hostIssue = nil
@@ -214,40 +230,55 @@ final class HostService {
             }
             return
         }
+        // Withdraw the old scope before looking up addresses. Never fall back to a wildcard.
+        withdrawListeners()
+        model.host.accountOnly = false
         let id = UUID()
         startID = id
         startingAccountOnly = accountOnly
         model.sharingInterruption = nil
         model.hostIssue = nil
         model.startingHost = true
-        Task { [weak self] in
+        Task { [weak self, releasingPort] in
             do {
-                let identity = try await model.pairingStore.identity()
+                await releasingPort?.value
                 guard let self, startID == id else { return }
+                let addresses: [String?]
+                if accountOnly && !loopbackOnly {
+                    addresses = try await TailnetClient.localAddresses(TailnetClient.directory(), binding: binding)
+                } else {
+                    addresses = [nil]
+                }
+                guard startID == id else { return }
+                let identity = try await model.localIdentity()
+                guard startID == id else { return }
                 guard checkSharing(model) else { return }
                 let local = try identity.credentials().fingerprint
-                let current = try Listener(device: identity, loopbackOnly: loopbackOnly)
-                listener = current
-                current.start { [weak self] error in
-                    guard let self, startID == id else { return }
-                    if let error {
-                        stopListening()
-                        model.hostIssue = error
-                        return
+                listeners = try addresses.map { try Listener(device: identity, loopbackOnly: loopbackOnly, localAddress: $0) }
+                for current in listeners {
+                    current.start { [weak self] error in
+                        guard let self, startID == id else { return }
+                        if let error {
+                            stopListening()
+                            model.hostIssue = error
+                            return
+                        }
+                        guard listeners.allSatisfy({ $0.port != nil }) else { return }
+                        guard checkSharing(model) else { return }
+                        guard !accountOnly || (binding == model.accountListenerBinding && desktop.supportsTrust &&
+                            model.sharingInterruption == nil) else { stopListening(); return }
+                        startingAccountOnly = false
+                        model.startingHost = false
+                        model.host.accountOnly = accountOnly
+                        model.host.accepting = !accountOnly
+                    } accept: { [weak self] connection in
+                        guard let self, startID == id, model.host.listening, stream == nil,
+                              Self.admits(connection.endpoint, pending: candidates.values.map { $0.connection.endpoint }) else {
+                            connection.cancel()
+                            return
+                        }
+                        accept(connection, local: local)
                     }
-                    guard checkSharing(model) else { return }
-                    guard !accountOnly || (binding == model.accountListenerBinding && desktop.supportsTrust &&
-                        model.sharingInterruption == nil) else { stopListening(); return }
-                    startingAccountOnly = false
-                    model.startingHost = false
-                    model.host.accountOnly = accountOnly
-                    model.host.accepting = !accountOnly
-                } accept: { [weak self] connection in
-                    guard let self, startID == id, model.host.listening, stream == nil, candidates.count < 3 else {
-                        connection.cancel()
-                        return
-                    }
-                    accept(connection, local: local)
                 }
             } catch {
                 guard self?.startID == id else { return }
@@ -267,6 +298,7 @@ final class HostService {
 
     func openCode() {
         guard canShowCode, model?.controlCode == nil else { return }
+        model?.codeExhausted = false
         model?.controlCode = ControlCode(now: .now)
         let name = PairingInvite.computerName
         if !loopbackOnly { listener?.advertiseCode(as: name.utf8.count <= 63 ? name : "Fommi Mac") }
@@ -274,7 +306,10 @@ final class HostService {
 
     func refreshCode(at now: ContinuousClock.Instant) {
         guard model?.controlCode != nil else { return }
-        if !canShowCode || model?.controlCode?.rotate(at: now) != true { closeCode() }
+        if !canShowCode || model?.controlCode?.rotate(at: now) != true {
+            model?.codeExhausted = model?.controlCode?.exhausted == true
+            closeCode()
+        }
     }
 
     func closeCode() {
@@ -289,7 +324,7 @@ final class HostService {
     }
 
     func stopListening(keepAccount: Bool = false) {
-        // Narrow the existing listener without racing an asynchronous port release.
+        // The test loopback listener is already restricted to the local machine.
         let keep = keepAccount && model?.host.listening == true && model?.accountListenerBinding != nil &&
             model?.sharingInterruption == nil && desktop.screenAllowed && desktop.supportsTrust && port != nil
         stopRelay()
@@ -300,19 +335,29 @@ final class HostService {
         if !keep {
             model?.sharingPower.stop()
             startID = nil
-            listener?.stop()
-            listener = nil
+            missingFrame = false
+            withdrawListeners()
         }
         let pending = candidates.values
         candidates.removeAll()
         for channel in pending { channel.close() }
         model?.startingHost = false
         model?.host.accepting = false
-        model?.host.accountOnly = keep
+        model?.host.accountOnly = keep && loopbackOnly
         if guest == nil {
             model?.host.sharesClipboard = false
             end(.denied)
         }
+        if keep && !loopbackOnly {
+            start(accountOnly: true)
+            // A second permission check can fail before start takes ownership.
+            if !listeners.isEmpty { stopListening() }
+        }
+    }
+
+    static func admits(_ endpoint: NWEndpoint, pending: [NWEndpoint]) -> Bool {
+        guard pending.count < 3, let address = Link.address(endpoint) else { return false }
+        return pending.filter { Link.address($0) == address }.count < 2
     }
 
     private func accept(_ connection: NWConnection, local: Fingerprint) {
@@ -433,7 +478,7 @@ final class HostService {
                 && !model.storageError && model.refreshTrust()
                 && model.trusted(host: local, controller: peer) != nil
         }
-        let identity = try await model.pairingStore.identity()
+        let identity = try await model.localIdentity()
         guard valid(), try identity.credentials().fingerprint == local else { throw Problem.refused }
         if delivery {
             guard model.acceptRelayed else { throw Problem.refused }
@@ -560,6 +605,11 @@ final class HostService {
                     guard stream === channel else { return }
                     if packet.type == .end { end(nil); return }
                     guard let guest else { throw Problem.refused }
+                    // Evaluate only for interaction packets, never for each media pull.
+                    var interaction: Interaction {
+                        Interaction(canControl: guest.canControl, sentFrame: sentFrame, validScope: validScope(),
+                                    reviewingFiles: model.reviewingFiles, pendingAudio: audioRequest?.allowed == false)
+                    }
                     switch packet.type {
                     case .audioRequest:
                         guard sentFrame, validScope(), withinBudget(), let id = packet.audioID,
@@ -587,7 +637,7 @@ final class HostService {
                         if channel.videoTransport != nil, packet.datagrams == true, packet.budget != nil, video != nil, lane == nil {
                             let candidate = VideoLane()
                             lane = candidate
-                            if let identity = try? await model.pairingStore.identity(), stream === channel, validScope() {
+                            if let identity = try? await model.localIdentity(), stream === channel, validScope() {
                                 do { try candidate.listen(on: channel, device: identity, peer: peer, loopback: loopbackOnly) }
                                 catch { candidate.close() }
                             } else { candidate.close() }
@@ -606,11 +656,12 @@ final class HostService {
                         }
                         scheduleFrame(packet, channel: channel)
                     case .clipboardRead:
-                        guard offer.sharesClipboard == true, !model.demo, guest.canControl, sentFrame, channel.closed == nil,
-                              validScope(), withinBudget(), let id = packet.clipboardID else { throw Problem.refused }
+                        let access = interaction
+                        guard offer.sharesClipboard == true, !model.demo, access.authorized, channel.closed == nil,
+                              withinBudget(), let id = packet.clipboardID else { throw Problem.refused }
                         var reply = Packet(type: .clipboardReply, clipboardID: id)
                         let now = ContinuousClock.now
-                        if model.host.sharesClipboard, !model.reviewingFiles, audioRequest?.allowed != false,
+                        if model.host.sharesClipboard, access.canInteract,
                            lastRead.map({ now - $0 >= .milliseconds(250) }) ?? true {
                             lastRead = now
                             let bytes = desktop.readClipboard()
@@ -621,34 +672,36 @@ final class HostService {
                         }
                         channel.send(reply)
                     case .filesReady:
-                        guard guest.canControl, sentFrame, validScope(), model.guestFiles == nil else { throw Problem.refused }
+                        guard interaction.authorized, model.guestFiles == nil else { throw Problem.refused }
                         model.guestFiles = FileTransfer(allowed: { [weak self] in
                             guard let self else { return false }
                             return stream === channel && channel.closed == nil && sentFrame && validScope() && self.guest?.canControl == true
                         }, send: channel.sendFile)
                     case .file:
-                        guard guest.canControl, sentFrame, validScope(), withinBudget(),
+                        guard interaction.authorized, withinBudget(),
                               let files = model.guestFiles, let message = packet.file else { throw Problem.refused }
                         files.receive(message)
                     case .clipboard:
-                        guard offer.acceptsClipboard == true, guest.canControl, sentFrame, validScope(),
+                        let access = interaction
+                        guard offer.acceptsClipboard == true, access.authorized,
                               withinBudget(), let bytes = packet.clipboardText, let text = Packet.plainText(bytes)
                         else { throw Problem.refused }
                         let now = ContinuousClock.now
                         let ready = lastClipboard.map { now - $0 >= .milliseconds(250) } ?? true
                         let result: Packet.ClipboardResult
                         if !model.clipboardEnabled { result = .disabled }
-                        else if ready && !model.reviewingFiles && audioRequest?.allowed != false {
+                        else if ready && access.canInteract {
                             lastClipboard = now
                             result = desktop.writeClipboard(text) ? .copied : .retry
                         } else { result = .retry }
                         channel.send(Packet(type: .clipboardResult, clipboardResult: result))
                     case .input:
-                        guard guest.canControl, sentFrame, let input = packet.input, input.valid,
-                              validScope(), withinBudget() else { throw Problem.refused }
-                        if audioRequest?.allowed == false { continue }
-                        if input.kind == .release { desktop.release() }
-                        else if !model.reviewingFiles { desktop.inject(input) }
+                        let access = interaction
+                        guard access.authorized, let input = packet.input, input.valid,
+                              withinBudget() else { throw Problem.refused }
+                        if input.kind == .release {
+                            if access.canRelease { desktop.release() }
+                        } else if access.canInteract { desktop.inject(input) }
                     default: throw Problem.incompatible
                     }
                 }
@@ -701,6 +754,14 @@ final class HostService {
     }
 
     func releaseInput() { desktop.release() }
+
+    struct Interaction {
+        let canControl, sentFrame, validScope, reviewingFiles, pendingAudio: Bool
+
+        var authorized: Bool { canControl && sentFrame && validScope }
+        var canInteract: Bool { authorized && !reviewingFiles && !pendingAudio }
+        var canRelease: Bool { authorized && !pendingAudio }
+    }
 
     private func validScope() -> Bool {
         guard let guest, model?.library.roles.host == true, desktop.screenAllowed else { return false }
@@ -812,6 +873,7 @@ final class HostService {
                 if packet.budget != nil { trackCursor(channel) }
                 let frame = try await desktop.capture(applied, video: limit)
                 guard stream === channel, validScope(), !Task.isCancelled else { throw Problem.capture }
+                missingFrame = false
                 if let pendingTrust {
                     guard let model, model.host.accepting, !model.storageError, channel.closed == nil,
                           model.grantTrust(pendingTrust) else { end(.denied); return }
@@ -836,9 +898,12 @@ final class HostService {
                 }
             } catch {
                 guard stream === channel else { return }
+                let retry = error is MissingScreenSample && !missingFrame && validScope()
+                    && model?.sharingInterruption == nil && !Task.isCancelled
+                missingFrame = retry
                 model?.hostIssue = .capture
                 end(.captureFailed)
-                stopListening()
+                if !retry { stopListening() }
             }
         }
     }

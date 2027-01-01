@@ -354,6 +354,10 @@ private struct ControllerSettings: View {
                 VStack(alignment: .leading, spacing: 18) {
                     Text(L("Settings")).font(.system(.largeTitle, design: .rounded, weight: .bold))
                         .foregroundStyle(Color(uiColor: .label)).accessibilityAddTraits(.isHeader)
+                    if !model.demo && model.identityExpiring {
+                        Label(L("This device’s identity expires soon or has expired. You’ll need to pair again after renewal."), systemImage: "exclamationmark.triangle")
+                            .textCase(nil)
+                    }
                     Text(L("Personalization"))
                 }
             }

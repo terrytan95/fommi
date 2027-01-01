@@ -50,7 +50,9 @@ A Mac records whether it has accepted a mobile invitation. The first pairing or 
 
 ## Storage
 
-Apple device identity and controller bindings use separate Keychain records. Apple preferences keep the existing versioned library of UUIDs, names, optional local nicknames, candidate addresses, roles, history and picture choices. Corrupt preference data is preserved and writes are disabled. Windows keeps the identity and saved computers in a current-user DPAPI-protected record with a single-writer lock and atomic replacement. It does not sync with Apple platforms. Session grants, live routes, decoded pixels, typed text, held input and frame measurements stay in memory.
+Apple device identity and controller bindings use separate Keychain records. Apple preferences keep the existing versioned library of UUIDs, names, optional local nicknames, candidate addresses, roles, history and picture choices. Corrupt preference data is preserved and writes are disabled. Windows keeps the identity and saved computers in a current-user DPAPI-protected record with a single-writer lock and atomic replacement. It does not sync with Apple platforms. Session grants, live routes, live decoded frames, typed text, held input and frame measurements stay in memory.
+
+Apple controllers can optionally keep one JPEG preview per computer. This is off by default. Previews may contain private information. Fommi writes them atomically under Application Support in `dev.terrytan.Fommi/SessionSnapshots`, creates the folder with mode 0700 and excludes it from backups. iOS and iPadOS also use complete file protection. Turning the option off cancels pending writes and removes the local previews.
 
 ## Wire protocol
 

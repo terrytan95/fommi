@@ -102,3 +102,83 @@ func waitFor(_ condition: () -> Bool, seconds: Int = 5) async throws {
     let corrupt = try JSONDecoder().decode(DeviceIdentity.self, from: Data(#"{"certificate":"AA==","key":"AA=="}"#.utf8))
     #expect(throws: Problem.identity) { _ = try corrupt.credentials() }
 }
+
+@MainActor @Test func deviceExpiryAndTicketBoundaries() throws {
+    let identity = try DeviceIdentity()
+    #expect(!identity.expiresSoon())
+    #expect(identity.expiresSoon(at: Date().addingTimeInterval((5 * 365 - 25) * 86400)))
+    let ticket = Data(repeating: 7, count: 32)
+    #expect(PairingInvite.sameTicket(ticket, ticket))
+    #expect(!PairingInvite.sameTicket(ticket.dropLast(), ticket))
+    #expect(!PairingInvite.sameTicket(nil, ticket))
+    #expect(!PairingInvite.sameTicket(ticket.dropLast() + Data([8]), ticket))
+}
+
+@MainActor @Test func handshakeSlotsReserveCapacityForAnotherSource() {
+    let first = NWEndpoint.hostPort(host: "192.0.2.1", port: 101)
+    let second = NWEndpoint.hostPort(host: "192.0.2.1", port: 102)
+    let other = NWEndpoint.hostPort(host: "192.0.2.2", port: 103)
+    #expect(HostService.admits(second, pending: [first]))
+    #expect(!HostService.admits(first, pending: [first, second]))
+    #expect(HostService.admits(other, pending: [first, second]))
+    #expect(!HostService.admits(other, pending: [first, second, other]))
+}
+
+@MainActor @Test(arguments: [Data([0, 0]), Data([0, 0, 0, 0]), Data([255, 255, 255, 255]), Data([0, 0, 0, 8, 123])])
+func malformedFrameClosesOrRejects(_ bytes: Data) async throws {
+    let listener = try Listener(device: DeviceIdentity(), loopbackOnly: true)
+    var server: Link?
+    var ready = false
+    var failure: Problem?
+    defer { listener.stop(); server?.close() }
+    listener.start { failure = $0 } accept: { connection in
+        let link = Link(connection)
+        server = link
+        Task {
+            do { _ = try await link.start(); ready = true }
+            catch { failure = .lost }
+        }
+    }
+    try await waitFor { listener.port != nil || failure != nil }
+    let client = try Link(address: "127.0.0.1", port: #require(listener.port), device: DeviceIdentity())
+    defer { client.close() }
+    _ = try await client.start()
+    try await waitFor { ready || failure != nil }
+    let link = try #require(server)
+    link.arm(for: .seconds(2))
+    client.connection.send(content: bytes, completion: .contentProcessed { _ in
+        if bytes.count != 4 { Task { @MainActor in client.close() } }
+    })
+    do {
+        _ = try await link.read()
+        Issue.record("Accepted malformed frame")
+    } catch let problem as Problem {
+        if bytes.count == 4 { #expect(problem == .incompatible) }
+        else { #expect(problem == .lost || problem == .ended) }
+    }
+}
+
+@MainActor @Test(.timeLimit(.minutes(1))) func restrictedListenerRequiresTailnetAndReleasesPort() async throws {
+    let device = try DeviceIdentity()
+    #expect(throws: Problem.cannotListen) { try Listener(device: device, localAddress: "192.0.2.1") }
+    let original = try Listener(device: device, loopbackOnly: true)
+    original.start { _ in } accept: { $0.cancel() }
+    try await waitFor { original.port != nil }
+    let port = try #require(original.port)
+    let duplicate = try Listener(device: device, loopbackOnly: true, port: port)
+    duplicate.start { _ in } accept: { $0.cancel() }
+    try await waitFor { duplicate.stopped }
+    await duplicate.waitForStop()
+    original.stop()
+    let concurrentWait = Task { await original.waitForStop() }
+    await original.waitForStop()
+    await concurrentWait.value
+    let unused = try Listener(device: device, loopbackOnly: true)
+    unused.stop()
+    await unused.waitForStop()
+    let replacement = try Listener(device: device, loopbackOnly: true, port: port)
+    defer { replacement.stop() }
+    replacement.start { _ in } accept: { $0.cancel() }
+    try await waitFor { replacement.port != nil }
+    #expect(replacement.port == port)
+}
