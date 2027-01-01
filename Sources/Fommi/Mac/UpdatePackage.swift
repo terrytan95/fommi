@@ -82,8 +82,19 @@ struct UpdatePackage: Equatable, Sendable {
     }
 
     static func fetch(_ package: Self? = nil, configuration: URLSessionConfiguration = .ephemeral) async throws -> Data {
-        let request = request(for: package)
-        let limit = package?.asset.size ?? 1024 * 1024
+        try await readResponse(request(for: package), limit: package?.asset.size ?? 1024 * 1024,
+                               configuration: configuration)
+    }
+
+    @concurrent static func releaseNotes(page: Int) async throws -> [ReleaseNote] {
+        var request = request(for: nil)
+        request.url = URL(string: "https://api.github.com/repos/terrytan95/fommi/releases?per_page=30&page=\(page)")!
+        let data = try await readResponse(request, limit: 1024 * 1024, configuration: .ephemeral)
+        return try JSONDecoder().decode([ReleaseNote].self, from: data)
+    }
+
+    private static func readResponse(_ request: URLRequest, limit: Int,
+                                     configuration: URLSessionConfiguration) async throws -> Data {
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.urlCredentialStorage = nil

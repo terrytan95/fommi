@@ -3,8 +3,7 @@ import SwiftUI
 struct DesktopUpdates: View {
     @State private var input = ""
     @State private var openFailed = false
-    private let installed = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
-        .flatMap(DesktopUpdates.patch)
+    let installed: UInt16?
 
     // Match scripts/version.sh. Build numbers and protocol identifiers are independent.
     nonisolated static func patch(_ version: String) -> UInt16? {
@@ -45,7 +44,6 @@ struct DesktopUpdates: View {
                     let result = Self.result(installed: installed, input: input)
                     if !result.isEmpty { Text(result).foregroundStyle(.primary) }
                 }
-                Text(L("For the latest Mac installer, open Software Update in Settings."))
                 HStack {
                     Button(L("Version on GitHub")) {
                         open("https://github.com/terrytan95/fommi/blob/main/Version.xcconfig")
@@ -59,9 +57,7 @@ struct DesktopUpdates: View {
             .font(.callout).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true).padding(.bottom, 12)
         } label: {
-            SettingLabel(title: L("Updates and compatibility"), icon: "arrow.triangle.2.circlepath")
-            Text(installed.map { "0.0.\($0)" } ?? L("Version unavailable"))
-                .monospacedDigit().foregroundStyle(.secondary)
+            SettingLabel(title: L("Compare device versions"), icon: "arrow.triangle.2.circlepath")
         }
         .disclosureGroupStyle(FullRowDisclosure())
     }
@@ -74,55 +70,123 @@ struct DesktopUpdates: View {
 struct SoftwareUpdateRows: View {
     @Bindable var updates: SoftwareUpdates
     let canRestart: @MainActor () -> Bool
+    @Environment(\.fommiTheme) private var theme
+    @Environment(\.colorScheme) private var scheme
+    @State private var showingNotes = false
+
+    private var current: Bool {
+        updates.checked != nil && updates.package == nil && updates.message == nil && updates.activity == nil
+    }
 
     var body: some View {
-        HStack(spacing: 9) {
-            SettingSymbol(name: "arrow.triangle.2.circlepath")
-            VStack(alignment: .leading, spacing: 2) {
-                Text(updates.installed.map { "Fommi 0.0.\($0)" } ?? L("Version unavailable")).fontWeight(.medium)
-                if let activity = updates.activity {
-                    Text(activity).font(.callout).foregroundStyle(.secondary)
-                } else if let checked = updates.checked, updates.message == nil {
-                    HStack(spacing: 4) {
-                        Text(updates.package == nil ? L("Up to date") : L("Last checked"))
-                        Text(checked, format: .dateTime.month().day().hour().minute())
-                    }.font(.callout).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        heading.fixedSize()
+                        Spacer(minLength: 0)
+                        actions.fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 12) {
+                        heading
+                        actions
+                    }
                 }
-            }
-            Spacer()
-            Button(L("Check for updates")) { updates.check() }
-                .actionStyle().disabled(updates.activity != nil || updates.installed == nil)
-                .accessibilityIdentifier("updates.check")
-        }.settingsRow()
-        if let package = updates.package {
+                status
+                if let package = updates.package {
+                    HStack {
+                        Text("Fommi " + package.version).font(.headline).monospacedDigit()
+                            .accessibilityIdentifier("updates.new.label")
+                        Spacer()
+                        Button(updates.ready ? L("Install and restart") : L("Download update")) {
+                            updates.perform(canRestart: canRestart)
+                        }
+                        .buttonStyle(PrimaryButton())
+                        .disabled(updates.activity != nil || (updates.ready && !canRestart()))
+                    }
+                    if updates.ready && !canRestart() {
+                        Text(L("End sessions and stop sharing before installing."))
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+            }.padding(.vertical, 16)
             Divider()
-            SettingLine(title: "Fommi " + package.version, icon: "arrow.down.circle", id: "updates.new") {
-                Button(updates.ready ? L("Install and restart") : L("Download update")) {
-                    updates.perform(canRestart: canRestart)
-                }
-                .buttonStyle(PrimaryButton())
-                .disabled(updates.activity != nil || (updates.ready && !canRestart()))
-            }
-            if updates.ready && !canRestart() {
-                Text(L("End sessions and stop sharing before installing."))
-                    .font(.callout).foregroundStyle(.secondary).padding(.bottom, 8)
+            Toggle(isOn: $updates.automatic) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(L("Automatic updates"))
+                    Text(L("Fommi checks every two hours. Turn this on to download updates and install them when you’re ready."))
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.toggleStyle(.switch).settingsRow().padding(.vertical, 10)
+                .accessibilityIdentifier("updates.automatic")
+        }
+        .padding(.horizontal, 3)
+        .animateLayout(updates.package?.patch)
+        .sheet(isPresented: $showingNotes) {
+            ReleaseNotesSheet(installed: updates.installed)
+        }
+    }
+
+    private var heading: some View {
+        HStack(spacing: 11) {
+            Image(systemName: "arrow.down.to.line")
+                .font(.system(size: 19, weight: .medium)).foregroundStyle(theme.accent(scheme))
+                .frame(width: 40, height: 40)
+                .background(theme.soft.opacity(0.18), in: .rect(cornerRadius: 12))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(L("Software Update")).font(.system(size: 16, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Text(updates.installed.map { "Fommi 0.0.\($0)" } ?? L("Version unavailable"))
+                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
             }
         }
-        if let message = updates.message {
-            Text(message).font(.callout).fixedSize(horizontal: false, vertical: true).padding(.bottom, 8)
+    }
+
+    private var actions: some View {
+        HStack(spacing: 8) {
+            Button { showingNotes = true } label: {
+                actionLabel(L("Release notes"), icon: "doc.text")
+            }.accessibilityIdentifier("updates.notes")
+            Button { updates.check() } label: {
+                actionLabel(L("Check for updates"), icon: current ? "checkmark" : "arrow.clockwise")
+            }
+            .disabled(updates.activity != nil || updates.installed == nil)
+            .accessibilityIdentifier("updates.check")
         }
-        Divider()
-        Toggle(isOn: $updates.automatic) {
-            SettingLabel(title: L("Automatic updates"), icon: "arrow.down.to.line")
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }.toggleStyle(.switch).settingsRow().accessibilityIdentifier("updates.automatic")
-        HStack(alignment: .top) {
-            Text(L("Fommi checks every two hours while running. Turn this on to download updates automatically. You choose when to restart."))
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Spacer()
-            SwiftUI.Link(L("GitHub Releases"), destination: URL(string: "https://github.com/terrytan95/fommi/releases/latest")!)
-                .fixedSize()
-        }.font(.callout).padding(.bottom, 12)
+        .buttonStyle(PressFeedback())
+    }
+
+    private func actionLabel(_ title: String, icon: String) -> some View {
+        Label(title, systemImage: icon)
+            .labelStyle(.titleAndIcon).foregroundStyle(.primary)
+            .padding(.horizontal, 12).frame(minHeight: 34)
+            .background(.primary.opacity(0.065), in: .rect(cornerRadius: 10))
+            .contentShape(.rect(cornerRadius: 10))
+    }
+
+    @ViewBuilder private var status: some View {
+        if let activity = updates.activity {
+            HStack(spacing: 7) {
+                ProgressView().controlSize(.small)
+                Text(activity)
+            }.foregroundStyle(.secondary)
+        } else if let message = updates.message {
+            HStack {
+                Label(message, systemImage: "exclamationmark.triangle").fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                SwiftUI.Link(L("GitHub Releases"), destination: ReleaseNotesSheet.releasesURL).fixedSize()
+            }.font(.callout)
+        } else if let checked = updates.checked {
+            HStack(spacing: 8) {
+                Label(current ? L("Up to date") : updates.ready ? L("Ready to install") : L("Update available"),
+                      systemImage: current ? "checkmark.circle.fill" : "arrow.down.circle.fill")
+                    .fontWeight(.medium).foregroundStyle(theme.accent(scheme))
+                Spacer()
+                Text(L("Last checked")).foregroundStyle(.secondary)
+                Text(checked, format: .dateTime.month().day().hour().minute()).foregroundStyle(.secondary)
+            }.font(.callout)
+        }
     }
 }
 

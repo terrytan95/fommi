@@ -333,7 +333,7 @@ struct MacSettings: View {
                 Text(L("Settings")).font(.system(size: 32, weight: .bold, design: .rounded))
                     .accessibilityAddTraits(.isHeader)
                 if !model.demo {
-                    group(L("Software Update")) {
+                    SettingsCard(verticalInset: 0) {
                         SoftwareUpdateRows(updates: app.updates) { app.canInstallUpdate }
                     }.id("settings.updates")
                 }
@@ -421,10 +421,6 @@ struct MacSettings: View {
                 }
                 VStack(alignment: .leading, spacing: 7) {
                     group(L("Tools")) {
-                        if !model.demo {
-                            DesktopUpdates()
-                            Divider()
-                        }
                         SettingsLink(title: L("Run setup"), icon: "list.bullet.clipboard") {
                             model.library.finishedSetup = false
                             model.setup = .welcome
