@@ -10,9 +10,7 @@ final class FommiApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopov
     let updates = SoftwareUpdates()
 
     var canInstallUpdate: Bool {
-        model.canToggleDemo && !model.demo && !model.storageError && !model.startingHost &&
-        model.incoming == nil && model.panel == nil && model.setup == nil && model.deletingDevice == nil &&
-        model.pendingSwitch == nil && window.attachedSheet == nil
+        model.updateBlocker == nil && window.attachedSheet == nil
     }
 
     private lazy var standard = Workspace()

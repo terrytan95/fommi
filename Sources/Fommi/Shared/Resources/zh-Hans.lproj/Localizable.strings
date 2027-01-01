@@ -813,7 +813,10 @@
 "Check for updates" = "检查更新";
 "Install and restart" = "安装并重启";
 "Download update" = "下载更新";
-"End sessions and stop sharing before installing." = "安装前请结束会话并停止共享。";
+"End active sessions before installing." = "请先结束当前会话，再安装更新。";
+"In “This Mac”, turn off “%@” before installing." = "请先在「这台 Mac」中关闭「%@」，再安装更新。";
+"Wait for the connection request to finish before installing." = "请等待连接请求处理完毕，再安装更新。";
+"Finish the current task before installing." = "请先完成当前操作，再安装更新。";
 "Automatic updates" = "自动更新";
 "Fommi checks every two hours. Turn this on to download updates and install them when you’re ready." = "每两小时自动检查。开启后自动下载，由你决定何时安装。";
 "GitHub Releases" = "GitHub 发布页";

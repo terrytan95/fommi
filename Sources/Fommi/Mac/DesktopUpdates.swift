@@ -67,12 +67,34 @@ struct DesktopUpdates: View {
     }
 }
 
+extension Workspace {
+    var updateBlocker: String? {
+        // Account-only listening resumes on launch. Explicit sharing needs the owner's attention.
+        if needsQuitConfirmation { return L("End active sessions before installing.") }
+        if host.accepting {
+            let setting = accountBinding == nil ? L("Allow new connections") : L("Allow other connections")
+            return String(format: L("In “This Mac”, turn off “%@” before installing."), setting)
+        }
+        if startingHost || hostConnectionBusy || incoming != nil || pairingByCode {
+            return L("Wait for the connection request to finish before installing.")
+        }
+        if demo || storageError || accessLocked || appLock?.operation != nil || panel != nil ||
+            setup != nil || deletingDevice != nil || pendingSwitch != nil {
+            return L("Finish the current task before installing.")
+        }
+        return nil
+    }
+}
+
 struct SoftwareUpdateRows: View {
     @Bindable var updates: SoftwareUpdates
+    let model: Workspace
     let canRestart: @MainActor () -> Bool
     @Environment(\.fommiTheme) private var theme
     @Environment(\.colorScheme) private var scheme
     @State private var showingNotes = false
+
+    var installBlocker: String? { updates.ready ? model.updateBlocker : nil }
 
     private var current: Bool {
         updates.checked != nil && updates.package == nil && updates.message == nil && updates.activity == nil
@@ -102,10 +124,11 @@ struct SoftwareUpdateRows: View {
                             updates.perform(canRestart: canRestart)
                         }
                         .buttonStyle(PrimaryButton())
-                        .disabled(updates.activity != nil || (updates.ready && !canRestart()))
+                        .accessibilityIdentifier("updates.perform")
+                        .disabled(updates.activity != nil || installBlocker != nil)
                     }
-                    if updates.ready && !canRestart() {
-                        Text(L("End sessions and stop sharing before installing."))
+                    if let installBlocker {
+                        Text(installBlocker)
                             .font(.callout).foregroundStyle(.secondary)
                     }
                 }

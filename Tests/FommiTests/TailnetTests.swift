@@ -283,9 +283,11 @@ func tailnetAccountAdmissionIsScopedToTheLiveConnection(input: Bool) async throw
     model.allowAccountAccess = true
     service.start(accountOnly: true)
     try await waitFor { model.host.accountOnly }
+    #expect(model.updateBlocker == nil && !model.canToggleDemo)
     let port = try #require(service.port)
     service.start()
     #expect(model.host.accepting && !model.host.accountOnly && service.port == port)
+    #expect(model.updateBlocker != nil)
     var releases = 0
     service.setKeepAwake(true) { { releases += 1 } }
     model.allowConnections(false)
@@ -294,9 +296,11 @@ func tailnetAccountAdmissionIsScopedToTheLiveConnection(input: Bool) async throw
     service.start()
     #expect(model.host.accepting && model.sharingPower.active && releases == 0)
     model.allowConnections(false)
+    #expect(model.updateBlocker == nil)
     func request() async throws -> Link {
         let link = try Link(address: "127.0.0.1", port: port, device: client)
         _ = try await link.start()
+        try await waitFor { model.updateBlocker != nil }
         link.send(Packet(type: .hello, trust: true))
         return link
     }
@@ -304,11 +308,13 @@ func tailnetAccountAdmissionIsScopedToTheLiveConnection(input: Bool) async throw
     defer { denied.close() }
     await #expect(throws: (any Error).self) { _ = try await denied.read() }
     #expect(!model.host.accepting && model.incoming == nil && screen.approvals == 0)
+    try await waitFor { model.updateBlocker == nil }
     let accepted = try await request()
     defer { accepted.close() }
     let offer = try await accepted.read()
     let grant = try await accepted.read()
     #expect(offer.type == .offer && offer.trust == true && grant.type == .grant && grant.control == input)
+    #expect(model.updateBlocker != nil)
     #expect(model.incoming == nil && model.trustedDevices.isEmpty && screen.captures == 0)
     if input {
         model.suspendSessions(for: SharingInterruption.screenLocked)
