@@ -9,6 +9,7 @@ actor TemporaryVault: PairingStore {
     let device: DeviceIdentity
     var saved = [UUID: Fingerprint]()
     init() throws { device = try DeviceIdentity() }
+    func storedIdentity() -> DeviceIdentity? { device }
     func identity() -> DeviceIdentity { device }
     func pins() -> [UUID: Fingerprint] { saved }
     func remember(_ peer: Fingerprint, for device: UUID) { saved[device] = peer }
@@ -1592,12 +1593,22 @@ func clipboardResetsOnReconnect(state: Session.ClipboardState) async throws {
     #expect(session.clipboardState == .idle && !session.acceptsClipboard && session.nextClipboardWrite == nil)
 }
 
-@MainActor @Test(arguments: [Packet.Kind.input, .clipboard, .clipboardRead], [false, true])
-func hostRejectsOutOfScopeInputIndependentlyOfControllerUI(kind: Packet.Kind, beforeFrame: Bool) async throws {
+private enum HostDenial {
+    case beforeFrame, viewOnly, revoked, unadvertised, duplicate
+}
+
+@MainActor @Test(arguments: [
+    (HostDenial.beforeFrame, [Packet.Kind.input, .clipboard, .clipboardRead, .filesReady, .audioRequest, .audioStop]),
+    (.viewOnly, [.input, .clipboard, .clipboardRead, .filesReady]),
+    (.revoked, [.input, .clipboard, .clipboardRead, .filesReady, .file, .audioRequest]),
+    (.unadvertised, [.clipboard, .clipboardRead, .probe]),
+    (.duplicate, [.filesReady, .audioRequest])
+].flatMap { state, kinds in kinds.map { (state, $0) } })
+private func hostRejectsOutOfScopeInputIndependentlyOfControllerUI(state: HostDenial, kind: Packet.Kind) async throws {
     let pair = try LocalPair()
     defer { pair.finish() }
-    pair.host.clipboardEnabled = kind == .clipboard
-    pair.host.host.sharesClipboard = kind == .clipboardRead
+    pair.host.clipboardEnabled = kind == .clipboard && state != .unadvertised
+    pair.host.host.sharesClipboard = kind == .clipboardRead && state != .unadvertised
     pair.service.start()
     try await waitFor { pair.service.port != nil }
     let port = try #require(pair.service.port)
@@ -1610,10 +1621,11 @@ func hostRejectsOutOfScopeInputIndependentlyOfControllerUI(kind: Packet.Kind, be
     #expect(offer.requestChallenge == nil)
     let request = try #require(pair.host.incoming)
     #expect(request.approvalName == nil)
-    pair.service.reply(request.id, allowControl: beforeFrame)
+    let control = state != .viewOnly
+    pair.service.reply(request.id, allowControl: control)
     let grant = try await client.read()
-    #expect(grant.control == beforeFrame)
-    if !beforeFrame {
+    #expect(grant.control == control)
+    if state != .beforeFrame {
         client.send(.init(type: .pull, picture: Picture()))
         let frame = try await client.read()
         _ = try await client.readImage(frame)
@@ -1621,14 +1633,29 @@ func hostRejectsOutOfScopeInputIndependentlyOfControllerUI(kind: Packet.Kind, be
         #expect(offer.video == nil && frame.parameters == nil)
         #expect(offer.choices?.contains(applied) == true)
     }
-    if kind == .clipboardRead {
-        client.send(.init(type: .clipboardRead, clipboardID: UUID()))
-    } else if kind == .clipboard {
-        client.send(.init(type: .clipboard, clipboardText: Data("view only".utf8)))
-    } else {
-        client.send(.init(type: .input, input: RemoteInput(kind: .keyDown, code: 4)))
+    if kind == .file || (kind == .filesReady && state == .duplicate) {
+        client.send(.init(type: .filesReady))
+        try await waitFor { pair.host.guestFiles != nil }
+    } else if kind == .audioRequest && state == .duplicate {
+        client.send(.init(type: kind, audioID: UUID()))
+        try await waitFor { pair.host.host.guests.first?.audio != nil }
     }
-    try await waitFor { pair.host.host.guests.isEmpty }
+    if state == .revoked { pair.screen.inputAllowed = false }
+    let packet: Packet
+    switch kind {
+    case .clipboardRead: packet = .init(type: kind, clipboardID: UUID())
+    case .clipboard: packet = .init(type: kind, clipboardText: Data("test".utf8))
+    case .filesReady: packet = .init(type: kind)
+    case .file: packet = .init(type: kind, file: .init(id: UUID(), action: .offer(name: "test", count: 1)))
+    case .audioRequest, .audioStop: packet = .init(type: kind, audioID: UUID())
+    case .probe: packet = .init(type: kind, probe: UUID())
+    case .input: packet = .init(type: kind, input: RemoteInput(kind: .keyDown, code: 4))
+    default: Issue.record("Missing packet fixture"); return
+    }
+    _ = try packet.encode()
+    client.send(packet)
+    // The host's idle timeout must not count as rejecting this packet.
+    try await waitFor({ pair.host.host.guests.isEmpty }, seconds: 1)
     #expect(pair.screen.events.isEmpty && pair.screen.held.keys.isEmpty && pair.screen.clipboard.isEmpty)
     #expect(pair.screen.clipboardReads == 0)
 }

@@ -217,6 +217,7 @@ import Testing
 }
 
 private actor LockedPairings: PairingStore {
+    func storedIdentity() throws -> DeviceIdentity? { throw Problem.secureStore }
     func identity() throws -> DeviceIdentity { throw Problem.secureStore }
     func pins() throws -> [UUID: Fingerprint] { throw Problem.secureStore }
     func remember(_ peer: Fingerprint, for device: UUID) throws { throw Problem.secureStore }

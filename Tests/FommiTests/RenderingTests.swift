@@ -137,6 +137,31 @@ import Testing
     #expect(row.fittingSize == CGSize(width: 510, height: 48))
 }
 
+@MainActor @Test func settingsWarnAboutExpiryBeforeConnecting() async throws {
+    let suite = "Fommi.test.expiry." + UUID().uuidString
+    let storage = try #require(UserDefaults(suiteName: suite))
+    defer { storage.removePersistentDomain(forName: suite) }
+    let model = Workspace(storage: storage)
+    model.pairingStore = try TemporaryVault()
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 200),
+                          styleMask: .borderless, backing: .buffered, defer: true)
+    let view = NSHostingView(rootView: IdentityNotice(model: model).frame(width: 320))
+    window.contentView = view
+    defer { window.contentView = nil }
+    await model.refreshIdentityStatus()
+    #expect(!model.identityExpiring && view.fittingSize.height == 0)
+    for days in [5 * 365 - 25, 5 * 365 + 1] {
+        await model.refreshIdentityStatus(at: Date().addingTimeInterval(Double(days) * 86400))
+        #expect(model.identityExpiring)
+        try await waitFor { view.fittingSize.height > 0 }
+    }
+    #expect(model.session.target == nil && model.library.computers.isEmpty)
+    let demo = Workspace(demoAt: .now)
+    demo.pairingStore = model.pairingStore
+    await demo.refreshIdentityStatus(at: .distantFuture)
+    #expect(!demo.identityExpiring)
+}
+
 @MainActor @Test func settingsRowsShareOneHeight() {
     let model = Workspace(demoAt: .now)
     let rows = [

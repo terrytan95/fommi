@@ -354,10 +354,7 @@ private struct ControllerSettings: View {
                 VStack(alignment: .leading, spacing: 18) {
                     Text(L("Settings")).font(.system(.largeTitle, design: .rounded, weight: .bold))
                         .foregroundStyle(Color(uiColor: .label)).accessibilityAddTraits(.isHeader)
-                    if !model.demo && model.identityExpiring {
-                        Label(L("This device’s identity expires soon or has expired. You’ll need to pair again after renewal."), systemImage: "exclamationmark.triangle")
-                            .textCase(nil)
-                    }
+                    IdentityNotice(model: model).textCase(nil)
                     Text(L("Personalization"))
                 }
             }
@@ -423,6 +420,7 @@ private struct ControllerSettings: View {
         .environment(\.defaultMinListRowHeight, 56)
         .listStyle(.insetGrouped).listSectionSpacing(22).textCase(nil)
         .scrollContentBackground(.hidden).pageArrival(SectionID.settings).background(Mist())
+        .task(id: model.accessLocked) { await model.refreshIdentityStatus() }
         .sheet(isPresented: $showingPasteGuide) { PastePermissionGuide() }
         .alert(L("Clear recent connections?"), isPresented: $clearing) {
             Button(L("Cancel"), role: .cancel) {}

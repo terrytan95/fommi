@@ -125,6 +125,17 @@ final class Workspace {
     @ObservationIgnored var viewer: Viewer?
     private(set) var identityExpiring = false
 
+    func refreshIdentityStatus(at now: Date = .now) async {
+        guard !demo, !accessLocked else { return }
+        do {
+            let existing = try await pairingStore.storedIdentity()
+            guard !Task.isCancelled, !accessLocked else { return }
+            identityExpiring = existing?.expiresSoon(at: now) == true
+        } catch {
+            // A locked keychain cannot clear an existing expiry warning.
+        }
+    }
+
     func localIdentity() async throws -> DeviceIdentity {
         let identity = try await pairingStore.identity()
         identityExpiring = identity.expiresSoon()
