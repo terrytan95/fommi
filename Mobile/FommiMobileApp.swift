@@ -419,6 +419,7 @@ private struct ControllerSettings: View {
         }
         .environment(\.defaultMinListRowHeight, 56)
         .listStyle(.insetGrouped).listSectionSpacing(22).textCase(nil)
+        .scrollIndicators(.never, axes: .vertical)
         .scrollContentBackground(.hidden).pageArrival(SectionID.settings).background(Mist())
         .task(id: model.accessLocked) { await model.refreshIdentityStatus() }
         .sheet(isPresented: $showingPasteGuide) { PastePermissionGuide() }

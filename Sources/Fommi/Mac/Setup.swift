@@ -435,9 +435,12 @@ struct MacSettings: View {
                         .font(.callout).foregroundStyle(.secondary)
                 }
             }.padding(30).frame(maxWidth: 745, alignment: .leading)
-        }.frame(maxWidth: .infinity).onAppear { model.recheck() }
-            .task { await model.refreshIdentityStatus() }
-            .onChange(of: model.library.roles.host) { _, _ in model.recheck() }
+        }
+        .scrollIndicators(.never, axes: .vertical)
+        .frame(maxWidth: .infinity)
+        .onAppear { model.recheck() }
+        .task { await model.refreshIdentityStatus() }
+        .onChange(of: model.library.roles.host) { _, _ in model.recheck() }
     }
 
     private func group(_ title: String, @ViewBuilder rows: () -> some View) -> some View {
