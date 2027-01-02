@@ -441,3 +441,28 @@ import Testing
     }
     window.contentView = nil
 }
+
+@MainActor @Test func settingsScrollWithoutAVisibleScroller() throws {
+    let model = Workspace(demoAt: .now)
+    model.navigate(.settings)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 560),
+                          styleMask: .borderless, backing: .buffered, defer: true)
+    let host = NSHostingView(rootView: MacSettings(model: model, app: FommiApp()))
+    window.contentView = host
+    defer { window.contentView = nil }
+    host.layoutSubtreeIfNeeded()
+    func findScroll(_ view: NSView) -> NSScrollView? {
+        if let scroll = view as? NSScrollView { return scroll }
+        for child in view.subviews {
+            if let scroll = findScroll(child) { return scroll }
+        }
+        return nil
+    }
+    let scroll = try #require(findScroll(host))
+    #expect(!scroll.hasVerticalScroller)
+    let clip = scroll.contentView
+    #expect(clip.documentRect.height > clip.bounds.height)
+    let start = clip.bounds.origin
+    clip.scroll(to: CGPoint(x: start.x, y: start.y + 80))
+    #expect(clip.bounds.origin.y > start.y)
+}

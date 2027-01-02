@@ -196,6 +196,7 @@ private struct FavoriteCard: View {
 
     var body: some View {
         let selected = model.selection == computer.id
+        let shape = RoundedRectangle(cornerRadius: 19)
         HStack(spacing: 9) {
             ComputerArtwork(model: model, computer: computer, width: 64, featured: true)
             VStack(alignment: .leading, spacing: 9) {
@@ -214,11 +215,11 @@ private struct FavoriteCard: View {
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, minHeight: 126, alignment: .leading)
-        .glassEffect(.regular.tint(selected ? theme.soft.opacity(0.22) : nil).interactive(),
-                     in: .rect(cornerRadius: 19))
+        .background(theme.soft.opacity(selected ? 0.22 : 0), in: shape)
+        .background(.background, in: shape)
         .overlay {
-            RoundedRectangle(cornerRadius: 19)
-                .strokeBorder(focused ? theme.strong : selected ? theme.soft : .clear, lineWidth: focused ? 2 : 1)
+            shape.strokeBorder(focused ? theme.strong : selected ? theme.soft : .primary.opacity(0.1),
+                               lineWidth: focused ? 2 : 1)
                 .allowsHitTesting(false)
         }
         .contentShape(.rect)

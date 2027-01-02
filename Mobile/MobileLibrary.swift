@@ -150,11 +150,12 @@ struct MobileLibrary: View {
                     .accessibilityIdentifier("featured.connect." + computer.kind.rawValue)
             }
             .padding(17)
-            .controlGlass(solid, radius: 24)
+            .background(.background, in: .rect(cornerRadius: 24))
+            .overlay {
+                RoundedRectangle(cornerRadius: 24).strokeBorder(.primary.opacity(0.1))
+                    .allowsHitTesting(false)
+            }
         }
-        // Let glass shadows reach the page gutter without changing the tile stride.
-        .scrollClipDisabled()
-        .clipShape(Rectangle().inset(by: -18))
     }
 
     private func row(_ computer: Computer) -> some View {
