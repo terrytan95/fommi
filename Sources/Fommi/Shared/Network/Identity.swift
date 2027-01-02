@@ -61,6 +61,7 @@ struct DeviceIdentity: Codable, Sendable {
 }
 
 protocol PairingStore: Actor {
+    func storedIdentity() throws -> DeviceIdentity?
     func identity() throws -> DeviceIdentity
     func pins() throws -> [UUID: Fingerprint]
     func remember(_ peer: Fingerprint, for device: UUID) throws
@@ -129,8 +130,10 @@ actor DeviceKeychain: PairingStore {
         }
     }
 
+    func storedIdentity() throws -> DeviceIdentity? { try load(identityKey) }
+
     func identity() throws -> DeviceIdentity {
-        if let existing: DeviceIdentity = try load(identityKey) { return existing }
+        if let existing = try storedIdentity() { return existing }
         let identity = try DeviceIdentity()
         try save(identity, key: identityKey, replace: false)
         return identity

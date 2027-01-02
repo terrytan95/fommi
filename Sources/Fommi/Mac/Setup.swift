@@ -333,9 +333,7 @@ struct MacSettings: View {
                 Text(L("Settings")).font(.system(size: 32, weight: .bold, design: .rounded))
                     .accessibilityAddTraits(.isHeader)
                 if !model.demo {
-                    if model.identityExpiring {
-                        Label(L("This device’s identity expires soon or has expired. You’ll need to pair again after renewal."), systemImage: "exclamationmark.triangle")
-                    }
+                    IdentityNotice(model: model)
                     SettingsCard(verticalInset: 0) {
                         SoftwareUpdateRows(updates: app.updates, model: model) { app.canInstallUpdate }
                     }.id("settings.updates")
@@ -438,6 +436,7 @@ struct MacSettings: View {
                 }
             }.padding(30).frame(maxWidth: 745, alignment: .leading)
         }.frame(maxWidth: .infinity).onAppear { model.recheck() }
+            .task { await model.refreshIdentityStatus() }
             .onChange(of: model.library.roles.host) { _, _ in model.recheck() }
     }
 

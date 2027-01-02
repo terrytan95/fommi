@@ -80,7 +80,8 @@ struct UpdatePackage: Equatable, Sendable {
         defer { try? reader.close() }
         var hash = SHA256()
         var remaining = asset.size
-        while let chunk = try reader.read(upToCount: 65536), !chunk.isEmpty {
+        // Release FileHandle's temporary buffers on each read, even on a long-lived worker.
+        while let chunk = try autoreleasepool(invoking: { try reader.read(upToCount: 65536) }), !chunk.isEmpty {
             try Task.checkCancellation()
             guard chunk.count <= remaining else { throw Failure.invalid }
             remaining -= chunk.count

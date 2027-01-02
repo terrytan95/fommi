@@ -1,3 +1,4 @@
+import CryptoKit
 import SwiftUI
 import Foundation
 import Testing
@@ -405,4 +406,18 @@ func desktopUpdateSignedUniversalCandidate() throws {
     try #require(SecRequirementCreateWithString(rule as CFString, [], &apple) == errSecSuccess)
     try UpdatePackage(patch: patch, asset: fixture.asset).validateCandidate(
         app, requirement: #require(designated), apple: #require(apple))
+}
+
+@Test func desktopUpdateVerifiesAcrossChunkBoundaries() throws {
+    let image = try UpdatePackage.Image()
+    var data = Data(repeating: 42, count: 2 * 65536 + 1)
+    let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    let asset = UpdatePackage.Asset(id: 1, size: data.count, name: "test.dmg", state: "uploaded",
+                                    digest: "sha256:" + digest)
+    let update = UpdatePackage(patch: 58, asset: asset)
+    try data.write(to: image.file)
+    try update.verify(image)
+    data[data.count - 1] ^= 1
+    try data.write(to: image.file)
+    #expect(throws: UpdatePackage.Failure.invalid) { try update.verify(image) }
 }

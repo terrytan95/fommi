@@ -41,6 +41,18 @@ struct SettingsCard<Content: View>: View {
     }
 }
 
+struct IdentityNotice: View {
+    let model: Workspace
+
+    var body: some View {
+        if !model.demo && model.identityExpiring {
+            Label(L("This device’s identity expires soon or has expired. You’ll need to pair again after renewal."), systemImage: "exclamationmark.triangle")
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("settings.identity.expiry")
+        }
+    }
+}
+
 struct SettingsHeading: View {
     let title: String
     var body: some View {
